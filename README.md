@@ -1,0 +1,156 @@
+# dsh-meeting
+
+**DeepSeek Harness 的线下会议插件**：用麦克风录一场会，屏幕上浮着实时字幕与多语翻译，会后自动生成带时间锚点的纪要。
+
+[English](README.en.md) | 中文 | [日本語](README.ja.md)
+
+![浮窗字幕：日语原文 + 中文、英文译文](docs/overlay-multilang.png)
+
+## 功能
+
+| 能力 | 说明 |
+|---|---|
+| 录音 | 麦克风 → 16 kHz 单声道 WAV；连续写入，时间轴与字幕一致 |
+| 实时字幕 | Silero VAD 分段 + SenseVoice-Small，中文 / 日语 / 英语 / 粤语 / 韩语，CPU 上延迟约 0.8–1.5 秒 |
+| 浮窗字幕 | 独立窗口，透明、置顶、点击穿透；滚动显示最近三句，可同时显示多条译文 |
+| 多语翻译 | 每条字幕一次模型调用，中 / 日 / EN 可多选，译文按语言分行标注 |
+| 说话人分离 | 会后按声纹聚类，为每句标上「发言人 1/2/3」 |
+| 终稿精修 | 可选的 Whisper 精修：按句子的语种分段处理，中日混说时各自用对应语言识别 |
+| 自动纪要 | 会后自动生成摘要、决策、行动项、待确认问题，并附全文转写；每条结论可点回原句 |
+| 阅读页面 | 左侧栏「会议」入口，转写与纪要双页签；原文优先，精修版本按需展开 |
+| 多语言界面 | 界面语言跟随 DSH（中文 / English / 日本語） |
+
+## 安装
+
+### 1. 安装插件
+
+1. 把本目录放到任意位置；
+2. 在 DSH 中打开 **插件 → 添加插件**，选择本目录；
+3. 刷新 DSH 窗口。
+
+左侧栏出现「会议」入口，说明安装完成。引擎只监听 `127.0.0.1:41871`。
+
+### 2. 在设置里下载模型
+
+点击左侧栏 **会议**，在页面右上角打开 **⚙ 设置**，找到「本地模型」：
+
+| 组成 | 体积 | 是否必需 |
+|---|---|---|
+| 语音识别（SenseVoice + Silero VAD） | 约 232 MB | 必需 |
+| 说话人分离（pyannote + CAM++） | 约 34 MB | 可选 |
+| Whisper 精修（whisper.cpp + large-v3-turbo） | 约 570 MB | 可选 |
+
+点每行的「下载」即可，进度以 MB 显示；下载在引擎进程里进行，关闭页面不会中断。缺少识别模型时，会议页面顶部会提示到设置里下载；缺少可选模型时，对应功能自动隐藏。
+
+### 3. 也可以用脚本（可选）
+
+```powershell
+# 仅核心（约 232 MB，必需）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
+
+# 追加说话人分离（约 34 MB）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
+
+# 追加 Whisper 精修（约 570 MB）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithWhisper
+
+# 全部
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
+```
+
+脚本是幂等的：已存在的文件会跳过，适合离线部署或批量安装。
+
+## 使用
+
+1. 点击左侧栏 **会议** → **开始新会议**，首次会请求麦克风权限；
+2. 说话时，屏幕底部浮窗滚动显示字幕，可同时给出多种语言的译文；
+3. 在 **⚙ 设置 → 翻译目标** 里勾选需要的语言（可多选）；
+4. 点击 **停止**：引擎先做说话人分离，然后自动生成纪要；
+5. 打开 **纪要** 页签查看结果，点击时间戳可跳回转写中的对应句子；
+6. 需要更高精度时，点 **精修本次**；精修结果在每行的「精」按钮后面，勾选「显示精修」可一次展开全文。
+
+### 页面说明
+
+- **转写页**：每段显示时间、段号、发言人、原文与译文；有精修时，行首多一个「精」开关。
+- **纪要页**：摘要、决策、行动项、待确认问题 + 全文转写；锚点链接可在页面内跳转。
+- **标题栏**：状态、段数、显示精修、精修本次、开始 / 停止、复制转写、设置；翻译目标与模型选择在设置弹窗里。
+
+## 设置
+
+保存在模型目录旁的 `settings.json`，页面上的开关与下拉会直接改写它。
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `diarize` | `true` | 会后做说话人分离 |
+| `refine` | `false` | 允许会后精修；页面通过「精修本次」触发 |
+| `refineMaxMinutes` | `30` | 自动精修的长度上限 |
+| `threads` | `14` | Whisper 使用的 CPU 线程数 |
+| `translateTo` | `[]` | 翻译目标；默认为空，在设置里按需勾选 |
+| `translateModel` | `auto` | 实时翻译使用的模型，可在设置里选择 |
+| `autoMinutes` | `true` | 会后自动生成纪要 |
+| `minutesModel` | `auto` | 纪要使用的模型，可在设置里选择 |
+
+`auto` 表示取 DSH 模型目录中的第一个；也可以在选择框里指定具体模型。
+
+## 数据
+
+```
+meetings/<时间戳>/
+  audio.wav              16 kHz 单声道，连续录音
+  transcript.jsonl       实时字幕 {seq,id,t0,t1,text,lang}
+  transcript.final.jsonl 终稿：原文 + speaker + refined
+  speakers.json          说话人轮次与人数
+  translations.json      { "s0001": { "zh": "…", "ja": "…" } }
+  meta.json              开始时间、时长、段数
+  minutes.md             纪要 + 全文，带 #sNNNN 锚点
+```
+
+## 精度与限制
+
+- **原文为准**：界面始终显示 SenseVoice 的原文，Whisper 结果作为可展开的参考；纪要与工具输出同样基于原文。
+- **幻觉过滤**：静音段上 Whisper 可能"背"出广告或频道口播，这类文本以及长度异常的行会被丢弃。
+- **说话人**：得到的是编号，不是姓名；姓名可由纪要提示词推断或人工确认。
+- **麦克风**：适合线下会议。在线会议戴耳机时，远端声音不会被采集；系统回环尚未实现。
+- **平台**：Windows 10/11 x64（浮窗依赖 .NET Framework 4.8）。
+- 录音前请确认在场人员知情。
+
+## 开发
+
+```powershell
+$node = '<node.exe 路径>'
+
+# 离线识别
+& $node engine\test-wav.js samples\test-zh.wav models zh
+
+# 说话人分离
+& $node tools\test-diarize.js samples\mixed.wav models
+
+# 客户端结构（i18n 字典、slot 注册）
+& $node tools\test-client.cjs
+
+# 启动引擎（调试用）
+& $node engine\server.js --models models --root meetings --port 41871
+```
+
+重新编译浮窗（使用系统自带的 .NET Framework 编译器，无需 SDK）：
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
+  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
+  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+```
+
+### 新增界面语言
+
+1. 在 `client.js` 的 `DICT` 中加一份字典（键与 `en` 保持一致）；
+2. 新增 `locale/<tag>.json`，填写 `meta.title` 与 `meta.description`；
+3. 如需翻译文档，再加 `README.<tag>.md`。
+
+`tools/test-client.cjs` 会校验各语言字典的键是否一致。
+
+## 许可
+
+MIT。随项目下载的模型各自遵循其原始许可：SenseVoice、Silero VAD、pyannote segmentation、3D-Speaker CAM++、Whisper。

@@ -1,0 +1,551 @@
+/**
+ * Meeting engine: mic PCM in, live captions/transcript out.
+ *
+ *   GET  /health              → liveness + status
+ *   GET  /state               → status, dir, recent captions
+ *   GET  /captions?since=N    → captions with seq > N (for polling viewers)
+ *   POST /start|/stop?token=  → explicit lifecycle (idle → recording → idle)
+ *   WS   /ingest?token=       → binary PCM16LE 16 kHz mono frames
+ *
+ * The engine owns the meeting directory (audio.wav, transcript.jsonl, meta.json)
+ * and launches the overlay sidecar when a meeting starts.
+ */
+import http from 'node:http'
+import { spawn } from 'node:child_process'
+import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { WebSocketServer } from 'ws'
+import { createSegmenter, createRecognizer } from './lib/asr.js'
+import { readWav, WavWriter } from './lib/wav.js'
+import { createDiarizer, diarizationAvailable, speakerAt } from './lib/diarize.js'
+import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/whisper.js'
+import { transcribeByLanguage } from './lib/whisper-refine.js'
+import { modelStatus, downloadModels } from './lib/models.js'
+
+const args = parseArgs(process.argv.slice(2))
+const PORT = Number(args.port ?? 41871)
+const MODELS = args.models
+const TOKEN = args.token ?? ''
+const OVERLAY = args.overlay ?? ''
+const LANGUAGE = args.language ?? 'auto'
+const SEGMENT_SECONDS = Number(args['segment-seconds'] ?? 12)
+const ROOT = args.root ?? join(process.cwd(), 'meetings')
+
+if (!MODELS) {
+  console.error('meeting-engine: --models is required')
+  process.exit(2)
+}
+
+let segmenter = null
+let recognizer = null
+
+/** Speech models are loaded on first use so the engine can start before they exist. */
+function ensureSpeech() {
+  if (!modelStatus(MODELS).core) throw new Error('缺少语音识别模型')
+  if (!segmenter) segmenter = createSegmenter({ models: MODELS, maxSegmentSeconds: SEGMENT_SECONDS })
+  if (!recognizer) recognizer = createRecognizer({ models: MODELS, language: LANGUAGE })
+  return { segmenter, recognizer }
+}
+
+/** Post-meeting switches; editable from the panel and persisted next to the models. */
+const SETTINGS_PATH = join(dirname(MODELS), 'settings.json')
+const DEFAULT_SETTINGS = {
+  diarize: true,
+  refine: false,
+  refineMaxMinutes: 30,
+  threads: 14,
+  translateTo: [],
+  autoMinutes: true,
+  minutesModel: 'auto',
+  translateModel: 'auto',
+}
+let settings = loadSettings()
+
+function normalizeTargets(value) {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
+  const allowed = list.filter(item => item === 'zh' || item === 'ja' || item === 'en')
+  return [...new Set(allowed)]
+}
+
+function loadSettings() {
+  let stored = {}
+  try { stored = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8')) } catch { stored = {} }
+  const merged = { ...DEFAULT_SETTINGS, ...stored }
+  merged.translateTo = normalizeTargets(merged.translateTo)
+  return merged
+}
+
+function saveSettings() {
+  try { writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2)) } catch (error) {
+    console.error('[engine] cannot save settings:', error.message)
+  }
+}
+
+/** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [] }
+let wav = null
+let overlay = null
+let diarizer = null
+
+function getDiarizer() {
+  if (!diarizer) diarizer = createDiarizer({ models: MODELS })
+  return diarizer
+}
+
+function startMeeting() {
+  if (state.status === 'recording') return
+  if (!modelStatus(MODELS).core) { state.modelError = '缺少语音识别模型'; return }
+  state.modelError = null
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')
+  const dir = join(ROOT, stamp)
+  mkdirSync(dir, { recursive: true })
+  state.status = 'recording'
+  state.dir = dir
+  state.startedAt = Date.now()
+  state.captions = []
+  state.seq = 0
+  state.diarizing = false
+  state.refining = false
+  state.refineSkipped = null
+  state.speakerCount = 0
+  wav = new WavWriter(join(dir, 'audio.wav'))
+  appendFileSync(join(dir, 'transcript.jsonl'), '')
+  broadcast({ type: 'status', status: 'recording', dir })
+  ensureOverlay(true)
+  console.log(`[engine] meeting started → ${dir}`)
+}
+
+function stopMeeting() {
+  if (state.status !== 'recording') return
+  if (segmenter) for (const segment of segmenter.flush()) emit(segment)
+  wav?.close()
+  wav = null
+  writeFileSync(join(state.dir, 'meta.json'), JSON.stringify({
+    startedAt: new Date(state.startedAt).toISOString(),
+    durationSeconds: (Date.now() - state.startedAt) / 1000,
+    captions: state.captions.length,
+    language: LANGUAGE,
+    models: MODELS,
+  }, null, 2))
+  state.status = 'idle'
+  broadcast({ type: 'status', status: 'idle', dir: state.dir })
+  console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
+  ensureOverlay(false)
+  if ((diarizationAvailable(MODELS) || whisperAvailable(MODELS)) && state.captions.length > 0) {
+    state.diarizing = diarizationAvailable(MODELS)
+    state.refining = false
+    const dir = state.dir
+    const captions = state.captions.slice()
+    broadcast({ type: 'status', status: 'idle', dir, diarizing: state.diarizing })
+    setTimeout(() => void finalize(dir, captions), 50)
+  }
+}
+
+/** Whisper rewrite of the current meeting, shared by the automatic pass and /refine. */
+async function runWhisperRefine(dir, captions) {
+  state.refining = true
+  state.refineSkipped = null
+  broadcast({ type: 'status', status: 'idle', dir, refining: true })
+  try {
+    const { samples } = readWav(join(dir, 'audio.wav'))
+    const segments = await transcribeByLanguage({
+      models: MODELS,
+      samples,
+      captions,
+      dir,
+      threads: Number(settings.threads ?? 14),
+    })
+    writeFileSync(join(dir, 'transcript.whisper.jsonl'), segments.map(item => JSON.stringify(item)).join('\n') + '\n')
+    const merged = assignRefined(captions, segments)
+    writeFinalTranscript(dir, captions)
+    console.log(`[engine] whisper ${segments.length} segments, refined ${merged.changed} captions`)
+  } catch (error) {
+    console.error('[engine] whisper refine failed:', error.message)
+    state.refineSkipped = { code: 'failed' }
+  } finally {
+    state.refining = false
+    broadcast({ type: 'status', status: 'idle', dir, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount })
+  }
+}
+
+function writeFinalTranscript(dir, captions) {
+  const lines = captions.map(caption => JSON.stringify({
+    id: caption.id, t0: caption.t0, t1: caption.t1, text: caption.text, lang: caption.lang,
+    speaker: caption.speaker, refined: caption.refined,
+  }))
+  writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
+}
+
+/** Offline diarization + optional Whisper final pass, run after the meeting stops. */
+async function finalize(dir, captions) {
+  const started = Date.now()
+  state.refineSkipped = null
+  try {
+    if (settings.diarize !== false && diarizationAvailable(MODELS)) {
+      const { samples } = readWav(join(dir, 'audio.wav'))
+      const turns = getDiarizer().process(samples)
+      const order = []
+      for (const turn of turns) if (!order.includes(turn.speaker)) order.push(turn.speaker)
+      const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
+      for (const caption of captions) {
+        caption.speaker = mapping.get(speakerAt(turns, caption.t0, caption.t1)) ?? 1
+      }
+      writeFileSync(join(dir, 'speakers.json'), JSON.stringify({ count: order.length, turns }, null, 2))
+      state.speakerCount = order.length
+      state.diarizing = false
+      broadcast({ type: 'status', status: 'idle', dir, diarizing: false, speakers: order.length })
+      writeFinalTranscript(dir, captions)
+      console.log(`[engine] diarized ${turns.length} turns / ${order.length} speakers in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+    }
+    const duration = captions.length ? captions[captions.length - 1].t1 : 0
+    const maxSeconds = Number(settings.refineMaxMinutes ?? 30) * 60
+    if (settings.refine === false) state.refineSkipped = { code: 'off' }
+    else if (!whisperAvailable(MODELS)) state.refineSkipped = { code: 'no-model' }
+    else if (duration > maxSeconds) {
+      state.refineSkipped = { code: 'too-long', minutes: Math.round(duration / 60), max: Number(settings.refineMaxMinutes) }
+    }
+    if (!state.refineSkipped) {
+      await runWhisperRefine(dir, captions)
+    } else {
+      console.log(`[engine] refine skipped: ${JSON.stringify(state.refineSkipped)}`)
+    }
+    writeFinalTranscript(dir, captions)
+  } catch (error) {
+    console.error('[engine] finalize failed:', error.message)
+  } finally {
+    state.diarizing = false
+    state.refining = false
+    broadcast({ type: 'status', status: 'idle', dir, diarizing: false, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount })
+    console.log(`[engine] finalized in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+  }
+}
+
+function emit(segment) {
+  if (!state.dir) return
+  const result = recognizer.transcribe(segment.samples, LANGUAGE)
+  if (!result.text) return
+  state.seq += 1
+  const caption = {
+    seq: state.seq,
+    id: `s${String(state.seq).padStart(4, '0')}`,
+    t0: round(segment.t0),
+    t1: round(segment.t1),
+    text: result.text,
+    lang: String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
+    at: Date.now(),
+  }
+  state.captions.push(caption)
+  if (state.captions.length > 5000) state.captions.shift()
+  appendFileSync(join(state.dir, 'transcript.jsonl'), JSON.stringify(caption) + '\n')
+  broadcast({ type: 'caption', caption })
+  console.log(`[caption ${caption.id}] ${fmt(caption.t0)} ${caption.text}`)
+}
+
+function persistTranslations() {
+  if (!state.dir) return
+  try {
+    const map = {}
+    for (const caption of state.captions) {
+      if (caption.translations && Object.keys(caption.translations).length > 0) map[caption.id] = caption.translations
+    }
+    writeFileSync(join(state.dir, 'translations.json'), JSON.stringify(map, null, 2))
+  } catch (error) {
+    console.error('[engine] cannot persist translations:', error.message)
+  }
+}
+
+const sockets = new Set()
+function broadcast(message) {  const data = JSON.stringify(message)
+  for (const socket of sockets) if (socket.readyState === 1) socket.send(data)
+}
+
+function ensureOverlay(show) {
+  if (!OVERLAY || !existsSync(OVERLAY)) return
+  if (show && !overlay) {
+    overlay = spawn(OVERLAY, ['--port', String(PORT), '--token', TOKEN], { stdio: 'ignore', detached: false })
+    overlay.on('exit', () => { overlay = null })
+  } else if (!show && overlay) {
+    overlay.kill()
+    overlay = null
+  }
+}
+
+const server = http.createServer((req, res) => {  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
+  const send = (code, body) => {
+    res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' })
+    res.end(JSON.stringify(body))
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'content-type',
+      'access-control-allow-methods': 'GET,POST,OPTIONS',
+    })
+    return res.end()
+  }
+  if (url.pathname === '/health') return send(200, { ok: true, status: state.status })
+  if (url.pathname === '/state') {
+    return send(200, {
+      status: state.status,
+      dir: state.dir,
+      startedAt: state.startedAt,
+      count: state.captions.length,
+      diarizing: state.diarizing,
+      refining: state.refining,
+      skipped: state.refineSkipped,
+      whisper: whisperAvailable(MODELS),
+      diarization: diarizationAvailable(MODELS),
+      models: modelStatus(MODELS),
+      download: state.download ?? null,
+      translateTo: settings.translateTo ?? 'off',
+      minutesModel: settings.minutesModel ?? 'auto',
+      translateModel: settings.translateModel ?? 'auto',
+      llmRoutes: state.llmRoutes,
+      speakers: state.speakerCount,
+      captions: state.captions.slice(-300),
+    })
+  }
+  if (url.pathname === '/captions') {
+    const since = Number(url.searchParams.get('since') ?? 0)
+    // Inclusive: the newest caption is re-sent so late translations reach the overlay.
+    return send(200, { status: state.status, captions: state.captions.filter(c => c.seq >= since).slice(0, 50) })
+  }
+  if (url.pathname === '/minutes') {
+    let minutes = null
+    if (state.dir) {
+      try { minutes = readFileSync(join(state.dir, 'minutes.md'), 'utf8') } catch { minutes = null }
+    }
+    return send(200, { dir: state.dir, minutes })
+  }
+  if (url.pathname === '/translations' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      try {
+        const payload = JSON.parse(body || '{}')
+        const items = Array.isArray(payload.items) ? payload.items : []
+        const byId = new Map(state.captions.map(caption => [caption.id, caption]))
+        let applied = 0
+        for (const item of items) {
+          const caption = byId.get(item.id)
+          const text = typeof item.text === 'string' ? item.text.trim() : ''
+          if (!caption || !text) continue
+          const lang = String(item.lang ?? item.target ?? '')
+          if (!lang) continue
+          caption.translations = { ...(caption.translations ?? {}), [lang]: text }
+          applied++
+        }
+        if (state.dir && applied > 0) persistTranslations()
+        broadcast({ type: 'translations', items })
+        send(200, { applied })
+      } catch {
+        send(400, { error: 'bad json' })
+      }
+    })
+    return
+  }
+  if (url.pathname === '/llm/routes' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      try {
+        const payload = JSON.parse(body || '{}')
+        const routes = Array.isArray(payload.routes) ? payload.routes : []
+        state.llmRoutes = routes
+          .filter(route => typeof route?.provider === 'string' && typeof route?.model === 'string')
+          .map(route => ({ provider: route.provider, model: route.model, name: String(route.name ?? route.model) }))
+        send(200, { routes: state.llmRoutes.length })
+      } catch {
+        send(400, { error: 'bad json' })
+      }
+    })
+    return
+  }
+  if (url.pathname === '/settings') {
+    if (req.method === 'GET') return send(200, settings)
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      try {
+        const patch = JSON.parse(body || '{}')
+        for (const key of Object.keys(DEFAULT_SETTINGS)) {
+          if (key in patch) settings[key] = patch[key]
+        }
+        saveSettings()
+        send(200, settings)
+      } catch {
+        send(400, { error: 'bad json' })
+      }
+    })
+    return
+  }
+  if (url.pathname === '/models/download' && req.method === 'POST') {
+    if (state.download && state.download.active) return send(409, { error: 'busy' })
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let want = {}
+      try { want = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const installed = modelStatus(MODELS)
+      const plan = {
+        core: want.core === true && !installed.core,
+        diarization: want.diarization === true && !installed.diarization,
+        whisper: want.whisper === true && !installed.whisper,
+      }
+      if (!plan.core && !plan.diarization && !plan.whisper) return send(400, { error: 'nothing to download' })
+      state.download = { active: true, label: '准备中', received: 0, total: 0 }
+      send(202, { started: true })
+      downloadModels({
+        models: MODELS,
+        want: plan,
+        onProgress: progress => { state.download = { active: true, ...progress } },
+      }).then(() => {
+        state.download = { active: false, label: '完成', received: 0, total: 0, done: true }
+        console.log('[engine] models downloaded:', JSON.stringify(modelStatus(MODELS)))
+      }).catch(error => {
+        state.download = { active: false, label: error.message, received: 0, total: 0, failed: true }
+        console.error('[engine] model download failed:', error.message)
+      })
+    })
+    return
+  }
+  if (url.pathname === '/refine' && req.method === 'POST') {
+    if (state.refining) return send(409, { error: 'already refining' })
+    if (!whisperAvailable(MODELS)) return send(400, { error: 'whisper not installed' })
+    if (!state.dir || state.captions.length === 0) return send(400, { error: 'no meeting to refine' })
+    void runWhisperRefine(state.dir, state.captions)
+    return send(202, { started: true })
+  }
+  if (url.pathname === '/start' || url.pathname === '/stop') {
+    if (TOKEN && url.searchParams.get('token') !== TOKEN) return send(403, { error: 'bad token' })
+    if (url.pathname === '/start') {
+      if (!modelStatus(MODELS).core) return send(400, { error: 'models-missing' })
+      startMeeting()
+    } else {
+      stopMeeting()
+    }
+    return send(200, { status: state.status, dir: state.dir })
+  }
+  send(404, { error: 'not found' })
+})
+
+const wss = new WebSocketServer({ server, path: '/ingest' })
+wss.on('connection', (socket, req) => {
+  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
+  if (TOKEN && url.searchParams.get('token') !== TOKEN) return socket.close(1008, 'bad token')
+  sockets.add(socket)
+  socket.on('close', () => sockets.delete(socket))
+  socket.on('message', (data, isBinary) => {
+    if (!isBinary) {
+      try {
+        const message = JSON.parse(data.toString())
+        if (message.type === 'stop') stopMeeting()
+        if (message.type === 'start') startMeeting()
+      } catch { /* ignore malformed control frames */ }
+      return
+    }
+    if (state.status !== 'recording') return
+    let speech
+    try {
+      speech = ensureSpeech()
+    } catch (error) {
+      if (state.modelError !== error.message) {
+        state.modelError = error.message
+        broadcast({ type: 'error', error: error.message })
+      }
+      return
+    }
+    const samples = pcm16ToFloat(data)
+    if (wav) wav.write(samples)
+    for (const segment of speech.segmenter.feed(samples)) emit(segment)
+  })
+})
+
+/** Restore the newest meeting so the panel still shows it after a restart. */
+function loadLatestMeeting() {
+  try {
+    const names = readdirSync(ROOT, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort()
+    const name = names[names.length - 1]
+    if (!name) return
+    const dir = join(ROOT, name)
+    const lines = readFileSync(join(dir, 'transcript.jsonl'), 'utf8').split('\n').filter(Boolean)
+    if (!lines.length) return
+    const captions = []
+    for (const line of lines) {
+      try { captions.push(JSON.parse(line)) } catch { /* skip a torn tail line */ }
+    }
+    state.captions = captions
+    state.seq = captions.length ? captions[captions.length - 1].seq : 0
+    state.dir = dir
+    try {
+      const finalLines = readFileSync(join(dir, 'transcript.final.jsonl'), 'utf8').split('\n').filter(Boolean)
+      const speakers = new Map()
+      const refined = new Map()
+      for (const line of finalLines) {
+        try {
+          const item = JSON.parse(line)
+          if (item.speaker) speakers.set(item.id, item.speaker)
+          if (item.refined) refined.set(item.id, item.refined)
+        } catch {}
+      }
+      for (const caption of captions) {
+        if (speakers.has(caption.id)) caption.speaker = speakers.get(caption.id)
+        if (refined.has(caption.id)) caption.refined = refined.get(caption.id)
+      }
+      state.speakerCount = speakers.size ? new Set(speakers.values()).size : 0
+    } catch { /* no final transcript yet */ }
+    try {
+      const translations = JSON.parse(readFileSync(join(dir, 'translations.json'), 'utf8'))
+      for (const caption of captions) {
+        const item = translations[caption.id]
+        if (!item) continue
+        if (typeof item === 'string') caption.translations = { zh: item }
+        else if (item.text) caption.translations = { [item.lang || 'zh']: item.text }
+        else caption.translations = { ...item }
+      }
+    } catch { /* no translations yet */ }
+    console.log(`[engine] restored ${name} (${captions.length} captions)`)
+  } catch { /* no previous meeting */ }
+}
+
+loadLatestMeeting()
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS})`)
+})
+
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)
+function shutdown() {
+  try { stopMeeting() } catch {}
+  server.close()
+  process.exit(0)
+}
+
+function pcm16ToFloat(buf) {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  const samples = new Float32Array(Math.floor(buf.byteLength / 2))
+  for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768
+  return samples
+}
+
+function round(n) { return Math.round(n * 100) / 100 }
+function fmt(s) {
+  const m = Math.floor(s / 60)
+  return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(1).padStart(4, '0')}`
+}
+
+function parseArgs(list) {
+  const out = {}
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i]
+    if (!item.startsWith('--')) continue
+    const key = item.slice(2)
+    const value = list[i + 1] !== undefined && !list[i + 1].startsWith('--') ? list[++i] : 'true'
+    out[key] = value
+  }
+  return out
+}

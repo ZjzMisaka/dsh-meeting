@@ -1,0 +1,156 @@
+﻿# dsh-meeting
+
+**DeepSeek Harness の対面会議プラグイン**。マイクで録音し、画面にリアルタイム字幕と多言語翻訳を浮かべ、会議が終われば時刻アンカー付きの議事録を自動で作ります。
+
+[English](README.en.md) | [中文](README.md) | 日本語
+
+![フローティング字幕：日本語の原文に中国語・英語の訳](docs/overlay-multilang.png)
+
+## 機能
+
+| 機能 | 内容 |
+|---|---|
+| 録音 | マイク → 16 kHz モノラル WAV。無音も含めて連続書き込みし、字幕と時間軸を一致させる |
+| リアルタイム字幕 | Silero VAD + SenseVoice-Small。中 / 日 / 英 / 広東語 / 韓国語、CPU で遅延 0.8–1.5 秒ほど |
+| フローティング字幕 | 独立ウィンドウ。透明・最前面・クリック透過で直近 3 行を表示し、訳文を言語ごとに並べる |
+| 翻訳 | 字幕 1 件につき 1 回のモデル呼び出し。中 / 日 / EN を複数選択でき、訳文には言語タグが付く |
+| 話者分離 | 会議後に声紋をクラスタリングし、各行に「話者 1/2/3」を付与 |
+| 精修 | 任意の Whisper パス。同一言語の区間ごとに実行するため、中日混在でも言語を取り違えない |
+| 自動議事録 | 要約・決定・アクション・未確認事項と全文を生成。各項目は元の行へリンク |
+| 閲覧ページ | 左サイドバーの「会議」から開く。文字起こしと議事録の 2 タブ、原文優先で精修は必要なときだけ表示 |
+| 多言語 UI | 表示言語は DSH（中 / 英 / 日）に追従 |
+
+## インストール
+
+### 1. プラグインのインストール
+
+1. このフォルダを任意の場所に置く；
+2. DSH で **プラグイン → プラグインを追加** を開き、このフォルダを選ぶ；
+3. DSH の画面を再読み込みする。
+
+左サイドバーに「会議」が現れれば完了です。エンジンは `127.0.0.1:41871` のみを待ち受けます。
+
+### 2. 設定からモデルをダウンロード
+
+サイドバーの **会議** を開き、右上の **⚙ 設定** から「ローカルモデル」を表示します。
+
+| 構成 | サイズ | 必須 |
+|---|---|---|
+| 音声認識（SenseVoice + Silero VAD） | 約 232 MB | 必須 |
+| 話者分離（pyannote + CAM++） | 約 34 MB | 任意 |
+| Whisper 精修（whisper.cpp + large-v3-turbo） | 約 570 MB | 任意 |
+
+各行の **ダウンロード** を押すと MB 単位で進捗が表示されます。ダウンロードはエンジン内で動くため、ページを閉じても中断しません。音声認識モデルが無い場合はページ上部に設定からのダウンロードを促す表示が出て、任意モデルが無い場合はその機能だけが隠れます。
+
+### 3. スクリプトを使う場合（任意）
+
+```powershell
+# コアのみ（約 232 MB、必須）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
+
+# 話者分離を追加（約 34 MB）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
+
+# Whisper 精修を追加（約 570 MB）
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithWhisper
+
+# すべて
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
+```
+
+スクリプトは冪等です（既存ファイルはスキップ）。オフライン配布や一括導入に向いています。
+
+## 使い方
+
+1. サイドバーの **会議 → 新しい会議** を押す（初回はマイク許可）；
+2. 話すとフローティング字幕が流れ、訳文が下に並ぶ；
+3. **⚙ 設定 → 翻訳先** で複数選択；
+4. **停止** を押すと、話者分離のあと議事録が自動生成される；
+5. **議事録** タブで確認。時刻を押すと文字起こしの該当行へジャンプ；
+6. 精度を上げたいときは **今回を精修**。精修結果は各行の「精」ボタンの後ろにあり、「精修を表示」で全文表示できます。
+
+### ページの見方
+
+- **文字起こし**：時刻・ID・話者・原文・訳文。精修がある行には「精」トグルが付く。
+- **議事録**：要約・決定・アクション・未確認事項 + 全文。アンカーでページ内ジャンプ。
+- **ヘッダー**：状態、件数、精修を表示、今回を精修、開始 / 停止、コピー、設定。翻訳先とモデルは設定ダイアログで選択します。
+
+## 設定
+
+モデルフォルダ隣の `settings.json` に保存され、ページの操作がそのまま反映されます。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `diarize` | `true` | 会議後に話者分離を行う |
+| `refine` | `false` | 精修を許可する。ページの「今回を精修」で実行 |
+| `refineMaxMinutes` | `30` | 自動精修を行う長さの上限 |
+| `threads` | `14` | Whisper の CPU スレッド数 |
+| `translateTo` | `[]` | 翻訳先。既定は空で、設定から選択 |
+| `translateModel` | `auto` | リアルタイム翻訳のモデル。設定で選択 |
+| `autoMinutes` | `true` | 会議後に議事録を自動生成 |
+| `minutesModel` | `auto` | 議事録のモデル。設定で選択 |
+
+`auto` は DSH のモデル一覧の先頭を使う意味です。ドロップダウンで具体的なモデルを指定できます。
+
+## データ
+
+```
+meetings/<タイムスタンプ>/
+  audio.wav              16 kHz モノラル、連続録音
+  transcript.jsonl       リアルタイム字幕 {seq,id,t0,t1,text,lang}
+  transcript.final.jsonl 最終版：原文 + speaker + refined
+  speakers.json          話者ターンと人数
+  translations.json      { "s0001": { "zh": "…", "ja": "…" } }
+  meta.json              開始時刻・長さ・件数
+  minutes.md             議事録 + 全文（#sNNNN アンカー付き）
+```
+
+## 精度と制限
+
+- **原文が基準**：画面には常に SenseVoice の原文を表示し、Whisper は開いて見る参考情報です。議事録やツール出力も原文を使います。
+- **幻覚フィルタ**：無音区間で Whisper が広告やチャンネル宣伝を「読む」ことがあります。該当する行や、原文と長さが大きく違う行は破棄します。
+- **話者**は番号のみで名前は付きません。名前は議事録のプロンプトか手動確認で付けます。
+- **マイク 1 本**は対面会議向けです。ヘッドセット利用のオンライン会議では相手の声が入りません。システム音声のループバックは未実装です。
+- **対応 OS**：Windows 10/11 x64（字幕ウィンドウは .NET Framework 4.8）。
+- 録音する旨を同席者に伝えてください。
+
+## 開発
+
+```powershell
+$node = '<node.exe のパス>'
+
+# オフライン認識
+& $node engine\test-wav.js samples\test-zh.wav models zh
+
+# 話者分離
+& $node tools\test-diarize.js samples\mixed.wav models
+
+# クライアント構成（i18n 辞書・slot 登録）
+& $node tools\test-client.cjs
+
+# エンジン単体で起動
+& $node engine\server.js --models models --root meetings --port 41871
+```
+
+字幕ウィンドウの再ビルド（.NET Framework 同梱のコンパイラを使用、SDK 不要）：
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
+  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
+  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+```
+
+### UI 言語の追加
+
+1. `client.js` の `DICT` に辞書を追加（キーは `en` と同一）；
+2. `locale/<tag>.json` に `meta.title` と `meta.description` を追加；
+3. 必要なら `README.<tag>.md` を追加。
+
+キーがずれると `tools/test-client.cjs` が失敗します。
+
+## ライセンス
+
+MIT。ダウンロードするモデルはそれぞれのライセンスに従います：SenseVoice、Silero VAD、pyannote segmentation、3D-Speaker CAM++、Whisper。

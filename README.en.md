@@ -1,0 +1,156 @@
+# dsh-meeting
+
+A **DeepSeek Harness plugin for in-person meetings**: record with the microphone, keep live captions and translations floating on screen, and get minutes with clickable time anchors when the meeting ends.
+
+English | [中文](README.md) | [日本語](README.ja.md)
+
+![Floating captions: Japanese source with Chinese and English translations](docs/overlay-multilang.png)
+
+## Features
+
+| Capability | Details |
+|---|---|
+| Recording | Microphone → 16 kHz mono WAV, written continuously so the timeline matches the captions |
+| Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
+| Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
+| Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language |
+| Speaker separation | After the meeting, voice embeddings are clustered and every line gets “Speaker 1/2/3” |
+| Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
+| Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
+| Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
+| i18n | The UI follows the DSH language (Chinese / English / Japanese) |
+
+## Install
+
+### 1. Install the plugin
+
+1. Put this folder anywhere;
+2. In DSH open **Plugins → Add plugin** and pick the folder;
+3. Refresh the DSH window.
+
+A **Meeting** entry appears in the left sidebar. The engine listens on `127.0.0.1:41871` only.
+
+### 2. Download models from Settings
+
+Click **Meeting** in the sidebar, then open **⚙ Settings** at the top right and find “Local models”:
+
+| Part | Size | Required |
+|---|---|---|
+| Speech recognition (SenseVoice + Silero VAD) | about 232 MB | required |
+| Speaker separation (pyannote + CAM++) | about 34 MB | optional |
+| Whisper refinement (whisper.cpp + large-v3-turbo) | about 570 MB | optional |
+
+Press **Download** on a row; progress is shown in MB and the download runs inside the engine, so closing the page does not interrupt it. Without the recognition model the page tells you to download it in Settings; a missing optional part simply hides that feature.
+
+### 3. Or use the script (optional)
+
+```powershell
+# Core only (about 232 MB, required)
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
+
+# Add speaker separation (about 34 MB)
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
+
+# Add Whisper refinement (about 570 MB)
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithWhisper
+
+# Everything
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
+```
+
+The script is idempotent: existing files are skipped. It is handy for offline setups or batch installs.
+
+## Usage
+
+1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
+2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
+3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed).
+4. Press **Stop**: the engine separates speakers, then writes the minutes.
+5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript.
+6. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
+
+### The page
+
+- **Transcript**: time, segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists.
+- **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
+- **Header**: status, caption count, show refined, refine now, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
+
+## Settings
+
+Stored in `settings.json` next to the models; the page controls write to it.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `diarize` | `true` | Separate speakers after the meeting |
+| `refine` | `false` | Allow the Whisper pass; the page triggers it with “Refine now” |
+| `refineMaxMinutes` | `30` | Length limit for automatic refinement |
+| `threads` | `14` | CPU threads for Whisper |
+| `translateTo` | `[]` | Translation targets; empty by default, pick them in Settings |
+| `translateModel` | `auto` | Model for live translation, selectable in Settings |
+| `autoMinutes` | `true` | Generate minutes after the meeting |
+| `minutesModel` | `auto` | Model for minutes, selectable in Settings |
+
+`auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.
+
+## Data
+
+```
+meetings/<timestamp>/
+  audio.wav              16 kHz mono, continuous
+  transcript.jsonl       live captions {seq,id,t0,t1,text,lang}
+  transcript.final.jsonl final captions: text + speaker + refined
+  speakers.json          diarization turns and speaker count
+  translations.json      { "s0001": { "zh": "…", "ja": "…" } }
+  meta.json              start time, duration, caption count
+  minutes.md             minutes + transcript, with #sNNNN anchors
+```
+
+## Accuracy and limits
+
+- **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
+- **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
+- **Speakers** are numbered, not named; names come from the minutes prompt or a manual review.
+- **One microphone** suits in-person meetings. A headset in an online meeting does not capture the remote side; system-audio loopback is not implemented.
+- **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
+- Tell the people in the room that the meeting is being recorded.
+
+## Development
+
+```powershell
+$node = '<path to node.exe>'
+
+# Offline recognition
+& $node engine\test-wav.js samples\test-zh.wav models zh
+
+# Speaker separation
+& $node tools\test-diarize.js samples\mixed.wav models
+
+# Client structure (i18n dictionaries, slot registrations)
+& $node tools\test-client.cjs
+
+# Run the engine directly
+& $node engine\server.js --models models --root meetings --port 41871
+```
+
+Rebuild the overlay with the compiler that ships with .NET Framework (no SDK needed):
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
+  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
+  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+```
+
+### Adding a UI language
+
+1. Add a dictionary to `DICT` in `client.js` with the same keys as `en`;
+2. Add `locale/<tag>.json` with `meta.title` and `meta.description`;
+3. Add `README.<tag>.md` if you want a translated readme.
+
+`tools/test-client.cjs` fails when the dictionaries drift apart.
+
+## License
+
+MIT. Downloaded models keep their own licenses: SenseVoice, Silero VAD, pyannote segmentation, 3D-Speaker CAM++, Whisper.

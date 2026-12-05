@@ -1,0 +1,737 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-meeting',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const PORT = 41871
+    const NS = 'meeting'
+
+    /** UI copy; the active DSH locale selects the dictionary at render time. */
+    const DICT = {
+      zh: {
+        title: '会议',
+        meetingTitle: '会议记录',
+        recording: '会议录音中',
+        start: '开始新会议',
+        stop: '停止',
+        copy: '复制转写',
+        refineNow: '精修本次',
+        transcript: '转写',
+        minutes: '纪要',
+        refresh: '刷新纪要',
+        loading: '读取中…',
+        emptyTranscript: '还没有字幕。点「开始新会议」，然后说话。',
+        engineDown: '会议引擎未启动。刷新页面或检查插件日志。',
+        minutesEmpty: '纪要生成中，或尚未生成。也可在对话里让 DSH 写。',
+        minutesHint: '用 meeting_transcript 读一下刚才的会议，写一份 minutes.md 到会议目录，每条结论带 [00:12:34](#s0012) 锚点。',
+        autoMinutes: '自动纪要',
+        translateModel: '翻译模型',
+        minutesModel: '纪要模型',
+        autoModel: '自动',
+        showRefined: '显示精修',
+        refinedShort: '精',
+        settings: '设置',
+        close: '关闭',
+        modelsTitle: '本地模型',
+        modelCore: '语音识别（必需）',
+        modelDiarization: '说话人分离',
+        modelWhisper: 'Whisper 精修',
+        installed: '已安装',
+        missing: '未安装',
+        download: '下载',
+        downloading: '下载中',
+        translateTargets: '翻译目标',
+        behavior: '行为',
+        diarizeLabel: '会后区分说话人',
+        refineMax: '精修上限（分钟）',
+        threadsLabel: 'Whisper 线程',
+        missingCore: '尚未安装语音识别模型',
+        missingCoreHint: '请在设置页面下载（约 232 MB）。',
+        diarizing: '分离说话人中…',
+        refining: 'Whisper 精修中…',
+        skipped: '未精修：{reason}',
+        speaker: '发言人 {n}',
+        segments: '{n} 段',
+        idle: '会议未开始',
+        engineDownPill: '会议引擎未启动',
+        translate: '译',
+        overlayOn: '浮窗字幕已开启',
+        engineLabel: '引擎 127.0.0.1:{port}',
+        reasonOff: '精修已关闭',
+        reasonNoModel: '未安装 Whisper 模型',
+        reasonTooLong: '会议 {minutes} 分钟，超过 {max} 分钟上限',
+        reasonFailed: 'Whisper 运行失败',
+      },
+      en: {
+        title: 'Meeting',
+        meetingTitle: 'Meeting notes',
+        recording: 'Recording',
+        start: 'New meeting',
+        stop: 'Stop',
+        copy: 'Copy transcript',
+        refineNow: 'Refine now',
+        transcript: 'Transcript',
+        minutes: 'Minutes',
+        refresh: 'Refresh',
+        loading: 'Loading…',
+        emptyTranscript: 'No captions yet. Press “New meeting” and start talking.',
+        engineDown: 'Engine is not running. Reload the page or check the plugin log.',
+        minutesEmpty: 'Minutes are being generated, or not generated yet. You can also ask DSH in the chat.',
+        minutesHint: 'Use meeting_transcript to read the meeting, then write minutes.md next to it, linking every bullet like [00:12:34](#s0012).',
+        autoMinutes: 'Auto minutes',
+        translateModel: 'Translate model',
+        minutesModel: 'Minutes model',
+        autoModel: 'Auto',
+        showRefined: 'Show refined',
+        refinedShort: 'R',
+        settings: 'Settings',
+        close: 'Close',
+        modelsTitle: 'Local models',
+        modelCore: 'Speech recognition (required)',
+        modelDiarization: 'Speaker separation',
+        modelWhisper: 'Whisper refinement',
+        installed: 'installed',
+        missing: 'missing',
+        download: 'Download',
+        downloading: 'Downloading',
+        translateTargets: 'Translation targets',
+        behavior: 'Behavior',
+        diarizeLabel: 'Separate speakers after the meeting',
+        refineMax: 'Refine limit (minutes)',
+        threadsLabel: 'Whisper threads',
+        missingCore: 'Speech recognition model is missing',
+        missingCoreHint: 'Download it from Settings (about 232 MB).',
+        diarizing: 'Separating speakers…',
+        refining: 'Refining with Whisper…',
+        skipped: 'Not refined: {reason}',
+        speaker: 'Speaker {n}',
+        segments: '{n} captions',
+        idle: 'No meeting yet',
+        engineDownPill: 'Engine is not running',
+        translate: 'To',
+        overlayOn: 'Floating captions on',
+        engineLabel: 'Engine 127.0.0.1:{port}',
+        reasonOff: 'refinement is off',
+        reasonNoModel: 'Whisper model not installed',
+        reasonTooLong: 'meeting is {minutes} min, over the {max} min limit',
+        reasonFailed: 'Whisper failed',
+      },
+      ja: {
+        title: '会議',
+        meetingTitle: '会議ノート',
+        recording: '録音中',
+        start: '新しい会議',
+        stop: '停止',
+        copy: '文字起こしをコピー',
+        refineNow: '今回を精修',
+        transcript: '文字起こし',
+        minutes: '議事録',
+        refresh: '更新',
+        loading: '読み込み中…',
+        emptyTranscript: '字幕はまだありません。「新しい会議」を押して話してください。',
+        engineDown: 'エンジンが起動していません。ページを再読み込みするか、プラグインのログを確認してください。',
+        minutesEmpty: '議事録は生成中か、まだありません。チャットで DSH に依頼することもできます。',
+        minutesHint: 'meeting_transcript で会議を読み、minutes.md を会議ディレクトリに書き、各項目を [00:12:34](#s0012) でリンクしてください。',
+        autoMinutes: '自動議事録',
+        translateModel: '翻訳モデル',
+        minutesModel: '議事録モデル',
+        autoModel: '自動',
+        showRefined: '精修を表示',
+        refinedShort: '精',
+        settings: '設定',
+        close: '閉じる',
+        modelsTitle: 'ローカルモデル',
+        modelCore: '音声認識（必須）',
+        modelDiarization: '話者分離',
+        modelWhisper: 'Whisper 精修',
+        installed: '導入済み',
+        missing: '未導入',
+        download: 'ダウンロード',
+        downloading: 'ダウンロード中',
+        translateTargets: '翻訳先',
+        behavior: '動作',
+        diarizeLabel: '会議後に話者を分ける',
+        refineMax: '精修の上限（分）',
+        threadsLabel: 'Whisper スレッド',
+        missingCore: '音声認識モデルがありません',
+        missingCoreHint: '設定ページからダウンロードしてください（約 232 MB）。',
+        diarizing: '話者を分離中…',
+        refining: 'Whisper で精修中…',
+        skipped: '精修なし：{reason}',
+        speaker: '話者 {n}',
+        segments: '{n} 件',
+        idle: '会議は未開始',
+        engineDownPill: 'エンジンが起動していません',
+        translate: '訳',
+        overlayOn: 'フローティング字幕オン',
+        engineLabel: 'エンジン 127.0.0.1:{port}',
+        reasonOff: '精修がオフです',
+        reasonNoModel: 'Whisper モデルが未導入です',
+        reasonTooLong: '会議が {minutes} 分で上限 {max} 分を超えています',
+        reasonFailed: 'Whisper の実行に失敗しました',
+      },
+    }
+
+    const buttonStyle = {
+      height: 28, padding: '0 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12.5,
+      border: '1px solid rgba(127,127,127,.3)', background: 'transparent', color: 'inherit',
+    }
+    const dotStyle = { width: 8, height: 8, borderRadius: 4, flex: '0 0 auto' }
+
+    const fallback = key => key
+    const tr = props => (props && typeof props.t === 'function' ? props.t : fallback)
+
+    function fmtTime(seconds) {
+      const m = Math.floor((seconds || 0) / 60)
+      const s = Math.floor((seconds || 0) % 60)
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    }
+
+    function useEngine() {
+      const [state, setState] = React.useState({ status: 'offline', captions: [], count: 0 })
+      React.useEffect(() => {
+        let alive = true
+        const tick = async () => {
+          try {
+            const response = await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })
+            const value = await response.json()
+            if (alive) setState(value)
+          } catch {
+            if (alive) setState(previous => previous.status === 'offline' ? previous : { status: 'offline', captions: [], count: 0 })
+          }
+        }
+        tick()
+        const id = setInterval(tick, 1000)
+        return () => { alive = false; clearInterval(id) }
+      }, [])
+      return state
+    }
+
+    function control(action) {
+      return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
+    }
+
+    /** Stream the microphone into the engine as PCM16 @16 kHz while recording. */
+    function useMicrophone(recording) {
+      React.useEffect(() => {
+        if (!recording) return undefined
+        let stream = null
+        let audio = null
+        let node = null
+        let socket = null
+        let disposed = false
+
+        const start = async () => {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+          })
+          if (disposed) return
+          audio = new AudioContext({ sampleRate: 16000 })
+          socket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`)
+          await new Promise((resolve, reject) => {
+            socket.onopen = resolve
+            socket.onerror = () => reject(new Error('engine websocket failed'))
+          })
+          if (disposed) return
+          const source = audio.createMediaStreamSource(stream)
+          node = audio.createScriptProcessor(4096, 1, 1)
+          const ratio = audio.sampleRate / 16000
+          node.onaudioprocess = event => {
+            if (!socket || socket.readyState !== 1) return
+            const input = event.inputBuffer.getChannelData(0)
+            const length = Math.floor(input.length / ratio)
+            const pcm = new Int16Array(length)
+            for (let i = 0; i < length; i++) {
+              const value = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)] || 0))
+              pcm[i] = value * 32767
+            }
+            socket.send(pcm.buffer)
+          }
+          source.connect(node)
+          node.connect(audio.destination)
+        }
+
+        start().catch(error => console.error('[dsh-meeting] microphone unavailable:', error))
+        return () => {
+          disposed = true
+          try { node && node.disconnect() } catch {}
+          try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
+          try { socket && socket.close() } catch {}
+          try { audio && audio.close() } catch {}
+        }
+      }, [recording])
+    }
+
+    /** Invisible keeper: keeps the microphone streaming even when the page is closed. */
+    function MicrophoneKeeper() {
+      const state = useEngine()
+      useMicrophone(state.status === 'recording')
+      return null
+    }
+
+    function MeetingIcon() {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': true, focusable: 'false',
+        style: { display: 'block', pointerEvents: 'none' },
+      },
+        h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3, fill: 'currentColor' }),
+        h('path', { d: 'M5.5 11.5a6.5 6.5 0 0 0 13 0', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
+        h('path', { d: 'M12 18v3', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
+        h('rect', { x: 6, y: 21, width: 12, height: 1.6, rx: 0.8, fill: 'currentColor' }),
+      )
+    }
+
+    function MeetingPage(props) {
+      const t = tr(props)
+      const state = useEngine()
+      const [tab, setTab] = React.useState('transcript')
+      const [minutes, setMinutes] = React.useState(null)
+      const [settings, setSettings] = React.useState({ refine: true, diarize: true, autoMinutes: true, refineMaxMinutes: 30, translateTo: ['zh', 'ja'] })
+      const [highlight, setHighlight] = React.useState(null)
+      const [showRefined, setShowRefined] = React.useState(false)
+      const [showSettings, setShowSettings] = React.useState(false)
+      const [downloadNote, setDownloadNote] = React.useState(null)
+      const [openRefined, setOpenRefined] = React.useState({})
+      const listRef = React.useRef(null)
+      const recording = state.status === 'recording'
+      const captions = state.captions || []
+      const targets = Array.isArray(settings.translateTo)
+        ? settings.translateTo
+        : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
+
+      const reasonText = skipped => {
+        if (!skipped) return ''
+        if (skipped.code === 'off') return t('reasonOff')
+        if (skipped.code === 'no-model') return t('reasonNoModel')
+        if (skipped.code === 'too-long') return t('reasonTooLong', { minutes: skipped.minutes, max: skipped.max })
+        return t('reasonFailed')
+      }
+
+      const loadMinutes = React.useCallback(async () => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/minutes`, { cache: 'no-store' })
+          const value = await response.json()
+          setMinutes(value.minutes || '')
+        } catch {
+          setMinutes('')
+        }
+      }, [])
+
+      React.useEffect(() => {
+        fetch(`http://127.0.0.1:${PORT}/settings`, { cache: 'no-store' })
+          .then(response => response.json())
+          .then(value => setSettings(value))
+          .catch(() => {})
+      }, [])
+
+      // Keep the minutes tab live while auto-generation runs.
+      React.useEffect(() => {
+        if (tab !== 'minutes') return undefined
+        void loadMinutes()
+        const id = setInterval(() => { void loadMinutes() }, 3000)
+        return () => clearInterval(id)
+      }, [tab, loadMinutes])
+
+      React.useEffect(() => {
+        const node = listRef.current
+        if (node && tab === 'transcript') node.scrollTop = node.scrollHeight
+      }, [captions.length, tab])
+
+      const patchSettings = async patch => {
+        setSettings(previous => ({ ...previous, ...patch }))
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/settings`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(patch),
+          })
+          setSettings(await response.json())
+        } catch {}
+      }
+
+      const toggleTarget = lang => {
+        const next = targets.includes(lang) ? targets.filter(item => item !== lang) : [...targets, lang]
+        void patchSettings({ translateTo: next })
+      }
+
+      const refineNow = () => fetch(`http://127.0.0.1:${PORT}/refine`, { method: 'POST' }).catch(() => {})
+
+      const jump = segmentId => {
+        setTab('transcript')
+        setHighlight(segmentId)
+        setTimeout(() => {
+          const node = document.getElementById('mtg-' + segmentId)
+          if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        }, 60)
+        setTimeout(() => setHighlight(null), 2200)
+      }
+
+      const copy = () => {
+        const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
+        if (navigator.clipboard) navigator.clipboard.writeText(text)
+      }
+
+      const downloadPart = async part => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/models/download`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ [part]: true }),
+          })
+          if (!response.ok) setDownloadNote(`HTTP ${response.status}`)
+        } catch (error) {
+          setDownloadNote(String(error))
+        }
+      }
+
+      const renderSettings = () => {
+        const models = state.models || { core: false, diarization: false, whisper: false }
+        const progress = state.download && state.download.active
+          ? (state.download.total > 0
+            ? Math.round(state.download.received / state.download.total * 100) + '%'
+            : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB')
+          : null
+        const row = (key, label, size) => h('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid rgba(127,127,127,.12)' },
+        },
+          h('span', { style: { flex: 1 } }, label),
+          h('span', { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } }, models[key] ? t('installed') : t('missing')),
+          models[key]
+            ? null
+            : h('button', { type: 'button', style: buttonStyle, onClick: () => downloadPart(key) }, `${t('download')} ${size}`),
+        )
+        return h('div', {
+          style: {
+            position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(8,10,16,.45)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          },
+          onMouseDown: event => { if (event.target === event.currentTarget) setShowSettings(false) },
+          role: 'presentation',
+        },
+          h('div', {
+            style: {
+              width: 'min(560px, 90%)', maxHeight: '82%', overflowY: 'auto',
+              background: '#1e222c', color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.16)',
+              borderRadius: 14, padding: '16px 20px 20px',
+              boxShadow: '0 24px 70px rgba(0,0,0,.55)',
+            },
+            role: 'dialog', 'aria-modal': 'true', 'aria-label': t('settings'),
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', marginBottom: 8 } },
+              h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
+              h('span', { style: { flex: 1 } }),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => setShowSettings(false) }, t('close')),
+            ),
+
+            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '10px 0 2px' } }, t('modelsTitle')),
+            row('core', t('modelCore'), '232 MB'),
+            row('diarization', t('modelDiarization'), '34 MB'),
+            row('whisper', t('modelWhisper'), '570 MB'),
+            progress !== null
+              ? h('div', { style: { fontSize: 12, marginTop: 8 } },
+                t('downloading') + ' ' + (state.download.label || '') + ' ' + progress)
+              : null,
+            downloadNote ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote) : null,
+
+            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '16px 0 6px' } }, t('translateTargets')),
+            h('div', { style: { display: 'flex', gap: 6 } },
+              ...[['zh', '中'], ['ja', '日'], ['en', 'EN']].map(([lang, label]) =>
+                h('button', {
+                  key: lang, type: 'button', onClick: () => toggleTarget(lang),
+                  style: {
+                    ...buttonStyle, minWidth: 36,
+                    border: '1px solid ' + (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+                    background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
+                  },
+                }, label),
+              ),
+            ),
+
+            state.llmRoutes && state.llmRoutes.length > 0
+              ? h(React.Fragment, null,
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 } },
+                  h('span', { style: { fontSize: 12, opacity: 0.6, width: 96 } }, t('translateModel')),
+                  modelSelect(settings.translateModel || 'auto', 'translateModel'),
+                ),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
+                  h('span', { style: { fontSize: 12, opacity: 0.6, width: 96 } }, t('minutesModel')),
+                  modelSelect(settings.minutesModel || 'auto', 'minutesModel'),
+                ),
+              )
+              : null,
+
+            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '16px 0 6px' } }, t('behavior')),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
+              h('input', { type: 'checkbox', checked: settings.autoMinutes !== false, onChange: event => void patchSettings({ autoMinutes: event.target.checked }) }),
+              t('autoMinutes'),
+            ),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
+              h('input', { type: 'checkbox', checked: settings.diarize !== false, onChange: event => void patchSettings({ diarize: event.target.checked }) }),
+              t('diarizeLabel'),
+            ),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+              h('span', { style: { fontSize: 12, opacity: 0.6, width: 140 } }, t('refineMax')),
+              h('input', {
+                type: 'number', min: 5, max: 240, value: settings.refineMaxMinutes ?? 30,
+                onChange: event => void patchSettings({ refineMaxMinutes: Number(event.target.value) }),
+                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
+              }),
+            ),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 12, opacity: 0.6, width: 140 } }, t('threadsLabel')),
+              h('input', {
+                type: 'number', min: 1, max: 32, value: settings.threads ?? 14,
+                onChange: event => void patchSettings({ threads: Number(event.target.value) }),
+                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'transparent', color: 'inherit', border: '1px solid rgba(127,127,127,.3)' },
+              }),
+            ),
+          ),
+        )
+      }
+
+      const modelSelect = (value, key) => h('select', {
+        value,
+        onChange: event => void patchSettings({ [key]: event.target.value }),
+        title: t(key),
+        style: {
+          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160,
+          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
+        },
+      },
+        h('option', { value: 'auto' }, t('autoModel')),
+        state.llmRoutes.map(item => h('option', {
+          key: `${item.provider}|${item.model}`,
+          value: `${item.provider}|${item.model}`,
+        }, item.name || item.model)),
+      )
+
+      const tabButton = (label, key) => {
+        const active = tab === key
+        return h('button', {
+          key, type: 'button',
+          onClick: () => setTab(key),
+          style: {
+            ...buttonStyle,
+            border: '1px solid ' + (active ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+            background: active ? 'rgba(76,111,255,.14)' : 'transparent',
+            fontWeight: active ? 600 : 400,
+          },
+        }, label)
+      }
+
+      return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
+        h('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '14px 20px', borderBottom: '1px solid rgba(127,127,127,.2)', flexWrap: 'wrap' },
+        },
+          h('span', { style: { ...dotStyle, background: recording ? '#22c55e' : '#94a3b8' } }),
+          h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
+          h('span', { style: { fontSize: 12, opacity: 0.6 } },
+            t('segments', { n: captions.length }) + (state.dir ? ' · ' + String(state.dir).split(/[\\/]/).pop() : '')),
+          state.diarizing ? h('span', { style: { fontSize: 12, color: '#f59e0b' } }, t('diarizing')) : null,
+          state.refining ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('refining')) : null,
+          !state.diarizing && !state.refining && state.skipped
+            ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
+            : null,
+          h('span', { style: { flex: 1 } }),
+          h('label', {
+            style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
+          },
+            h('input', { type: 'checkbox', checked: showRefined, onChange: event => setShowRefined(event.target.checked) }),
+            t('showRefined'),
+          ),
+          !recording && captions.length > 0 && !state.refining && state.whisper !== false
+            ? h('button', { type: 'button', style: buttonStyle, onClick: refineNow }, t('refineNow'))
+            : null,
+          recording
+            ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
+            : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
+          h('button', { type: 'button', style: buttonStyle, onClick: copy }, t('copy')),
+          h('button', {
+            type: 'button', style: buttonStyle, title: t('settings'),
+            onClick: () => setShowSettings(true),
+          }, '\u2699 ' + t('settings')),
+        ),
+        state.models && !state.models.core
+          ? h('div', {
+            style: {
+              margin: '12px 20px 0', padding: '10px 14px', borderRadius: 10,
+              border: '1px solid rgba(245,158,11,.45)', background: 'rgba(245,158,11,.1)',
+              display: 'flex', alignItems: 'center', gap: 12, fontSize: 13,
+            },
+          },
+            h('span', { style: { fontWeight: 600 } }, t('missingCore')),
+            h('span', { style: { opacity: 0.75 } }, t('missingCoreHint')),
+          )
+          : null,
+        h('div', { style: { display: 'flex', gap: 4, padding: '10px 20px 0' } },
+          tabButton(t('transcript'), 'transcript'),
+          tabButton(t('minutes'), 'minutes'),
+          h('span', { style: { flex: 1 } }),
+          tab === 'minutes' ? h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')) : null,
+        ),
+        h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
+          tab === 'transcript' ? renderTranscript() : renderMinutes(),
+        ),
+        showSettings ? renderSettings() : null,
+        h('div', { style: { padding: '6px 20px', borderTop: '1px solid rgba(127,127,127,.2)', fontSize: 11, opacity: 0.55, display: 'flex', gap: 14 } },
+          h('span', null, t('engineLabel', { port: PORT })),
+          h('span', null, t('overlayOn')),
+        ),
+      )
+
+      function translationLines(caption) {
+        const map = caption.translations
+          || (caption.translation ? { [caption.translationLang || 'zh']: caption.translation } : {})
+        const tags = { zh: '中', ja: '日', en: 'EN' }
+        const order = ['zh', 'ja', 'en']
+        return Object.keys(map)
+          .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+          .map(lang => h('div', {
+            key: 't-' + lang,
+            style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
+          },
+            h('span', { style: { opacity: 0.65, marginRight: 4 } }, tags[lang] || lang),
+            map[lang],
+          ))
+      }
+
+      function renderTranscript() {
+        if (captions.length === 0) {
+          return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
+            state.status === 'offline' ? t('engineDown') : t('emptyTranscript'))
+        }
+        return captions.map(caption => h('div', {
+          key: caption.id, id: 'mtg-' + caption.id,
+          style: {
+            display: 'flex', gap: 10, padding: '3px 6px', borderRadius: 6, alignItems: 'baseline',
+            background: highlight === caption.id ? 'rgba(76,111,255,.22)' : 'transparent',
+            transition: 'background .2s',
+          },
+        },
+          h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55, fontVariantNumeric: 'tabular-nums' } }, fmtTime(caption.t0)),
+          h('span', { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } }, caption.id),
+          caption.speaker ? h('span', {
+            style: { flex: '0 0 auto', fontSize: 11, padding: '0 7px', borderRadius: 9, background: 'rgba(127,127,127,.18)', opacity: 0.85 },
+          }, t('speaker', { n: caption.speaker })) : null,
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', null, caption.text),
+            ...translationLines(caption),
+            caption.refined
+              ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
+                h('button', {
+                  type: 'button',
+                  onClick: () => setOpenRefined(previous => ({ ...previous, [caption.id]: !previous[caption.id] })),
+                  title: t('showRefined'),
+                  style: {
+                    ...buttonStyle, height: 19, minWidth: 22, padding: '0 5px', fontSize: 10.5,
+                    opacity: 0.7, borderColor: 'rgba(127,127,127,.25)',
+                  },
+                }, t('refinedShort')),
+                (showRefined || openRefined[caption.id])
+                  ? h('div', { style: { fontSize: 13, color: '#a7f3d0', opacity: 0.95 } }, caption.refined)
+                  : null,
+              )
+              : null,
+          ),
+        ))
+      }
+
+      function renderMinutes() {
+        if (minutes === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+        if (!minutes.trim()) {
+          return h('div', { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
+            h('div', { style: { opacity: 0.7, marginBottom: 8 } }, t('minutesEmpty')),
+            h('code', {
+              style: { display: 'block', padding: '10px 12px', borderRadius: 8, background: 'rgba(127,127,127,.12)', fontSize: 12, whiteSpace: 'pre-wrap' },
+            }, t('minutesHint')),
+          )
+        }
+        return renderMarkdown(minutes)
+      }
+
+      function renderMarkdown(markdown) {
+        const lines = markdown.split('\n')
+        const out = []
+        let key = 0
+        let table = null
+        const flushTable = () => {
+          if (!table) return
+          const rows = table.filter(row => !/^\|[\s:|-]+\|$/.test(row))
+          out.push(h('div', { key: key++, style: { margin: '6px 0 12px' } },
+            rows.map((row, index) => {
+              const cells = row.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
+              return h('div', {
+                key: index,
+                style: {
+                  display: 'grid', gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))`, gap: 10,
+                  padding: '5px 8px', borderBottom: '1px solid rgba(127,127,127,.14)',
+                  fontWeight: index === 0 ? 600 : 400, fontSize: 13,
+                },
+              }, cells.map((cell, cellIndex) => h('span', { key: cellIndex }, inline(cell))))
+            }),
+          ))
+          table = null
+        }
+        for (const raw of lines) {
+          const line = raw.trimEnd()
+          if (line.startsWith('|')) { table = table || []; table.push(line.trim()); continue }
+          flushTable()
+          if (!line.trim()) { out.push(h('div', { key: key++, style: { height: 6 } })); continue }
+          if (line.startsWith('# ')) out.push(h('div', { key: key++, style: { fontSize: 19, fontWeight: 700, margin: '4px 0 10px' } }, inline(line.slice(2))))
+          else if (line.startsWith('## ')) out.push(h('div', { key: key++, style: { fontSize: 15, fontWeight: 600, margin: '14px 0 6px' } }, inline(line.slice(3))))
+          else if (line.startsWith('### ')) out.push(h('div', { key: key++, style: { fontSize: 14, fontWeight: 600, margin: '10px 0 4px' } }, inline(line.slice(4))))
+          else if (line.startsWith('> ')) out.push(h('div', { key: key++, style: { opacity: 0.65, fontSize: 12, margin: '2px 0 10px', paddingLeft: 10, borderLeft: '2px solid rgba(127,127,127,.4)' } }, inline(line.slice(2))))
+          else if (line.startsWith('- ')) out.push(h('div', { key: key++, style: { display: 'flex', gap: 8, margin: '3px 0' } }, h('span', { style: { opacity: 0.5 } }, '•'), h('span', null, inline(line.slice(2)))))
+          else if (line.startsWith('---')) out.push(h('div', { key: key++, style: { borderTop: '1px solid rgba(127,127,127,.25)', margin: '14px 0' } }))
+          else out.push(h('div', { key: key++, style: { margin: '4px 0' } }, inline(line)))
+        }
+        flushTable()
+        return out
+      }
+
+      function inline(text) {
+        const parts = []
+        const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
+        let last = 0
+        let match
+        let index = 0
+        while ((match = pattern.exec(text)) !== null) {
+          if (match.index > last) parts.push(text.slice(last, match.index))
+          const label = match[1]
+          const target = match[2]
+          parts.push(h('button', {
+            key: 'a' + index++,
+            type: 'button',
+            onClick: () => jump(target),
+            style: {
+              border: 'none', background: 'transparent', padding: 0, cursor: 'pointer',
+              color: 'var(--dsw-alias-accent, #7ea2ff)', font: 'inherit', textDecoration: 'underline', textUnderlineOffset: 2,
+            },
+          }, label))
+          last = pattern.lastIndex
+        }
+        if (last < text.length) parts.push(text.slice(last))
+        return parts.length ? parts : text
+      }
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, DICT), 'meeting: dictionaries')
+        const t = ctx.locale.bind(NS)
+        ctx.effect(() => ctx.slots.register({
+          name: 'shell.overlay', id: 'dsh-meeting-mic', order: 60,
+        }, MicrophoneKeeper), 'meeting: microphone keeper')
+        ctx.effect(() => ctx.slots.register({
+          name: 'sidebar.panellist', id: 'meeting', order: 20, locale: NS,
+          label: () => t('title'),
+        }, MeetingIcon), 'meeting: sidebar entry')
+        ctx.effect(() => ctx.slots.register({
+          name: 'main', key: 'meeting', locale: NS,
+        }, MeetingPage), 'meeting: page')
+      },
+    }
+  },
+})

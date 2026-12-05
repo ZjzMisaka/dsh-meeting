@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Meeting capture",
+    "description": "Records a meeting from the microphone, shows live translated captions in a floating window, saves the transcript with speaker labels, and hands it to the agent for minutes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

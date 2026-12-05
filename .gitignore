@@ -1,0 +1,21 @@
+# Dependencies and build outputs
+node_modules/
+.pnpm-store/
+*.log
+
+# Downloaded ASR models (~880 MB) — run scripts/download-models.ps1
+models/
+
+# Meeting recordings and transcripts are user data
+meetings/
+samples/*.wav
+test-*.wav
+
+# Per-machine runtime settings
+settings.json
+translate.log
+
+# OS noise
+Thumbs.db
+.DS_Store
+engine.log

@@ -1,0 +1,390 @@
+/**
+ * Host half of the meeting bundle: owns the engine process and exposes the
+ * transcript to the agent.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, appendFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+
+export const name = 'dsh-meeting'
+export const inject = ['tools', 'llm']
+
+const PORT = 41871
+const ROOT = dirname(fileURLToPath(import.meta.url))
+
+export function apply(ctx) {
+  const enginePath = join(ROOT, 'engine', 'server.js')
+  const models = join(ROOT, 'models')
+  const meetings = join(ROOT, 'meetings')
+  const overlay = join(ROOT, 'sidecar', 'MeetingOverlay.exe')
+  mkdirSync(meetings, { recursive: true })
+
+  let child = null
+  let stopping = false
+
+  const startEngine = () => {
+    if (child) return
+    if (!existsSync(enginePath)) {
+      console.error('[dsh-meeting] engine entry missing:', enginePath)
+      return
+    }
+    mkdirSync(models, { recursive: true })
+    child = spawn(process.execPath, [
+      enginePath,
+      '--models', models,
+      '--root', meetings,
+      '--port', String(PORT),
+      '--token', '',
+      '--overlay', existsSync(overlay) ? overlay : '',
+    ], {
+      cwd: ROOT,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    const engineLog = join(ROOT, 'engine.log')
+    const writeLog = (line) => {
+      console.log('[dsh-meeting]', line)
+      try { appendFileSync(engineLog, `${new Date().toISOString()} ${line}\n`) } catch {}
+    }
+    child.stdout.on('data', (data) => writeLog(data.toString().trim()))
+    child.stderr.on('data', (data) => writeLog(data.toString().trim()))
+    child.on('exit', (code) => {
+      child = null
+      if (!stopping) console.error(`[dsh-meeting] engine exited (${code}); see engine logs above`)
+    })
+  }
+
+  startEngine()
+  ctx.effect(() => () => {
+    stopping = true
+    child?.kill()
+    child = null
+  }, 'meeting: engine lifecycle')
+
+  // —— Live translation: one caption per tick, every missing target in one call. ——
+  let route = null
+  let cursor = 0
+  let lastDir = null
+  let busy = false
+  let failures = 0
+  const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
+  const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
+  const logPath = join(ROOT, 'translate.log')
+  const log = (message) => {
+    console.log('[dsh-meeting] ' + message)
+    try { appendFileSync(logPath, `${new Date().toISOString()} ${message}\n`) } catch {}
+  }
+
+  let routes = []
+  let routesPublished = false
+
+  /** Publish the available provider/model catalogue to the engine so the page can offer a picker. */
+  const publishRoutes = async () => {
+    if (routesPublished) return
+    const providers = ctx.llm.listProviders()
+    log(`providers: ${providers.map(provider => provider.id).join(', ') || '(none)'}`)
+    const found = []
+    for (const provider of providers) {
+      try {
+        const models = await ctx.llm.listModels(provider.id)
+        for (const model of models) {
+          found.push({ provider: provider.id, model: model.id, name: model.name || model.id })
+        }
+      } catch (error) {
+        log(`listModels(${provider.id}) failed: ${error.message}`)
+      }
+    }
+    if (found.length === 0) return
+    routes = found
+    route = { provider: found[0].provider, model: found[0].model }
+    try {
+      await fetch(`http://127.0.0.1:${PORT}/llm/routes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ routes: found }),
+      })
+      routesPublished = true
+      log(`published ${found.length} model routes`)
+    } catch (error) {
+      log(`publishing routes failed: ${error.message}`)
+    }
+  }
+
+  const resolveRoute = async (preferred) => {
+    if (preferred && preferred !== 'auto' && preferred.includes('|')) {
+      const [provider, model] = preferred.split('|')
+      if (routes.some(item => item.provider === provider && item.model === model)) return { provider, model }
+    }
+    if (route) return route
+    await publishRoutes()
+    return route
+  }
+
+  const translateTargets = async (text, targets, preferred) => {
+    const picked = await resolveRoute(preferred)
+    if (!picked) { log('no llm route available; translation skipped'); return null }
+    const prompt = [
+      `Translate this meeting subtitle into: ${targets.map(lang => `${lang} (${LANG_NAME[lang] ?? lang})`).join(', ')}.`,
+      'Reply with ONLY a JSON object whose keys are exactly those language codes and whose values are the translations.',
+      'No commentary. Keep names, numbers and product terms; if the text is already in a language, repeat it unchanged.',
+      '',
+      text,
+    ].join('\n')
+    let out = ''
+    for await (const chunk of ctx.llm.stream({
+      provider: picked.provider,
+      model: picked.model,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+    })) {
+      if (chunk.type === 'text-delta') out += chunk.text
+    }
+    const start = out.indexOf('{')
+    const end = out.lastIndexOf('}')
+    if (start < 0 || end <= start) { log(`translate: unparsable reply: ${out.slice(0, 160)}`); return null }
+    let parsed
+    try { parsed = JSON.parse(out.slice(start, end + 1)) } catch { return null }
+    const result = {}
+    for (const lang of targets) {
+      const value = parsed[lang]
+      if (typeof value === 'string' && value.trim()) result[lang] = value.trim()
+    }
+    return Object.keys(result).length > 0 ? result : null
+  }
+
+  const translationTick = async () => {
+    if (busy) return
+    busy = true
+    try {
+      const state = await (await fetch(`http://127.0.0.1:${PORT}/state`)).json()
+      if (state.dir !== lastDir) { lastDir = state.dir; cursor = 0; failures = 0 }
+      const targets = Array.isArray(state.translateTo) ? state.translateTo : []
+      if (targets.length === 0) return
+      const next = (state.captions ?? []).find(caption => caption.seq > cursor)
+      if (!next) return
+      const existing = next.translations ?? {}
+      const missing = targets.filter(lang => lang !== next.lang && !existing[lang])
+      if (!next.text || missing.length === 0) { cursor = next.seq; return }
+      const translated = await translateTargets(next.text, missing, state.translateModel)
+      if (translated) {
+        await fetch(`http://127.0.0.1:${PORT}/translations`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ items: Object.entries(translated).map(([lang, text]) => ({ id: next.id, lang, text })) }),
+        })
+        cursor = next.seq
+        failures = 0
+        log(`translated ${next.id} → ${Object.keys(translated).join(',')}`)
+      } else {
+        failures++
+        if (failures >= 3) {
+          log(`giving up on ${next.id} after 3 attempts`)
+          cursor = next.seq
+          failures = 0
+        }
+      }
+    } catch (error) {
+      log(`translation tick failed: ${error.message}`)
+    } finally {
+      busy = false
+    }
+  }
+
+  const timer = setInterval(() => { void translationTick() }, 1200)
+  ctx.effect(() => () => clearInterval(timer), 'meeting: translation loop')
+  const routesTimer = setInterval(() => { void publishRoutes() }, 5000)
+  ctx.effect(() => () => clearInterval(routesTimer), 'meeting: model catalogue')
+  const minutesTimer = setInterval(() => { void minutesTick() }, 4000)
+  ctx.effect(() => () => clearInterval(minutesTimer), 'meeting: minutes loop')
+
+  // —— Automatic minutes: once a meeting is finalized, summarize it and append the transcript. ——
+  let minutesDir = null
+  let minutesAttempts = 0
+  const SECTION = {
+    zh: '## 全文转写',
+    ja: '## 全文文字起こし',
+    en: '## Full transcript',
+  }
+
+  const llmText = async (prompt, preferred) => {
+    const picked = await resolveRoute(preferred)
+    if (!picked) return null
+    let out = ''
+    for await (const chunk of ctx.llm.stream({
+      provider: picked.provider,
+      model: picked.model,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+    })) {
+      if (chunk.type === 'text-delta') out += chunk.text
+    }
+    return out.trim() || null
+  }
+
+  const minutesTick = async () => {
+    try {
+      const state = await status()
+      if (state.status !== 'idle' || state.diarizing || state.refining) return
+      if (!state.dir || (state.count ?? 0) < 2) return
+      if (minutesDir === state.dir) return
+      const settings = await (await fetch(`http://127.0.0.1:${PORT}/settings`)).json()
+      if (settings.autoMinutes === false) return
+      const existing = await (await fetch(`http://127.0.0.1:${PORT}/minutes`)).json()
+      if (existing.minutes && existing.minutes.trim()) { minutesDir = state.dir; return }
+      if (minutesAttempts >= 2) { minutesDir = state.dir; return }
+
+      const captions = state.captions ?? []
+      const lines = captions.map(caption => {
+        const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
+        return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
+      })
+      const counts = {}
+      for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
+      const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
+
+      const prompt = [
+        'You write meeting minutes from a transcript.',
+        'Transcript lines look like: [s0001 00:12] 发言人1: text',
+        `Write the minutes in the meeting's dominant language (${dominant}), as Markdown with exactly these sections:`,
+        '# <short descriptive title>',
+        '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
+        '## <Decisions> — a Markdown table with the decision and its citation links',
+        '## <Action items> — a Markdown table: task | owner | due | citation links',
+        '## <Open questions> — bullets with citation links',
+        'Rules: cite only segment ids that appear in the transcript; never invent ids or names;',
+        'use "—" when an owner or due date was not stated; no sections other than the four above;',
+        "write the four section headings in the meeting's language too",
+        '',
+        'Transcript:',
+        ...lines,
+      ].join('\n')
+
+      const summary = await llmText(prompt, settings.minutesModel)
+      if (!summary) { minutesAttempts++; return }
+      const heading = SECTION[dominant] ?? SECTION.zh
+      const transcript = captions.map(caption => {
+        const speaker = caption.speaker ? ` 发言人${caption.speaker}：` : ' '
+        return `<a id="${caption.id}"></a>[${fmt(caption.t0)}](#${caption.id})${speaker}${caption.text}`
+      }).join('\n')
+      const markdown = `${summary}\n\n${heading}\n\n${transcript}\n`
+      writeFileSync(join(state.dir, 'minutes.md'), markdown)
+      minutesDir = state.dir
+      minutesAttempts = 0
+      log(`minutes written for ${state.dir}`)
+    } catch (error) {
+      log(`minutes tick failed: ${error.message}`)
+    }
+  }
+
+  /** POST a lifecycle command to the engine. */
+  const api = async (path) => {
+    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST' })
+    if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
+    return response.json()
+  }
+
+  const status = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${PORT}/state`)
+      return await response.json()
+    } catch {
+      return { status: 'offline', captions: [], count: 0, dir: null }
+    }
+  }
+
+  ctx.tools.register(defineTool({
+    name: 'meeting_status',
+    description: 'Report whether a meeting is being recorded and how many captions it has.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true, description: 'idle, recording or offline.' },
+          count: { type: 'number', required: true, description: 'Number of captions so far.' },
+          dir: { type: 'string', description: 'Meeting directory, when a meeting exists.' },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: `meeting: ${value.status}, ${value.count} captions${value.dir ? `, ${value.dir}` : ''}` }],
+    },
+    async execute() {
+      const state = await status()
+      const result = { status: state.status, count: state.count ?? 0 }
+      if (state.dir) result.dir = state.dir
+      return result
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'meeting_transcript',
+    description: 'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a summary section and a full transcript section, and link every summary bullet to its segment like [00:12:34](#s0012).',
+    parameters: {
+      limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true, description: 'idle, recording or offline.' },
+          dir: { type: 'string', description: 'Meeting directory.' },
+          transcript: { type: 'string', required: true, description: 'Formatted transcript lines.' },
+          count: { type: 'number', required: true, description: 'Captions returned.' },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.transcript || '(no captions yet)' }],
+    },
+    async execute(args) {
+      const state = await status()
+      const limit = Math.max(1, Math.min(2000, Number(args.limit ?? 400)))
+      const captions = (state.captions ?? []).slice(-limit)
+      const lines = captions.map(caption => {
+        const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
+        return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
+      })
+      const result = { status: state.status, transcript: lines.join('\n'), count: lines.length }
+      if (state.dir) result.dir = state.dir
+      return result
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'meeting_control',
+    description: 'Start or stop meeting recording. Starting creates a new meeting directory and launches the caption overlay.',
+    parameters: {
+      action: { type: 'string', description: 'start or stop.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true, description: 'Resulting state.' },
+          dir: { type: 'string', description: 'Meeting directory.' },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: `meeting ${value.status}${value.dir ? ` (${value.dir})` : ''}` }],
+    },
+    async execute(args) {
+      const action = String(args.action ?? '')
+      if (action === 'start' || action === 'stop') {
+        const value = await api(`/${action}`)
+        const result = { status: value.status }
+        if (value.dir) result.dir = value.dir
+        return result
+      }
+      const state = await status()
+      const result = { status: state.status }
+      if (state.dir) result.dir = state.dir
+      return result
+    },
+  }))
+}
+
+function fmt(seconds) {
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
