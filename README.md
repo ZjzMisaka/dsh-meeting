@@ -1,4 +1,4 @@
-# dsh-meeting
+﻿# dsh-meeting
 
 **DeepSeek Harness 的线下会议插件**：用麦克风录一场会，屏幕上浮着实时字幕与多语翻译，会后自动生成带时间锚点的纪要。
 
@@ -20,6 +20,10 @@
 | 阅读页面 | 左侧栏「会议」入口，转写与纪要双页签；原文优先，精修版本按需展开 |
 | 多语言界面 | 界面语言跟随 DSH（中文 / English / 日本語） |
 | 历史与管理 | 按时间列出已保存会议，可回看转写与纪要，也可勾选后批量删除 |
+
+| 会议页面 | 会议纪要 |
+|---|---|
+| ![会议页面：转写、翻译与发言人](docs/main.png) | ![会议纪要：摘要、决策、待办与全文](docs/minutes.png) |
 
 ## 安装
 
@@ -90,6 +94,8 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `translateModel` | `auto` | 实时翻译使用的模型，可在设置里选择 |
 | `autoMinutes` | `true` | 会后自动生成纪要 |
 | `minutesModel` | `auto` | 纪要使用的模型，可在设置里选择 |
+| `minutesLanguage` | `auto` | 纪要输出语言：`auto`（会议主导语言）、`zh`、`ja`、`en` |
+| `minRms` | `0.002` | 低于该能量的语音段会被丢弃（默认约 -54 dBFS，调高更严格） |
 
 `auto` 表示取 DSH 模型目录中的第一个；也可以在选择框里指定具体模型。
 

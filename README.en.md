@@ -21,6 +21,10 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
 
+| Meeting page | Minutes |
+|---|---|
+| ![Meeting page: transcript, translation and speakers](docs/main.png) | ![Minutes: summary, decisions, actions and the full transcript](docs/minutes.png) |
+
 ## Install
 
 ### 1. Install the plugin
@@ -90,6 +94,8 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `translateModel` | `auto` | Model for live translation, selectable in Settings |
 | `autoMinutes` | `true` | Generate minutes after the meeting |
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |
+| `minutesLanguage` | `auto` | Language of the minutes: `auto` (meeting language), `zh`, `ja` or `en` |
+| `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
 
 `auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.
 

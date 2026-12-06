@@ -21,6 +21,7 @@ import { createDiarizer, diarizationAvailable, speakerAt } from './lib/diarize.j
 import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
+import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 
 const args = parseArgs(process.argv.slice(2))
 const PORT = Number(args.port ?? 41871)
@@ -56,7 +57,9 @@ const DEFAULT_SETTINGS = {
   threads: 14,
   translateTo: [],
   autoMinutes: true,
+  minRms: 0.002,
   minutesModel: 'auto',
+  minutesLanguage: 'auto',
   translateModel: 'auto',
 }
 let settings = loadSettings()
@@ -224,6 +227,16 @@ function emit(segment) {
   if (!state.dir) return
   const result = recognizer.transcribe(segment.samples, LANGUAGE)
   if (!result.text) return
+  // The VAD can pass a noise burst; drop captions that carry no words or sit near silence.
+  if (!isMeaningfulText(result.text)) {
+    console.log(`[engine] dropped noise caption: ${JSON.stringify(result.text)}`)
+    return
+  }
+  const rms = segmentRms(segment.samples)
+  if (rms < Number(settings.minRms ?? 0.002)) {
+    console.log(`[engine] dropped quiet caption (rms=${rms.toFixed(5)}): ${JSON.stringify(result.text)}`)
+    return
+  }
   state.seq += 1
   const caption = {
     seq: state.seq,
@@ -341,6 +354,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       download: state.download ?? null,
       translateTo: settings.translateTo ?? 'off',
       minutesModel: settings.minutesModel ?? 'auto',
+      minutesLanguage: settings.minutesLanguage ?? 'auto',
       translateModel: settings.translateModel ?? 'auto',
       llmRoutes: state.llmRoutes,
       speakers: state.speakerCount,

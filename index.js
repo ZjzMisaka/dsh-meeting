@@ -202,6 +202,7 @@ export function apply(ctx) {
   // —— Automatic minutes: once a meeting is finalized, summarize it and append the transcript. ——
   let minutesDir = null
   let minutesAttempts = 0
+  const LANGUAGE_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const SECTION = {
     zh: '## 全文转写',
     ja: '## 全文文字起こし',
@@ -242,11 +243,14 @@ export function apply(ctx) {
       const counts = {}
       for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
       const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
+      const configured = String(settings.minutesLanguage ?? 'auto')
+      const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
+      const languageName = LANGUAGE_NAME[language] ?? LANGUAGE_NAME.zh
 
       const prompt = [
         'You write meeting minutes from a transcript.',
         'Transcript lines look like: [s0001 00:12] 发言人1: text',
-        `Write the minutes in the meeting's dominant language (${dominant}), as Markdown with exactly these sections:`,
+        `Write the minutes in ${languageName}, as Markdown with exactly these sections:`,
         '# <short descriptive title>',
         '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
         '## <Decisions> — a Markdown table with the decision and its citation links',
@@ -254,7 +258,7 @@ export function apply(ctx) {
         '## <Open questions> — bullets with citation links',
         'Rules: cite only segment ids that appear in the transcript; never invent ids or names;',
         'use "—" when an owner or due date was not stated; no sections other than the four above;',
-        "write the four section headings in the meeting's language too",
+        `write the four section headings in ${languageName} too`,
         '',
         'Transcript:',
         ...lines,
@@ -262,7 +266,7 @@ export function apply(ctx) {
 
       const summary = await llmText(prompt, settings.minutesModel)
       if (!summary) { minutesAttempts++; return }
-      const heading = SECTION[dominant] ?? SECTION.zh
+      const heading = SECTION[language] ?? SECTION.zh
       const transcript = captions.map(caption => {
         const speaker = caption.speaker ? ` 发言人${caption.speaker}：` : ' '
         return `<a id="${caption.id}"></a>[${fmt(caption.t0)}](#${caption.id})${speaker}${caption.text}`
