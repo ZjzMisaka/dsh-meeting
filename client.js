@@ -58,6 +58,10 @@
         badgeRefined: '精修',
         badgeSpeaker: '分离',
         settings: '设置',
+        tabModels: '模型',
+        tabMinutes: '纪要',
+        tabTranslate: '翻译',
+        tabSpeakers: '说话人',
         close: '关闭',
         modelsTitle: '本地模型',
         modelCore: '语音识别（必需）',
@@ -139,6 +143,10 @@
         badgeRefined: 'refined',
         badgeSpeaker: 'speakers',
         settings: 'Settings',
+        tabModels: 'Models',
+        tabMinutes: 'Minutes',
+        tabTranslate: 'Translation',
+        tabSpeakers: 'Speakers',
         close: 'Close',
         modelsTitle: 'Local models',
         modelCore: 'Speech recognition (required)',
@@ -220,6 +228,10 @@
         badgeRefined: '精修',
         badgeSpeaker: '話者',
         settings: '設定',
+        tabModels: 'モデル',
+        tabMinutes: '議事録',
+        tabTranslate: '翻訳',
+        tabSpeakers: '話者',
         close: '閉じる',
         modelsTitle: 'ローカルモデル',
         modelCore: '音声認識（必須）',
@@ -371,6 +383,7 @@
       const [highlight, setHighlight] = React.useState(null)
       const [showRefined, setShowRefined] = React.useState(false)
       const [showSettings, setShowSettings] = React.useState(false)
+      const [settingsTab, setSettingsTab] = React.useState('models')
       const [downloadNote, setDownloadNote] = React.useState(null)
       const [history, setHistory] = React.useState(null)
       const [selected, setSelected] = React.useState({})
@@ -572,7 +585,7 @@
             : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB')
           : null
         const row = (key, label, size) => h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid rgba(127,127,127,.12)' },
+          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,.08)' },
         },
           h('span', { style: { flex: 1 } }, label),
           h('span', { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } }, models[key] ? t('installed') : t('missing')),
@@ -580,6 +593,24 @@
             ? null
             : h('button', { type: 'button', style: buttonStyle, onClick: () => downloadPart(key) }, `${t('download')} ${size}`),
         )
+        const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
+        const field = (label, control) => h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+          control,
+        )
+        const numberInput = (value, step, min, max, onchange) => h('input', {
+          type: 'number', step, min, max, value,
+          onChange: event => onchange(Number(event.target.value)),
+          style: { width: 78, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
+        })
+        const tabButton = (id, label) => h('button', {
+          key: id, type: 'button', onClick: () => setSettingsTab(id),
+          style: {
+            ...buttonStyle, border: 'none', borderRadius: 0, padding: '5px 10px',
+            borderBottom: '2px solid ' + (settingsTab === id ? '#4c6fff' : 'transparent'),
+            fontWeight: settingsTab === id ? 600 : 400, opacity: settingsTab === id ? 1 : 0.7,
+          },
+        }, label)
         return h('div', {
           style: {
             position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(8,10,16,.45)',
@@ -590,142 +621,135 @@
         },
           h('div', {
             style: {
-              width: 'min(560px, 90%)', maxHeight: '82%', overflowY: 'auto',
+              width: 'min(600px, 92%)', maxHeight: '84%', display: 'flex', flexDirection: 'column',
               background: '#1e222c', color: '#f2f3f5',
               border: '1px solid rgba(255,255,255,.16)',
-              borderRadius: 14, padding: '16px 20px 20px',
-              boxShadow: '0 24px 70px rgba(0,0,0,.55)',
+              borderRadius: 14, boxShadow: '0 24px 70px rgba(0,0,0,.55)',
             },
             role: 'dialog', 'aria-modal': 'true', 'aria-label': t('settings'),
           },
-            h('div', { style: { display: 'flex', alignItems: 'center', marginBottom: 8 } },
+            h('div', { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
               h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
               h('span', { style: { flex: 1 } }),
               h('button', { type: 'button', style: buttonStyle, onClick: () => setShowSettings(false) }, t('close')),
             ),
+            h('div', { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
+              tabButton('models', t('tabModels')),
+              tabButton('minutes', t('tabMinutes')),
+              tabButton('translate', t('tabTranslate')),
+              tabButton('speakers', t('tabSpeakers')),
+            ),
+            h('div', { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
 
-            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '10px 0 2px' } }, t('modelsTitle')),
-            row('core', t('modelCore'), '232 MB'),
-            row('diarization', t('modelDiarization'), '34 MB'),
-            row('whisper', t('modelWhisper'), '570 MB'),
-            progress !== null
-              ? h('div', { style: { fontSize: 12, marginTop: 8 } },
-                t('downloading') + ' ' + (state.download.label || '') + ' ' + progress)
-              : null,
-            downloadNote ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote) : null,
+              settingsTab === 'models'
+                ? h(React.Fragment, null,
+                  section(t('modelsTitle')),
+                  row('core', t('modelCore'), '232 MB'),
+                  row('diarization', t('modelDiarization'), '34 MB'),
+                  row('whisper', t('modelWhisper'), '570 MB'),
+                  progress !== null
+                    ? h('div', { style: { fontSize: 12, marginTop: 8 } },
+                      t('downloading') + ' ' + (state.download.label || '') + ' ' + progress)
+                    : null,
+                  downloadNote ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote) : null,
+                  section(t('behavior')),
+                  field(t('refineMax'), numberInput(settings.refineMaxMinutes ?? 30, 1, 5, 240, value => void patchSettings({ refineMaxMinutes: value }))),
+                  field(t('threadsLabel'), numberInput(settings.threads ?? 14, 1, 1, 32, value => void patchSettings({ threads: value }))),
+                )
+                : null,
 
-            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '16px 0 6px' } }, t('translateTargets')),
-            h('div', { style: { display: 'flex', gap: 6 } },
-              ...[['zh', '中'], ['ja', '日'], ['en', 'EN']].map(([lang, label]) =>
-                h('button', {
-                  key: lang, type: 'button', onClick: () => toggleTarget(lang),
-                  style: {
-                    ...buttonStyle, minWidth: 36,
-                    border: '1px solid ' + (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
-                    background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
+              settingsTab === 'minutes'
+                ? h(React.Fragment, null,
+                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
+                    h('input', { type: 'checkbox', checked: settings.autoMinutes !== false, onChange: event => void patchSettings({ autoMinutes: event.target.checked }) }),
+                    t('autoMinutes'),
+                  ),
+                  field(t('minutesLanguage'), h('select', {
+                    value: settings.minutesLanguage || 'auto',
+                    onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
+                    style: { height: 26, borderRadius: 7, fontSize: 12, colorScheme: 'dark', background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
                   },
-                }, label),
-              ),
-            ),
+                    h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoLanguage')),
+                    h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '\u4e2d\u6587'),
+                    h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '\u65e5\u672c\u8a9e'),
+                    h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
+                  )),
+                  state.llmRoutes && state.llmRoutes.length > 0
+                    ? field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel'))
+                    : null,
+                  h('div', { style: { marginTop: 10 } },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+                      h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('minutesPromptLabel')),
+                      h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
+                    ),
+                    h('textarea', {
+                      defaultValue: settings.minutesPrompt ?? '',
+                      placeholder: t('minutesPromptPlaceholder'),
+                      rows: 8,
+                      onBlur: event => void patchSettings({ minutesPrompt: event.target.value }),
+                      style: {
+                        width: '100%', boxSizing: 'border-box', resize: 'vertical', minHeight: 120,
+                        borderRadius: 7, fontSize: 12, padding: '6px 8px', lineHeight: 1.5,
+                        background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
+                      },
+                    }),
+                  ),
+                )
+                : null,
 
-            state.llmRoutes && state.llmRoutes.length > 0
-              ? h(React.Fragment, null,
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 } },
-                  h('span', { style: { fontSize: 12, opacity: 0.6, width: 96 } }, t('translateModel')),
-                  modelSelect(settings.translateModel || 'auto', 'translateModel'),
-                ),
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
-                  h('span', { style: { fontSize: 12, opacity: 0.6, width: 96 } }, t('minutesModel')),
-                  modelSelect(settings.minutesModel || 'auto', 'minutesModel'),
-                ),
-              )
-              : null,
+              settingsTab === 'translate'
+                ? h(React.Fragment, null,
+                  section(t('translateTargets')),
+                  h('div', { style: { display: 'flex', gap: 6 } },
+                    ...[['zh', '\u4e2d'], ['ja', '\u65e5'], ['en', 'EN']].map(([lang, label]) =>
+                      h('button', {
+                        key: lang, type: 'button', onClick: () => toggleTarget(lang),
+                        style: {
+                          ...buttonStyle, minWidth: 40,
+                          border: '1px solid ' + (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+                          background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
+                        },
+                      }, label),
+                    ),
+                  ),
+                  state.llmRoutes && state.llmRoutes.length > 0
+                    ? h(React.Fragment, null,
+                      section(t('tabTranslate')),
+                      field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
+                    )
+                    : null,
+                )
+                : null,
 
-            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '16px 0 6px' } }, t('behavior')),
-            h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
-              h('input', { type: 'checkbox', checked: settings.autoMinutes !== false, onChange: event => void patchSettings({ autoMinutes: event.target.checked }) }),
-              t('autoMinutes'),
-            ),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-              h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 140 } }, t('minutesLanguage')),
-              h('select', {
-                value: settings.minutesLanguage || 'auto',
-                onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
-                style: {
-                  height: 26, borderRadius: 7, fontSize: 12, colorScheme: 'dark',
-                  background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-                },
-              },
-                h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoLanguage')),
-                h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '中文'),
-                h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '日本語'),
-                h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
-              ),
-            ),
-            h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
-              h('input', { type: 'checkbox', checked: settings.diarize !== false, onChange: event => void patchSettings({ diarize: event.target.checked }) }),
-              t('diarizeLabel'),
-            ),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-              h('span', { style: { fontSize: 12, opacity: 0.6, width: 140 } }, t('refineMax')),
-              h('input', {
-                type: 'number', min: 5, max: 240, value: settings.refineMaxMinutes ?? 30,
-                onChange: event => void patchSettings({ refineMaxMinutes: Number(event.target.value) }),
-                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
-              }),
-            ),
-            h('div', { style: { marginBottom: 8 } },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
-                h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 140 } }, t('minutesPromptLabel')),
-                h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
-              ),
-              h('textarea', {
-                defaultValue: settings.minutesPrompt ?? '',
-                placeholder: t('minutesPromptPlaceholder'),
-                rows: 3,
-                onBlur: event => void patchSettings({ minutesPrompt: event.target.value }),
-                style: {
-                  width: '100%', boxSizing: 'border-box', resize: 'vertical', minHeight: 56,
-                  borderRadius: 7, fontSize: 12, padding: '6px 8px', lineHeight: 1.5,
-                  background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-                },
-              }),
-            ),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-              h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 140 } }, t('thresholdLabel')),
-              h('input', {
-                type: 'number', min: 0.3, max: 0.9, step: 0.05, value: settings.diarizationThreshold ?? 0.5,
-                onChange: event => void patchSettings({ diarizationThreshold: Number(event.target.value) }),
-                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
-              }),
-              h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('thresholdHint')),
-            ),
-            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '10px 0 6px' } }, t('nameBook')),
-            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
-              nameBook.length === 0
-                ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
-                : nameBook.map(name => h('span', {
-                  key: name,
-                  style: {
-                    display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12,
-                    padding: '2px 8px', borderRadius: 9, background: 'rgba(255,255,255,.08)',
-                  },
-                },
-                  name,
-                  h('button', {
-                    type: 'button', title: t('removeName'),
-                    onClick: () => void removeName(name),
-                    style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0 },
-                  }, '×'),
-                )),
-            ),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-              h('span', { style: { fontSize: 12, opacity: 0.6, width: 140 } }, t('threadsLabel')),
-              h('input', {
-                type: 'number', min: 1, max: 32, value: settings.threads ?? 14,
-                onChange: event => void patchSettings({ threads: Number(event.target.value) }),
-                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'transparent', color: 'inherit', border: '1px solid rgba(127,127,127,.3)' },
-              }),
+              settingsTab === 'speakers'
+                ? h(React.Fragment, null,
+                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
+                    h('input', { type: 'checkbox', checked: settings.diarize !== false, onChange: event => void patchSettings({ diarize: event.target.checked }) }),
+                    t('diarizeLabel'),
+                  ),
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+                    h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('thresholdLabel')),
+                    numberInput(settings.diarizationThreshold ?? 0.5, 0.05, 0.3, 0.9, value => void patchSettings({ diarizationThreshold: value })),
+                    h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('thresholdHint')),
+                  ),
+                  section(t('nameBook')),
+                  h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                    nameBook.length === 0
+                      ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
+                      : nameBook.map(name => h('span', {
+                        key: name,
+                        style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '2px 8px', borderRadius: 9, background: 'rgba(255,255,255,.08)' },
+                      },
+                        name,
+                        h('button', {
+                          type: 'button', title: t('removeName'),
+                          onClick: () => void removeName(name),
+                          style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0 },
+                        }, '\u00d7'),
+                      )),
+                  ),
+                )
+                : null,
             ),
           ),
         )
