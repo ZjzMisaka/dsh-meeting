@@ -271,7 +271,17 @@ export function apply(ctx) {
     return true
   }
 
+  let minutesBusy = false
+
   const minutesTick = async () => {
+    if (minutesBusy) {
+      // A click that arrived while a run is in flight is dropped, not queued.
+      const current = await status()
+      const pending = Number(current.minutesRequest ?? 0)
+      if (pending > lastMinutesRequest) lastMinutesRequest = pending
+      return
+    }
+    minutesBusy = true
     try {
       const state = await status()
       const request = Number(state.minutesRequest ?? 0)
@@ -301,7 +311,13 @@ export function apply(ctx) {
         if (existing.minutes && existing.minutes.trim()) { minutesDir = dir; return }
       }
 
-      const written = await generateMinutes(dir, captions, settings)
+      await api('/minutes/generating', { generating: true })
+      let written = false
+      try {
+        written = await generateMinutes(dir, captions, settings)
+      } finally {
+        await api('/minutes/generating', { generating: false })
+      }
       if (written) {
         minutesDir = dir
         minutesAttempts = 0
@@ -313,6 +329,8 @@ export function apply(ctx) {
       if (manual) await api('/minutes/generated', { dir })
     } catch (error) {
       log(`minutes tick failed: ${error.message}`)
+    } finally {
+      minutesBusy = false
     }
   }
 

@@ -86,7 +86,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false }
 let wav = null
 let overlay = null
 let diarizer = null
@@ -407,6 +407,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       minutesLanguage: settings.minutesLanguage ?? 'auto',
       diarizationThreshold: Number(settings.diarizationThreshold ?? 0.5),
       minutesRequest: state.minutesRequest ?? 0,
+      minutesGenerating: state.minutesGenerating === true,
       minutesRequestDir: state.minutesRequestDir ?? null,
       translateModel: settings.translateModel ?? 'auto',
       llmRoutes: state.llmRoutes,
@@ -531,12 +532,24 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     })
     return
   }
+  if (url.pathname === '/minutes/generating' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      state.minutesGenerating = payload.generating === true
+      return send(200, { generating: state.minutesGenerating })
+    })
+    return
+  }
   if (url.pathname === '/minutes/generate' && req.method === 'POST') {
     let body = ''
     req.on('data', chunk => { body += chunk })
     req.on('end', () => {
       let payload = {}
       try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      if (state.minutesGenerating) return send(409, { error: 'already generating' })
       const id = payload.id ? String(payload.id) : null
       const dir = id ? meetingDir(id) : state.dir
       if (!dir) return send(404, { error: 'no such meeting' })
