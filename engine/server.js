@@ -138,6 +138,20 @@ function applySpeakerNames(dir, captions) {
   }
 }
 
+/** Merge translations.json back into the given captions. */
+function applyTranslations(dir, captions) {
+  try {
+    const translations = JSON.parse(readFileSync(join(dir, 'translations.json'), 'utf8'))
+    for (const caption of captions) {
+      const item = translations[caption.id]
+      if (!item) continue
+      if (typeof item === 'string') caption.translations = { zh: item }
+      else if (item.text) caption.translations = { [item.lang || 'zh']: item.text }
+      else caption.translations = { ...item }
+    }
+  } catch { /* no translations yet */ }
+}
+
 function saveSpeakerNames(dir, names) {
   writeFileSync(join(dir, 'speaker-names.json'), JSON.stringify(names, null, 2))
 }
@@ -489,6 +503,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     try { minutes = readFileSync(join(dir, 'minutes.md'), 'utf8') } catch {}
     const captions = readMeetingCaptions(dir)
     applySpeakerNames(dir, captions)
+    applyTranslations(dir, captions)
     return send(200, { meeting: meetingSummary(id), captions, minutes })
   }
   if (url.pathname === '/speakers/registry' && req.method === 'GET') {
@@ -733,16 +748,7 @@ function loadLatestMeeting() {
       }
       state.speakerCount = speakers.size ? new Set(speakers.values()).size : 0
     } catch { /* no final transcript yet */ }
-    try {
-      const translations = JSON.parse(readFileSync(join(dir, 'translations.json'), 'utf8'))
-      for (const caption of captions) {
-        const item = translations[caption.id]
-        if (!item) continue
-        if (typeof item === 'string') caption.translations = { zh: item }
-        else if (item.text) caption.translations = { [item.lang || 'zh']: item.text }
-        else caption.translations = { ...item }
-      }
-    } catch { /* no translations yet */ }
+    applyTranslations(dir, captions)
     console.log(`[engine] restored ${name} (${captions.length} captions)`)
   } catch { /* no previous meeting */ }
 }
