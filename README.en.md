@@ -97,6 +97,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `autoMinutes` | `true` | Generate minutes after the meeting |
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |
 | `minutesLanguage` | `auto` | Language of the minutes: `auto` (meeting language), `zh`, `ja` or `en` |
+| `minutesPrompt` | empty | Extra minutes instructions appended to the prompt; use it for aliases, terms and corrections |
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
 | `diarizationThreshold` | `0.5` | Speaker clustering threshold (0.3-0.9): **lower splits into more speakers**, higher merges them |
 

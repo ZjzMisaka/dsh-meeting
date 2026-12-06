@@ -235,6 +235,7 @@ export function apply(ctx) {
     const counts = {}
     for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
     const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
+    const extraPrompt = String(settings.minutesPrompt ?? '').trim()
     const configured = String(settings.minutesLanguage ?? 'auto')
     const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
     const languageName = LANGUAGE_NAME[language] ?? LANGUAGE_NAME.zh
@@ -252,6 +253,17 @@ export function apply(ctx) {
       'use "—" when an owner or due date was not stated; no sections other than the four above;',
       `write the four section headings in ${languageName} too`,
       'When a line names its speaker, keep that name; do not renumber speakers.',
+      ...(extraPrompt
+        ? [
+          '',
+          'Additional instructions from the user. Follow them when writing the minutes,',
+          'especially for speaker names, aliases and technical terms:',
+          extraPrompt,
+          'Correct a listed name or term only when its pronunciation is close and the context is clear;',
+          'otherwise keep the transcript wording and mention the doubt in the open questions.',
+          'Do not rename people or terms that are not in the list.',
+        ]
+        : []),
       '',
       'Transcript:',
       ...lines,

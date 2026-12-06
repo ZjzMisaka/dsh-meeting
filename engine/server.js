@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS = {
   diarizationThreshold: 0.5,
   minutesModel: 'auto',
   minutesLanguage: 'auto',
+  minutesPrompt: '',
   translateModel: 'auto',
 }
 let settings = loadSettings()
