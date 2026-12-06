@@ -97,6 +97,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
 | `minutesModel` | `auto` | 議事録のモデル。設定で選択 |
 | `minutesLanguage` | `auto` | 議事録の言語：`auto`（会議の主導言語）、`zh`、`ja`、`en` |
+| `minutesPrompt` | 空 | 議事録の追加指示。プロンプトにそのまま追加され、別名や用語の修正に使える |
 | `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
 | `diarizationThreshold` | `0.5` | 話者のクラスタ阏値（0.3–0.9）。**小さいほど話者が増え**、大きいと合併されやすい |
 
