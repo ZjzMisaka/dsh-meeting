@@ -90,6 +90,8 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `translateModel` | `auto` | リアルタイム翻訳のモデル。設定で選択 |
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
 | `minutesModel` | `auto` | 議事録のモデル。設定で選択 |
+| `minutesLanguage` | `auto` | 議事録の言語：`auto`（会議の主導言語）、`zh`、`ja`、`en` |
+| `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
 
 `auto` は DSH のモデル一覧の先頭を使う意味です。ドロップダウンで具体的なモデルを指定できます。
 
