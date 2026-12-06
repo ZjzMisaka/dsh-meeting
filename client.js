@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
         translateModel: '翻译模型',
         minutesLanguage: '纪要语言',
         generateMinutes: '生成纪要',
+        minutesGenerating: '生成中…',
         renameSpeaker: '修改姓名',
         nameBook: '名字簿',
         nameBookEmpty: '还没有保存的名字',
@@ -105,6 +106,7 @@ window.__ModuleLoader__.load({
         translateModel: 'Translate model',
         minutesLanguage: 'Minutes language',
         generateMinutes: 'Generate minutes',
+        minutesGenerating: 'Generating…',
         renameSpeaker: 'Rename',
         nameBook: 'Name book',
         nameBookEmpty: 'No saved names yet',
@@ -182,6 +184,7 @@ window.__ModuleLoader__.load({
         translateModel: '翻訳モデル',
         minutesLanguage: '議事録の言語',
         generateMinutes: '議事録を生成',
+        minutesGenerating: '生成中…',
         renameSpeaker: '名前を変更',
         nameBook: '名前帳',
         nameBookEmpty: '保存された名前はまだありません',
@@ -795,7 +798,12 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1 } }),
           tab === 'minutes'
             ? h(React.Fragment, null,
-              h('button', { type: 'button', style: buttonStyle, onClick: requestMinutes }, t('generateMinutes')),
+              h('button', {
+                type: 'button',
+                style: { ...buttonStyle, opacity: state.minutesGenerating ? 0.5 : 1, cursor: state.minutesGenerating ? 'default' : 'pointer' },
+                disabled: !!state.minutesGenerating,
+                onClick: requestMinutes,
+              }, state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes')),
               h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')),
             )
             : null,

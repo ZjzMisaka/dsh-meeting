@@ -73,7 +73,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed).
 4. Press **Stop**: the engine separates speakers, then writes the minutes.
-5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; rename a speaker and regenerate to update the names.
+5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
 6. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
 
 ### The page
