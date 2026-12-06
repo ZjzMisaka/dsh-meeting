@@ -12,7 +12,7 @@
  */
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
@@ -270,6 +270,48 @@ function ensureOverlay(show) {
   }
 }
 
+/** One saved meeting, described by the files it owns. */
+function meetingSummary(id) {
+  const dir = join(ROOT, id)
+  let meta = {}
+  try { meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) } catch {}
+  let captions = 0
+  try {
+    captions = readFileSync(join(dir, 'transcript.jsonl'), 'utf8').split('\n').filter(Boolean).length
+  } catch {}
+  return {
+    id,
+    startedAt: meta.startedAt ?? id,
+    durationSeconds: meta.durationSeconds ?? null,
+    captions,
+    minutes: existsSync(join(dir, 'minutes.md')),
+    refined: existsSync(join(dir, 'transcript.whisper.jsonl')),
+    diarization: existsSync(join(dir, 'speakers.json')),
+  }
+}
+
+/** Meeting ids are directory names; reject anything that could escape ROOT. */
+function meetingDir(id) {
+  if (typeof id !== 'string' || !/^[0-9]{8}-[0-9]{6}$/.test(id)) return null
+  const dir = join(ROOT, id)
+  return existsSync(dir) ? dir : null
+}
+
+/** Saved captions prefer the final transcript, which carries speaker/refined. */
+function readMeetingCaptions(dir) {
+  for (const name of ['transcript.final.jsonl', 'transcript.jsonl']) {
+    const file = join(dir, name)
+    if (!existsSync(file)) continue
+    const captions = []
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line.trim()) continue
+      try { captions.push(JSON.parse(line)) } catch {}
+    }
+    if (captions.length > 0) return captions
+  }
+  return []
+}
+
 const server = http.createServer((req, res) => {  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
   const send = (code, body) => {
     res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' })
@@ -358,6 +400,47 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       } catch {
         send(400, { error: 'bad json' })
       }
+    })
+    return
+  }
+  if (url.pathname === '/meetings') {
+    let ids = []
+    try {
+      ids = readdirSync(ROOT, { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && /^[0-9]{8}-[0-9]{6}$/.test(entry.name))
+        .map(entry => entry.name)
+    } catch {}
+    return send(200, { meetings: ids.sort().reverse().map(meetingSummary) })
+  }
+  if (url.pathname.startsWith('/meetings/') && req.method === 'GET') {
+    const id = decodeURIComponent(url.pathname.slice('/meetings/'.length))
+    const dir = meetingDir(id)
+    if (!dir) return send(404, { error: 'no such meeting' })
+    let minutes = null
+    try { minutes = readFileSync(join(dir, 'minutes.md'), 'utf8') } catch {}
+    return send(200, { meeting: meetingSummary(id), captions: readMeetingCaptions(dir), minutes })
+  }
+  if (url.pathname === '/meetings/delete' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let ids = []
+      try { ids = JSON.parse(body || '{}').ids ?? [] } catch { return send(400, { error: 'bad json' }) }
+      if (!Array.isArray(ids) || ids.length === 0) return send(400, { error: 'nothing to delete' })
+      if (state.status === 'recording') return send(409, { error: 'stop the meeting first' })
+      const deleted = []
+      const failed = []
+      for (const id of ids) {
+        const dir = meetingDir(id)
+        if (!dir) { failed.push(id); continue }
+        try {
+          rmSync(dir, { recursive: true, force: true })
+          deleted.push(id)
+          if (state.dir === dir) { state.dir = null; state.captions = []; state.seq = 0; state.speakerCount = 0 }
+        } catch { failed.push(id) }
+      }
+      console.log(`[engine] deleted ${deleted.length} meetings, ${failed.length} failed`)
+      return send(200, { deleted, failed })
     })
     return
   }

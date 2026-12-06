@@ -19,6 +19,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
+| History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
 
 ## Install
 
