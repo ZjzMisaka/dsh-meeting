@@ -30,6 +30,19 @@ window.__ModuleLoader__.load({
         autoModel: '自动',
         showRefined: '显示精修',
         refinedShort: '精',
+        history: '历史',
+        historyEmpty: '还没有保存的会议。',
+        selectAll: '全选',
+        selectNone: '取消全选',
+        deleteSelected: '删除选中',
+        deleteConfirm: '确认删除 {n} 场会议？会议目录会被永久删除。',
+        confirm: '删除',
+        cancel: '取消',
+        viewingHistory: '正在查看历史会议',
+        backToCurrent: '返回当前',
+        badgeMinutes: '纪要',
+        badgeRefined: '精修',
+        badgeSpeaker: '分离',
         settings: '设置',
         close: '关闭',
         modelsTitle: '本地模型',
@@ -84,6 +97,19 @@ window.__ModuleLoader__.load({
         autoModel: 'Auto',
         showRefined: 'Show refined',
         refinedShort: 'R',
+        history: 'History',
+        historyEmpty: 'No saved meetings yet.',
+        selectAll: 'Select all',
+        selectNone: 'Clear selection',
+        deleteSelected: 'Delete selected',
+        deleteConfirm: 'Delete {n} meetings? Their folders are removed permanently.',
+        confirm: 'Delete',
+        cancel: 'Cancel',
+        viewingHistory: 'Viewing a saved meeting',
+        backToCurrent: 'Back to current',
+        badgeMinutes: 'minutes',
+        badgeRefined: 'refined',
+        badgeSpeaker: 'speakers',
         settings: 'Settings',
         close: 'Close',
         modelsTitle: 'Local models',
@@ -138,6 +164,19 @@ window.__ModuleLoader__.load({
         autoModel: '自動',
         showRefined: '精修を表示',
         refinedShort: '精',
+        history: '履歴',
+        historyEmpty: '保存された会議はまだありません。',
+        selectAll: 'すべて選択',
+        selectNone: '選択を解除',
+        deleteSelected: '選択を削除',
+        deleteConfirm: '{n} 件の会議を削除しますか？フォルダは完全に削除されます。',
+        confirm: '削除',
+        cancel: 'キャンセル',
+        viewingHistory: '保存済みの会議を表示中',
+        backToCurrent: '現在に戻る',
+        badgeMinutes: '議事録',
+        badgeRefined: '精修',
+        badgeSpeaker: '話者',
         settings: '設定',
         close: '閉じる',
         modelsTitle: 'ローカルモデル',
@@ -291,10 +330,14 @@ window.__ModuleLoader__.load({
       const [showRefined, setShowRefined] = React.useState(false)
       const [showSettings, setShowSettings] = React.useState(false)
       const [downloadNote, setDownloadNote] = React.useState(null)
+      const [history, setHistory] = React.useState(null)
+      const [selected, setSelected] = React.useState({})
+      const [viewing, setViewing] = React.useState(null)
+      const [confirming, setConfirming] = React.useState(false)
       const [openRefined, setOpenRefined] = React.useState({})
       const listRef = React.useRef(null)
       const recording = state.status === 'recording'
-      const captions = state.captions || []
+      const captions = viewing ? viewing.captions : (state.captions || [])
       const targets = Array.isArray(settings.translateTo)
         ? settings.translateTo
         : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
@@ -326,7 +369,11 @@ window.__ModuleLoader__.load({
 
       // Keep the minutes tab live while auto-generation runs.
       React.useEffect(() => {
-        if (tab !== 'minutes') return undefined
+        if (tab === 'history') void loadHistory()
+      }, [tab])
+
+      React.useEffect(() => {
+        if (tab !== 'minutes' || viewing) return undefined
         void loadMinutes()
         const id = setInterval(() => { void loadMinutes() }, 3000)
         return () => clearInterval(id)
@@ -369,6 +416,42 @@ window.__ModuleLoader__.load({
       const copy = () => {
         const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
         if (navigator.clipboard) navigator.clipboard.writeText(text)
+      }
+
+      const loadHistory = async () => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings`, { cache: 'no-store' })
+          const value = await response.json()
+          setHistory(value.meetings ?? [])
+        } catch {
+          setHistory([])
+        }
+      }
+
+      const openMeeting = async id => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          if (!response.ok) return
+          const value = await response.json()
+          setViewing({ id, captions: value.captions ?? [], minutes: value.minutes ?? '' })
+          setTab('transcript')
+        } catch {}
+      }
+
+      const deleteSelected = async () => {
+        const ids = Object.keys(selected).filter(id => selected[id])
+        if (ids.length === 0) return
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/meetings/delete`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ids }),
+          })
+        } catch {}
+        setSelected({})
+        setConfirming(false)
+        if (viewing && ids.includes(viewing.id)) setViewing(null)
+        void loadHistory()
       }
 
       const downloadPart = async part => {
@@ -533,6 +616,12 @@ window.__ModuleLoader__.load({
           !state.diarizing && !state.refining && state.skipped
             ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
             : null,
+          viewing
+            ? h(React.Fragment, null,
+              h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('viewingHistory') + ' ' + viewing.id),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => setViewing(null) }, t('backToCurrent')),
+            )
+            : null,
           h('span', { style: { flex: 1 } }),
           h('label', {
             style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
@@ -540,12 +629,14 @@ window.__ModuleLoader__.load({
             h('input', { type: 'checkbox', checked: showRefined, onChange: event => setShowRefined(event.target.checked) }),
             t('showRefined'),
           ),
-          !recording && captions.length > 0 && !state.refining && state.whisper !== false
+          !viewing && !recording && captions.length > 0 && !state.refining && state.whisper !== false
             ? h('button', { type: 'button', style: buttonStyle, onClick: refineNow }, t('refineNow'))
             : null,
-          recording
-            ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
-            : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
+          viewing
+            ? null
+            : recording
+              ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
+              : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
           h('button', { type: 'button', style: buttonStyle, onClick: copy }, t('copy')),
           h('button', {
             type: 'button', style: buttonStyle, title: t('settings'),
@@ -567,11 +658,12 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', gap: 4, padding: '10px 20px 0' } },
           tabButton(t('transcript'), 'transcript'),
           tabButton(t('minutes'), 'minutes'),
+          tabButton(t('history'), 'history'),
           h('span', { style: { flex: 1 } }),
           tab === 'minutes' ? h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')) : null,
         ),
         h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
-          tab === 'transcript' ? renderTranscript() : renderMinutes(),
+          tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
         ),
         showSettings ? renderSettings() : null,
         h('div', { style: { padding: '6px 20px', borderTop: '1px solid rgba(127,127,127,.2)', fontSize: 11, opacity: 0.55, display: 'flex', gap: 14 } },
@@ -638,8 +730,9 @@ window.__ModuleLoader__.load({
       }
 
       function renderMinutes() {
-        if (minutes === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
-        if (!minutes.trim()) {
+        const source = viewing ? viewing.minutes : minutes
+        if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+        if (!source.trim()) {
           return h('div', { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
             h('div', { style: { opacity: 0.7, marginBottom: 8 } }, t('minutesEmpty')),
             h('code', {
@@ -647,7 +740,70 @@ window.__ModuleLoader__.load({
             }, t('minutesHint')),
           )
         }
-        return renderMarkdown(minutes)
+        return renderMarkdown(source)
+      }
+
+      function renderHistory() {
+        if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+        if (history.length === 0) return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } }, t('historyEmpty'))
+        const ids = history.map(item => item.id)
+        const picked = Object.keys(selected).filter(id => selected[id])
+        const allPicked = picked.length === ids.length
+        const toggleAll = () => {
+          if (allPicked) { setSelected({}); return }
+          const next = {}
+          for (const id of ids) next[id] = true
+          setSelected(next)
+        }
+        const pending = history.filter(item => selected[item.id])
+        return h('div', null,
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: buttonStyle, onClick: toggleAll }, allPicked ? t('selectNone') : t('selectAll')),
+            h('span', { style: { flex: 1 } }),
+            h('button', { type: 'button', style: buttonStyle, onClick: loadHistory }, t('refresh')),
+            picked.length > 0 && !confirming
+              ? h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) }, `${t('deleteSelected')} (${picked.length})`)
+              : null,
+          ),
+          confirming
+            ? h('div', {
+              style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(248,113,113,.12)', border: '1px solid rgba(248,113,113,.35)', marginBottom: 8 },
+            },
+              h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
+              h('span', { style: { flex: 1 } }),
+              h('button', { type: 'button', style: buttonStyle, onClick: deleteSelected }, t('confirm')),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
+            )
+            : null,
+          history.map(item => h('div', {
+            key: item.id,
+            style: {
+              display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px', borderRadius: 8,
+              borderBottom: '1px solid rgba(127,127,127,.12)',
+              background: viewing && viewing.id === item.id ? 'rgba(76,111,255,.16)' : 'transparent',
+            },
+          },
+            h('input', {
+              type: 'checkbox', checked: !!selected[item.id],
+              onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
+            }),
+            h('button', {
+              type: 'button',
+              onClick: () => openMeeting(item.id),
+              style: { border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', font: 'inherit', flex: 1, padding: 0 },
+            },
+              h('div', { style: { fontSize: 13 } }, item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')),
+              h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
+                t('segments', { n: item.captions })
+                + (item.durationSeconds ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}` : '')),
+            ),
+            h('span', { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
+              item.minutes ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeMinutes')) : null,
+              item.refined ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeRefined')) : null,
+              item.diarization ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeSpeaker')) : null,
+            ),
+          )),
+        )
       }
 
       function renderMarkdown(markdown) {
