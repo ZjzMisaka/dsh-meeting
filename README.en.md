@@ -21,6 +21,10 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
 
+| Meeting page | Minutes |
+|---|---|
+| ![Meeting page: transcript, translation and speakers](docs/main.png) | ![Minutes: summary, decisions, actions and the full transcript](docs/minutes.png) |
+
 ## Install
 
 ### 1. Install the plugin
