@@ -223,67 +223,106 @@ export function apply(ctx) {
     return out.trim() || null
   }
 
+  let lastMinutesRequest = 0
+
+  const generateMinutes = async (dir, captions, settings) => {
+    const lines = captions.map(caption => {
+      const speaker = caption.speakerName
+        ? ` ${caption.speakerName}:`
+        : caption.speaker ? ` 发言人${caption.speaker}:` : ''
+      return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
+    })
+    const counts = {}
+    for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
+    const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
+    const configured = String(settings.minutesLanguage ?? 'auto')
+    const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
+    const languageName = LANGUAGE_NAME[language] ?? LANGUAGE_NAME.zh
+
+    const prompt = [
+      'You write meeting minutes from a transcript.',
+      'Transcript lines look like: [s0001 00:12] 发言人1: text',
+      `Write the minutes in ${languageName}, as Markdown with exactly these sections:`,
+      '# <short descriptive title>',
+      '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
+      '## <Decisions> — a Markdown table with the decision and its citation links',
+      '## <Action items> — a Markdown table: task | owner | due | citation links',
+      '## <Open questions> — bullets with citation links',
+      'Rules: cite only segment ids that appear in the transcript; never invent ids or names;',
+      'use "—" when an owner or due date was not stated; no sections other than the four above;',
+      `write the four section headings in ${languageName} too`,
+      'When a line names its speaker, keep that name; do not renumber speakers.',
+      '',
+      'Transcript:',
+      ...lines,
+    ].join('\n')
+
+    const summary = await llmText(prompt, settings.minutesModel)
+    if (!summary) return false
+    const heading = SECTION[language] ?? SECTION.zh
+    const transcript = captions.map(caption => {
+      const speaker = caption.speakerName
+        ? ` ${caption.speakerName}：`
+        : caption.speaker ? ` 发言人${caption.speaker}：` : ' '
+      return `<a id="${caption.id}"></a>[${fmt(caption.t0)}](#${caption.id})${speaker}${caption.text}`
+    }).join('\n')
+    writeFileSync(join(dir, 'minutes.md'), `${summary}\n\n${heading}\n\n${transcript}\n`)
+    log(`minutes written for ${dir}`)
+    return true
+  }
+
   const minutesTick = async () => {
     try {
       const state = await status()
+      const request = Number(state.minutesRequest ?? 0)
+      const manual = request > lastMinutesRequest
+      if (manual) { lastMinutesRequest = request; log(`manual minutes request for ${state.minutesRequestDir}`) }
       if (state.status !== 'idle' || state.diarizing || state.refining) return
-      if (!state.dir || (state.count ?? 0) < 2) return
-      if (minutesDir === state.dir) return
+
+      const dir = manual ? (state.minutesRequestDir || state.dir) : state.dir
+      if (!dir) return
       const settings = await (await fetch(`http://127.0.0.1:${PORT}/settings`)).json()
-      if (settings.autoMinutes === false) return
-      const existing = await (await fetch(`http://127.0.0.1:${PORT}/minutes`)).json()
-      if (existing.minutes && existing.minutes.trim()) { minutesDir = state.dir; return }
-      if (minutesAttempts >= 2) { minutesDir = state.dir; return }
+      if (!manual && settings.autoMinutes === false) return
+      if (!manual && minutesDir === dir) return
+      if (!manual && minutesAttempts >= 2) { minutesDir = dir; return }
 
-      const captions = state.captions ?? []
-      const lines = captions.map(caption => {
-        const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
-        return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
-      })
-      const counts = {}
-      for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
-      const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
-      const configured = String(settings.minutesLanguage ?? 'auto')
-      const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
-      const languageName = LANGUAGE_NAME[language] ?? LANGUAGE_NAME.zh
+      let captions = state.captions ?? []
+      if (state.dir !== dir) {
+        const id = dir.split(/[\\/]/).pop()
+        const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`)).json()
+        captions = detail.captions ?? []
+      }
+      if (captions.length < 2) {
+        if (manual) await api('/minutes/generated', { dir })
+        return
+      }
+      if (!manual) {
+        const existing = await (await fetch(`http://127.0.0.1:${PORT}/minutes`)).json()
+        if (existing.minutes && existing.minutes.trim()) { minutesDir = dir; return }
+      }
 
-      const prompt = [
-        'You write meeting minutes from a transcript.',
-        'Transcript lines look like: [s0001 00:12] 发言人1: text',
-        `Write the minutes in ${languageName}, as Markdown with exactly these sections:`,
-        '# <short descriptive title>',
-        '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
-        '## <Decisions> — a Markdown table with the decision and its citation links',
-        '## <Action items> — a Markdown table: task | owner | due | citation links',
-        '## <Open questions> — bullets with citation links',
-        'Rules: cite only segment ids that appear in the transcript; never invent ids or names;',
-        'use "—" when an owner or due date was not stated; no sections other than the four above;',
-        `write the four section headings in ${languageName} too`,
-        '',
-        'Transcript:',
-        ...lines,
-      ].join('\n')
-
-      const summary = await llmText(prompt, settings.minutesModel)
-      if (!summary) { minutesAttempts++; return }
-      const heading = SECTION[language] ?? SECTION.zh
-      const transcript = captions.map(caption => {
-        const speaker = caption.speaker ? ` 发言人${caption.speaker}：` : ' '
-        return `<a id="${caption.id}"></a>[${fmt(caption.t0)}](#${caption.id})${speaker}${caption.text}`
-      }).join('\n')
-      const markdown = `${summary}\n\n${heading}\n\n${transcript}\n`
-      writeFileSync(join(state.dir, 'minutes.md'), markdown)
-      minutesDir = state.dir
-      minutesAttempts = 0
-      log(`minutes written for ${state.dir}`)
+      const written = await generateMinutes(dir, captions, settings)
+      if (written) {
+        minutesDir = dir
+        minutesAttempts = 0
+      } else if (manual) {
+        log('manual minutes request failed')
+      } else {
+        minutesAttempts++
+      }
+      if (manual) await api('/minutes/generated', { dir })
     } catch (error) {
       log(`minutes tick failed: ${error.message}`)
     }
   }
 
   /** POST a lifecycle command to the engine. */
-  const api = async (path) => {
-    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST' })
+  const api = async (path, body) => {
+    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+      method: 'POST',
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
     if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
     return response.json()
   }
