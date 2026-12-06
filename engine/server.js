@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS = {
   translateTo: [],
   autoMinutes: true,
   minRms: 0.002,
+  diarizationThreshold: 0.5,
   minutesModel: 'auto',
   minutesLanguage: 'auto',
   translateModel: 'auto',
@@ -85,14 +86,59 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [] }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null }
 let wav = null
 let overlay = null
 let diarizer = null
+let diarizerThreshold = null
 
+/** Rebuild the diarizer when the sensitivity setting changes. */
 function getDiarizer() {
-  if (!diarizer) diarizer = createDiarizer({ models: MODELS })
+  const threshold = Number(settings.diarizationThreshold ?? 0.5)
+  if (!diarizer || diarizerThreshold !== threshold) {
+    diarizer = createDiarizer({ models: MODELS, threshold })
+    diarizerThreshold = threshold
+  }
   return diarizer
+}
+
+/** Cross-meeting name book; suggestions only, nothing is joined automatically. */
+const NAME_BOOK = join(MODELS, '..', 'speakers.json')
+
+function loadNameBook() {
+  try {
+    const value = JSON.parse(readFileSync(NAME_BOOK, 'utf8'))
+    return Array.isArray(value) ? value.filter(name => typeof name === 'string') : []
+  } catch { return [] }
+}
+
+function saveNameBook(names) {
+  writeFileSync(NAME_BOOK, JSON.stringify(names.slice(0, 100), null, 2))
+}
+
+function rememberName(name) {
+  const clean = String(name ?? '').trim()
+  if (!clean) return
+  const names = loadNameBook().filter(existing => existing.toLowerCase() !== clean.toLowerCase())
+  names.unshift(clean)
+  saveNameBook(names)
+}
+
+/** Names the user gave to diarized speakers, keyed by speaker number. */
+function loadSpeakerNames(dir) {
+  try { return JSON.parse(readFileSync(join(dir, 'speaker-names.json'), 'utf8')) } catch { return {} }
+}
+
+function applySpeakerNames(dir, captions) {
+  const names = loadSpeakerNames(dir)
+  for (const caption of captions) {
+    const name = names[String(caption.speaker)]
+    if (name) caption.speakerName = name
+  }
+}
+
+function saveSpeakerNames(dir, names) {
+  writeFileSync(join(dir, 'speaker-names.json'), JSON.stringify(names, null, 2))
 }
 
 function startMeeting() {
@@ -190,11 +236,15 @@ async function finalize(dir, captions) {
       const order = []
       for (const turn of turns) if (!order.includes(turn.speaker)) order.push(turn.speaker)
       const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
+      let previous = 1
       for (const caption of captions) {
-        caption.speaker = mapping.get(speakerAt(turns, caption.t0, caption.t1)) ?? 1
+        const matched = mapping.get(speakerAt(turns, caption.t0, caption.t1))
+        caption.speaker = matched ?? previous
+        previous = caption.speaker
       }
       writeFileSync(join(dir, 'speakers.json'), JSON.stringify({ count: order.length, turns }, null, 2))
       state.speakerCount = order.length
+      applySpeakerNames(dir, captions)
       state.diarizing = false
       broadcast({ type: 'status', status: 'idle', dir, diarizing: false, speakers: order.length })
       writeFinalTranscript(dir, captions)
@@ -355,6 +405,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       translateTo: settings.translateTo ?? 'off',
       minutesModel: settings.minutesModel ?? 'auto',
       minutesLanguage: settings.minutesLanguage ?? 'auto',
+      diarizationThreshold: Number(settings.diarizationThreshold ?? 0.5),
+      minutesRequest: state.minutesRequest ?? 0,
+      minutesRequestDir: state.minutesRequestDir ?? null,
       translateModel: settings.translateModel ?? 'auto',
       llmRoutes: state.llmRoutes,
       speakers: state.speakerCount,
@@ -432,7 +485,78 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     if (!dir) return send(404, { error: 'no such meeting' })
     let minutes = null
     try { minutes = readFileSync(join(dir, 'minutes.md'), 'utf8') } catch {}
-    return send(200, { meeting: meetingSummary(id), captions: readMeetingCaptions(dir), minutes })
+    const captions = readMeetingCaptions(dir)
+    applySpeakerNames(dir, captions)
+    return send(200, { meeting: meetingSummary(id), captions, minutes })
+  }
+  if (url.pathname === '/speakers/registry' && req.method === 'GET') {
+    return send(200, { names: loadNameBook() })
+  }
+  if (url.pathname === '/speakers/registry/remove' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const target = String(payload.name ?? '').trim().toLowerCase()
+      const names = loadNameBook().filter(name => name.toLowerCase() !== target)
+      saveNameBook(names)
+      return send(200, { names })
+    })
+    return
+  }
+  if (url.pathname === '/speakers/rename' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no such meeting' })
+      const speaker = Number(payload.speaker)
+      const name = String(payload.name ?? '').trim()
+      if (!Number.isInteger(speaker) || speaker <= 0) return send(400, { error: 'bad speaker' })
+      const names = loadSpeakerNames(dir)
+      if (name) names[String(speaker)] = name
+      else delete names[String(speaker)]
+      saveSpeakerNames(dir, names)
+      if (name) rememberName(name)
+      for (const caption of state.captions) {
+        if (caption.speaker !== speaker) continue
+        if (name) caption.speakerName = name
+        else delete caption.speakerName
+      }
+      broadcast({ type: 'speakers', names })
+      return send(200, { names })
+    })
+    return
+  }
+  if (url.pathname === '/minutes/generate' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const id = payload.id ? String(payload.id) : null
+      const dir = id ? meetingDir(id) : state.dir
+      if (!dir) return send(404, { error: 'no such meeting' })
+      state.minutesRequest = (state.minutesRequest ?? 0) + 1
+      state.minutesRequestDir = dir
+      return send(202, { requested: true, dir })
+    })
+    return
+  }
+  if (url.pathname === '/minutes/generated' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      try {
+        const payload = JSON.parse(body || '{}')
+        if (!payload.dir || payload.dir === state.minutesRequestDir) state.minutesRequestDir = null
+      } catch {}
+      return send(200, { ok: true })
+    })
+    return
   }
   if (url.pathname === '/meetings/delete' && req.method === 'POST') {
     let body = ''
@@ -577,6 +701,7 @@ function loadLatestMeeting() {
     state.captions = captions
     state.seq = captions.length ? captions[captions.length - 1].seq : 0
     state.dir = dir
+    applySpeakerNames(dir, captions)
     try {
       const finalLines = readFileSync(join(dir, 'transcript.final.jsonl'), 'utf8').split('\n').filter(Boolean)
       const speakers = new Map()

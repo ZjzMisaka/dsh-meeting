@@ -27,6 +27,14 @@ window.__ModuleLoader__.load({
         autoMinutes: '自动纪要',
         translateModel: '翻译模型',
         minutesLanguage: '纪要语言',
+        generateMinutes: '生成纪要',
+        renameSpeaker: '修改姓名',
+        nameBook: '名字簿',
+        nameBookEmpty: '还没有保存的名字',
+        removeName: '移除',
+        speakerPlaceholder: '输入姓名',
+        thresholdLabel: '说话人阈值',
+        thresholdHint: '越小越容易分出更多发言人',
         autoLanguage: '自动（会议主导语言）',
         minutesModel: '纪要模型',
         autoModel: '自动',
@@ -96,6 +104,14 @@ window.__ModuleLoader__.load({
         autoMinutes: 'Auto minutes',
         translateModel: 'Translate model',
         minutesLanguage: 'Minutes language',
+        generateMinutes: 'Generate minutes',
+        renameSpeaker: 'Rename',
+        nameBook: 'Name book',
+        nameBookEmpty: 'No saved names yet',
+        removeName: 'Remove',
+        speakerPlaceholder: 'Name',
+        thresholdLabel: 'Speaker threshold',
+        thresholdHint: 'Lower splits more speakers',
         autoLanguage: 'Auto (meeting language)',
         minutesModel: 'Minutes model',
         autoModel: 'Auto',
@@ -165,6 +181,14 @@ window.__ModuleLoader__.load({
         autoMinutes: '自動議事録',
         translateModel: '翻訳モデル',
         minutesLanguage: '議事録の言語',
+        generateMinutes: '議事録を生成',
+        renameSpeaker: '名前を変更',
+        nameBook: '名前帳',
+        nameBookEmpty: '保存された名前はまだありません',
+        removeName: '削除',
+        speakerPlaceholder: '名前',
+        thresholdLabel: '話者の閏値',
+        thresholdHint: '小さいほど話者が増えます',
         autoLanguage: '自動（会議の言語）',
         minutesModel: '議事録モデル',
         autoModel: '自動',
@@ -340,6 +364,8 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = React.useState({})
       const [viewing, setViewing] = React.useState(null)
       const [confirming, setConfirming] = React.useState(false)
+      const [renaming, setRenaming] = React.useState(null)
+      const [nameBook, setNameBook] = React.useState([])
       const [openRefined, setOpenRefined] = React.useState({})
       const listRef = React.useRef(null)
       const recording = state.status === 'recording'
@@ -374,6 +400,10 @@ window.__ModuleLoader__.load({
       }, [])
 
       // Keep the minutes tab live while auto-generation runs.
+      React.useEffect(() => {
+        void loadRegistry()
+      }, [])
+
       React.useEffect(() => {
         if (tab === 'history') void loadHistory()
       }, [tab])
@@ -422,6 +452,55 @@ window.__ModuleLoader__.load({
       const copy = () => {
         const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
         if (navigator.clipboard) navigator.clipboard.writeText(text)
+      }
+
+      const loadRegistry = async () => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/speakers/registry`, { cache: 'no-store' })
+          const value = await response.json()
+          setNameBook(value.names ?? [])
+        } catch {}
+      }
+
+      const removeName = async name => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/speakers/registry/remove`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name }),
+          })
+          const value = await response.json()
+          setNameBook(value.names ?? [])
+        } catch {}
+      }
+
+      const requestMinutes = async () => {
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+          })
+        } catch {}
+        setTimeout(() => { if (viewing) void openMeeting(viewing.id); else void loadMinutes() }, 4000)
+      }
+
+      const commitRename = async () => {
+        if (!renaming) return
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/speakers/rename`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              id: viewing ? viewing.id : undefined,
+              speaker: renaming.speaker,
+              name: renaming.value,
+            }),
+          })
+        } catch {}
+        setRenaming(null)
+        void loadRegistry()
+        if (viewing) void openMeeting(viewing.id)
       }
 
       const loadHistory = async () => {
@@ -583,6 +662,34 @@ window.__ModuleLoader__.load({
                 style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
               }),
             ),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+              h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 140 } }, t('thresholdLabel')),
+              h('input', {
+                type: 'number', min: 0.3, max: 0.9, step: 0.05, value: settings.diarizationThreshold ?? 0.5,
+                onChange: event => void patchSettings({ diarizationThreshold: Number(event.target.value) }),
+                style: { width: 76, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
+              }),
+              h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('thresholdHint')),
+            ),
+            h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '10px 0 6px' } }, t('nameBook')),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
+              nameBook.length === 0
+                ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
+                : nameBook.map(name => h('span', {
+                  key: name,
+                  style: {
+                    display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12,
+                    padding: '2px 8px', borderRadius: 9, background: 'rgba(255,255,255,.08)',
+                  },
+                },
+                  name,
+                  h('button', {
+                    type: 'button', title: t('removeName'),
+                    onClick: () => void removeName(name),
+                    style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0 },
+                  }, '×'),
+                )),
+            ),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
               h('span', { style: { fontSize: 12, opacity: 0.6, width: 140 } }, t('threadsLabel')),
               h('input', {
@@ -678,12 +785,20 @@ window.__ModuleLoader__.load({
             h('span', { style: { opacity: 0.75 } }, t('missingCoreHint')),
           )
           : null,
+        h('datalist', { id: 'speaker-names' },
+          nameBook.map(name => h('option', { key: name, value: name })),
+        ),
         h('div', { style: { display: 'flex', gap: 4, padding: '10px 20px 0' } },
           tabButton(t('transcript'), 'transcript'),
           tabButton(t('minutes'), 'minutes'),
           tabButton(t('history'), 'history'),
           h('span', { style: { flex: 1 } }),
-          tab === 'minutes' ? h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')) : null,
+          tab === 'minutes'
+            ? h(React.Fragment, null,
+              h('button', { type: 'button', style: buttonStyle, onClick: requestMinutes }, t('generateMinutes')),
+              h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')),
+            )
+            : null,
         ),
         h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
           tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
@@ -726,9 +841,34 @@ window.__ModuleLoader__.load({
         },
           h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55, fontVariantNumeric: 'tabular-nums' } }, fmtTime(caption.t0)),
           h('span', { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } }, caption.id),
-          caption.speaker ? h('span', {
-            style: { flex: '0 0 auto', fontSize: 11, padding: '0 7px', borderRadius: 9, background: 'rgba(127,127,127,.18)', opacity: 0.85 },
-          }, t('speaker', { n: caption.speaker })) : null,
+          caption.speaker
+            ? (renaming && renaming.id === caption.id
+              ? h('input', {
+                autoFocus: true,
+                list: 'speaker-names',
+                value: renaming.value,
+                placeholder: t('speakerPlaceholder'),
+                onChange: event => setRenaming({ ...renaming, value: event.target.value }),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') void commitRename()
+                  if (event.key === 'Escape') setRenaming(null)
+                },
+                onBlur: () => void commitRename(),
+                style: {
+                  width: 96, height: 22, borderRadius: 7, fontSize: 11, padding: '0 6px',
+                  background: 'rgba(127,127,127,.12)', color: 'inherit', border: '1px solid rgba(127,127,127,.35)',
+                },
+              })
+              : h('button', {
+                type: 'button',
+                title: t('renameSpeaker'),
+                onClick: () => setRenaming({ id: caption.id, speaker: caption.speaker, value: caption.speakerName || '' }),
+                style: {
+                  flex: '0 0 auto', fontSize: 11, padding: '0 7px', borderRadius: 9, cursor: 'pointer',
+                  background: 'rgba(127,127,127,.18)', opacity: 0.85, border: 'none', color: 'inherit', font: 'inherit',
+                },
+              }, caption.speakerName || t('speaker', { n: caption.speaker })))
+            : null,
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', null, caption.text),
             ...translationLines(caption),

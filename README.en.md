@@ -20,6 +20,8 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
+| Speaker names | Rename a speaker from its badge after the meeting; regenerated minutes use the new name |
+| Name book | Remembers the names you assign and suggests them next time; removable in Settings; no voiceprints are stored |
 
 | Meeting page | Minutes |
 |---|---|
@@ -71,7 +73,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed).
 4. Press **Stop**: the engine separates speakers, then writes the minutes.
-5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript.
+5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; rename a speaker and regenerate to update the names.
 6. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
 
 ### The page
@@ -96,6 +98,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |
 | `minutesLanguage` | `auto` | Language of the minutes: `auto` (meeting language), `zh`, `ja` or `en` |
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
+| `diarizationThreshold` | `0.5` | Speaker clustering threshold (0.3-0.9): **lower splits into more speakers**, higher merges them |
 
 `auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.
 

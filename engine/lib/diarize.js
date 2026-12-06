@@ -49,11 +49,12 @@ export function speakerAt(turns, t0, t1) {
     if (overlap > bestOverlap) { bestOverlap = overlap; best = turn }
   }
   if (best) return best.speaker
+  // Outside every turn: only trust a turn that ends or starts within 2 s.
   let nearest = null
   let distance = Infinity
   for (const turn of turns) {
     const d = Math.min(Math.abs(turn.start - t1), Math.abs(turn.end - t0))
     if (d < distance) { distance = d; nearest = turn }
   }
-  return nearest ? nearest.speaker : 0
+  return nearest && distance <= 2 ? nearest.speaker : null
 }
