@@ -235,7 +235,8 @@ public class OverlayWindow : Window
         foreach (var lang in order)
         {
             string value;
-            if (map.TryGetValue(lang, out value) && !string.IsNullOrEmpty(value))
+            if (map.TryGetValue(lang, out value) && !string.IsNullOrEmpty(value)
+                && value.Trim() != (caption.text ?? "").Trim())
             {
                 string tag;
                 parts.Add((tags.TryGetValue(lang, out tag) ? tag : lang) + "｜" + value);

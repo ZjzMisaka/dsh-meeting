@@ -1008,7 +1008,9 @@
           || (caption.translation ? { [caption.translationLang || 'zh']: caption.translation } : {})
         const tags = { zh: '中', ja: '日', en: 'EN' }
         const order = ['zh', 'ja', 'en']
+        const text = String(caption.text || '').trim()
         return Object.keys(map)
+          .filter(lang => map[lang] && String(map[lang]).trim() !== text)
           .sort((a, b) => order.indexOf(a) - order.indexOf(b))
           .map(lang => h('div', {
             key: 't-' + lang,
