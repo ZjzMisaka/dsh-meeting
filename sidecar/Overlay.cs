@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -32,8 +33,10 @@ public class CaptionResponse
 }
 
 /// <summary>
-/// Transparent, always-on-top, click-through caption overlay.
+/// Transparent, always-on-top caption overlay.
 /// Shows three caption rows, each with an optional translation line.
+/// Click-through by default; with --drag 1 the top grip becomes draggable
+/// and the rest of the band stays click-through (WM_NCHITTEST).
 /// </summary>
 public class OverlayWindow : Window
 {
@@ -42,6 +45,9 @@ public class OverlayWindow : Window
     private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTTRANSPARENT = -1;
+    private const int HTCAPTION = 2;
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
@@ -50,6 +56,9 @@ public class OverlayWindow : Window
 
     private readonly int port;
     private readonly string token;
+    private readonly double scale;
+    private readonly bool drag;
+    private readonly double gripHeight;
     private readonly TextBlock[] texts = new TextBlock[3];
     private readonly TextBlock[] trans = new TextBlock[3];
     private readonly DispatcherTimer timer = new DispatcherTimer();
@@ -57,10 +66,13 @@ public class OverlayWindow : Window
     private int lastSeq = 0;
     private int emptyTicks = 0;
 
-    public OverlayWindow(int port, string token)
+    public OverlayWindow(int port, string token, double scale, bool drag)
     {
         this.port = port;
         this.token = token;
+        this.scale = scale <= 0 ? 1.0 : scale;
+        this.drag = drag;
+        this.gripHeight = 34 * this.scale;
 
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -70,12 +82,24 @@ public class OverlayWindow : Window
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.Height;
-        Width = 1180;
+        Width = 1180 * this.scale;
 
         var panel = new StackPanel();
-        double[] textSizes = { 20, 23, 27 };
+        if (drag)
+        {
+            var grip = new Border();
+            grip.Width = 42 * this.scale;
+            grip.Height = 4 * this.scale;
+            grip.CornerRadius = new CornerRadius(2 * this.scale);
+            grip.Background = new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+            grip.HorizontalAlignment = HorizontalAlignment.Center;
+            grip.Margin = new Thickness(0, 0, 0, 6 * this.scale);
+            panel.Children.Add(grip);
+        }
+
+        double[] textSizes = { 20 * this.scale, 23 * this.scale, 27 * this.scale };
         double[] textOpacity = { 0.55, 0.75, 1.0 };
-        int[] transSizes = { 15, 17, 20 };
+        int[] transSizes = { (int)(15 * this.scale), (int)(17 * this.scale), (int)(20 * this.scale) };
 
         for (int i = 0; i < 3; i++)
         {
@@ -84,7 +108,7 @@ public class OverlayWindow : Window
             texts[i].FontSize = textSizes[i];
             texts[i].Foreground = new SolidColorBrush(Color.FromArgb((byte)(255 * textOpacity[i]), 0xFF, 0xFF, 0xFF));
             texts[i].TextWrapping = TextWrapping.Wrap;
-            texts[i].Margin = new Thickness(0, 3, 0, 0);
+            texts[i].Margin = new Thickness(0, 3 * this.scale, 0, 0);
             var shadow = new DropShadowEffect();
             shadow.BlurRadius = 8;
             shadow.ShadowDepth = 2;
@@ -99,36 +123,55 @@ public class OverlayWindow : Window
             trans[i].FontSize = transSizes[i];
             trans[i].Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0x9A, 0xD1, 0xFF));
             trans[i].TextWrapping = TextWrapping.Wrap;
-            trans[i].Margin = new Thickness(0, 0, 0, 4);
+            trans[i].Margin = new Thickness(0, 0, 0, 4 * this.scale);
             trans[i].Effect = shadow;
             panel.Children.Add(trans[i]);
         }
 
         var border = new Border();
-        border.CornerRadius = new CornerRadius(18);
+        border.CornerRadius = new CornerRadius(18 * this.scale);
         border.Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x0E, 0x10, 0x18));
         border.BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
         border.BorderThickness = new Thickness(1);
-        border.Padding = new Thickness(28, 14, 28, 16);
+        border.Padding = new Thickness(28 * this.scale, 14 * this.scale, 28 * this.scale, 16 * this.scale);
         border.Child = panel;
         Content = border;
 
         var area = SystemParameters.WorkArea;
         Left = area.Left + (area.Width - Width) / 2;
-        Top = area.Top + area.Height - 260;
+        Top = area.Top + area.Height - 260 * this.scale;
 
         SourceInitialized += delegate
         {
             var helper = new WindowInteropHelper(this);
             IntPtr style = GetWindowLongPtr(helper.Handle, GWL_EXSTYLE);
-            long value = style.ToInt64() | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            long value = style.ToInt64() | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            if (!drag) value |= WS_EX_TRANSPARENT;
             SetWindowLongPtr(helper.Handle, GWL_EXSTYLE, new IntPtr(value));
+            if (drag)
+            {
+                var source = HwndSource.FromHwnd(helper.Handle);
+                if (source != null) source.AddHook(HitTest);
+            }
         };
 
         timer.Interval = TimeSpan.FromMilliseconds(280);
         timer.Tick += delegate { Poll(); };
         Loaded += delegate { timer.Start(); };
         Closed += delegate { timer.Stop(); };
+    }
+
+    /// <summary>Only the top grip accepts the mouse; everything else stays click-through.</summary>
+    private IntPtr HitTest(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WM_NCHITTEST) return IntPtr.Zero;
+        long value = lParam.ToInt64();
+        int x = unchecked((short)(value & 0xFFFF));
+        int y = unchecked((short)((value >> 16) & 0xFFFF));
+        Point point = PointFromScreen(new Point(x, y));
+        handled = true;
+        if (point.Y >= 0 && point.Y <= gripHeight) return new IntPtr(HTCAPTION);
+        return new IntPtr(HTTRANSPARENT);
     }
 
     private void Poll()
@@ -212,13 +255,17 @@ public class OverlayWindow : Window
     {
         int port = 41871;
         string token = "";
+        double scale = 1.0;
+        bool drag = false;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--port" && i + 1 < args.Length) port = int.Parse(args[++i]);
             else if (args[i] == "--token" && i + 1 < args.Length) token = args[++i];
+            else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
+            else if (args[i] == "--drag" && i + 1 < args.Length) drag = args[++i] == "1";
         }
         var app = new Application();
         app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-        app.Run(new OverlayWindow(port, token));
+        app.Run(new OverlayWindow(port, token, scale, drag));
     }
 }

@@ -62,6 +62,8 @@ const DEFAULT_SETTINGS = {
   minRms: 0.002,
   diarizationThreshold: 0.5,
   expectedSpeakers: 0,
+  overlayScale: 1,
+  overlayDrag: false,
   minutesModel: 'auto',
   minutesLanguage: 'auto',
   minutesPrompt: '',
@@ -349,7 +351,12 @@ function broadcast(message) {  const data = JSON.stringify(message)
 function ensureOverlay(show) {
   if (!OVERLAY || !existsSync(OVERLAY)) return
   if (show && !overlay) {
-    overlay = spawn(OVERLAY, ['--port', String(PORT), '--token', TOKEN], { stdio: 'ignore', detached: false })
+    overlay = spawn(OVERLAY, [
+      '--port', String(PORT),
+      '--token', TOKEN,
+      '--scale', String(Number(settings.overlayScale ?? 1) || 1),
+      '--drag', settings.overlayDrag === true ? '1' : '0',
+    ], { stdio: 'ignore', detached: false })
     overlay.on('exit', () => { overlay = null })
   } else if (!show && overlay) {
     overlay.kill()
@@ -631,6 +638,12 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
           if (key in patch) settings[key] = patch[key]
         }
         saveSettings()
+        if (('overlayScale' in patch || 'overlayDrag' in patch) && overlay) {
+          const wasRecording = state.status === 'recording'
+          overlay.kill()
+          overlay = null
+          if (wasRecording) ensureOverlay(true)
+        }
         send(200, settings)
       } catch {
         send(400, { error: 'bad json' })

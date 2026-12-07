@@ -64,6 +64,10 @@
         tabMinutes: '纪要',
         tabTranslate: '翻译',
         tabSpeakers: '说话人',
+        tabOverlay: '浮窗',
+        overlayScaleLabel: '浮窗大小',
+        overlayDragLabel: '可拖动（关闭点击穿透）',
+        overlayHint: '修改后浮窗会重启；拖动时抓住顶部的小横条。',
         close: '关闭',
         modelsTitle: '本地模型',
         modelCore: '语音识别（必需）',
@@ -152,6 +156,10 @@
         tabMinutes: 'Minutes',
         tabTranslate: 'Translation',
         tabSpeakers: 'Speakers',
+        tabOverlay: 'Overlay',
+        overlayScaleLabel: 'Overlay size',
+        overlayDragLabel: 'Draggable (turns off click-through)',
+        overlayHint: 'The overlay restarts after a change; drag it by the small bar at the top.',
         close: 'Close',
         modelsTitle: 'Local models',
         modelCore: 'Speech recognition (required)',
@@ -240,6 +248,10 @@
         tabMinutes: '議事録',
         tabTranslate: '翻訳',
         tabSpeakers: '話者',
+        tabOverlay: 'オーバーレイ',
+        overlayScaleLabel: 'オーバーレイの大きさ',
+        overlayDragLabel: 'ドラッグ可（クリックスルー解除）',
+        overlayHint: '変更するとオーバーレイが再起動します。上部の細いバーをつかんで移動します。',
         close: '閉じる',
         modelsTitle: 'ローカルモデル',
         modelCore: '音声認識（必須）',
@@ -730,6 +742,7 @@
               tabButton('minutes', t('tabMinutes')),
               tabButton('translate', t('tabTranslate')),
               tabButton('speakers', t('tabSpeakers')),
+              tabButton('overlay', t('tabOverlay')),
             ),
             h('div', { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
 
@@ -810,6 +823,17 @@
                       field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
                     )
                     : null,
+                )
+                : null,
+
+              settingsTab === 'overlay'
+                ? h(React.Fragment, null,
+                  field(t('overlayScaleLabel'), numberInput(settings.overlayScale ?? 1, 0.1, 0.6, 1.5, value => void patchSettings({ overlayScale: value }))),
+                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
+                    h('input', { type: 'checkbox', checked: settings.overlayDrag === true, onChange: event => void patchSettings({ overlayDrag: event.target.checked }) }),
+                    t('overlayDragLabel'),
+                  ),
+                  h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
                 )
                 : null,
 

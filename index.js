@@ -79,8 +79,10 @@ const hostModules = (() => {
   let lastDir = null
   let busy = false
   const inFlight = new Set()
-  const attempts = new Map()
+  const retries = new Map()
   const offEffortCache = new Map()
+  let lastMaxSeq = 0
+  let lastNewAt = 0
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
   const logPath = join(ROOT, 'translate.log')
@@ -153,17 +155,10 @@ const hostModules = (() => {
     return effort
   }
 
-  const translateTargets = async (text, targets, preferred) => {
+  const askJson = async (prompt, preferred) => {
     const picked = await resolveRoute(preferred)
     if (!picked) { log('no llm route available; translation skipped'); return null }
     const effort = await offEffortFor(picked.provider, picked.model)
-    const prompt = [
-      `Translate this meeting subtitle into: ${targets.map(lang => `${lang} (${LANG_NAME[lang] ?? lang})`).join(', ')}.`,
-      'Reply with ONLY a JSON object whose keys are exactly those language codes and whose values are the translations.',
-      'No commentary. Keep names, numbers and product terms; if the text is already in a language, repeat it unchanged.',
-      '',
-      text,
-    ].join('\n')
     let out = ''
     for await (const chunk of ctx.llm.stream({
       provider: picked.provider,
@@ -176,8 +171,19 @@ const hostModules = (() => {
     const start = out.indexOf('{')
     const end = out.lastIndexOf('}')
     if (start < 0 || end <= start) { log(`translate: unparsable reply: ${out.slice(0, 160)}`); return null }
-    let parsed
-    try { parsed = JSON.parse(out.slice(start, end + 1)) } catch { return null }
+    try { return JSON.parse(out.slice(start, end + 1)) } catch { return null }
+  }
+
+  const translateTargets = async (text, targets, preferred) => {
+    const prompt = [
+      `Translate this meeting subtitle into: ${targets.map(lang => `${lang} (${LANG_NAME[lang] ?? lang})`).join(', ')}.`,
+      'Reply with ONLY a JSON object whose keys are exactly those language codes and whose values are the translations.',
+      'No commentary. Keep names, numbers and product terms; if the text is already in a language, repeat it unchanged.',
+      '',
+      text,
+    ].join('\n')
+    const parsed = await askJson(prompt, preferred)
+    if (!parsed) return null
     const result = {}
     for (const lang of targets) {
       const value = parsed[lang]
@@ -186,50 +192,140 @@ const hostModules = (() => {
     return Object.keys(result).length > 0 ? result : null
   }
 
+  /** Backfill only: several subtitles in one request. */
+  const translateBatch = async (group, preferred) => {
+    const lines = group.map(item => `[${item.caption.id}] (targets: ${item.missing.join(', ')}) ${item.caption.text}`)
+    const prompt = [
+      'Translate these meeting subtitles. Each line starts with the subtitle id and its target languages.',
+      'Reply with ONLY a JSON object keyed by subtitle id; each value is an object with exactly those languages.',
+      'No commentary. Keep names, numbers and product terms.',
+      '',
+      ...lines,
+    ].join('\n')
+    const parsed = await askJson(prompt, preferred)
+    if (!parsed) return null
+    const results = []
+    for (const item of group) {
+      const entry = parsed[item.caption.id]
+      if (!entry || typeof entry !== 'object') continue
+      const values = {}
+      for (const lang of item.missing) {
+        const value = entry[lang]
+        if (typeof value === 'string' && value.trim()) values[lang] = value.trim()
+      }
+      if (Object.keys(values).length > 0) results.push({ caption: item.caption, values })
+    }
+    return results.length > 0 ? results : null
+  }
+
+  const postTranslations = async items => {
+    await fetch(`http://127.0.0.1:${PORT}/translations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ items }),
+    })
+  }
+
+  const scheduleRetry = (caption, attempts) => {
+    retries.set(caption.id, { attempts, nextAt: Date.now() + Math.min(30000, 2000 * Math.pow(2, attempts)) })
+  }
+
   const translateOne = async (caption, missing, preferred) => {
+    const previous = retries.get(caption.id)?.attempts ?? 0
     try {
       const translated = await translateTargets(caption.text, missing, preferred)
-      if (!translated || Object.keys(translated).length === 0) {
-        attempts.set(caption.id, (attempts.get(caption.id) ?? 0) + 1)
-        return
-      }
-      attempts.delete(caption.id)
-      await fetch(`http://127.0.0.1:${PORT}/translations`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ items: Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })) }),
-      })
+      if (!translated) { scheduleRetry(caption, previous + 1); return false }
+      retries.delete(caption.id)
+      await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })))
       log(`translated ${caption.id} → ${Object.keys(translated).join(',')}`)
+      return true
     } catch (error) {
-      attempts.set(caption.id, (attempts.get(caption.id) ?? 0) + 1)
+      scheduleRetry(caption, previous + 1)
       log(`translation failed for ${caption.id}: ${error.message}`)
+      return false
     }
   }
 
   const TRANSLATE_CONCURRENCY = 3
+  const BACKFILL_BATCH = 4
+  const BACKFILL_CHARS = 700
+  const QUIET_MS = 5000
 
   const translationTick = async () => {
     if (busy) return
     busy = true
     try {
       const state = await (await fetch(`http://127.0.0.1:${PORT}/state`)).json()
+      const now = Date.now()
       if (state.dir !== lastDir) {
         lastDir = state.dir
         inFlight.clear()
-        attempts.clear()
+        retries.clear()
+        lastMaxSeq = 0
+        lastNewAt = now
       }
       const targets = Array.isArray(state.translateTo) ? state.translateTo : []
       if (targets.length === 0) return
-      for (const caption of state.captions ?? []) {
-        if (inFlight.size >= TRANSLATE_CONCURRENCY) break
+      const captions = state.captions ?? []
+      const maxSeq = captions.length > 0 ? captions[captions.length - 1].seq : 0
+      if (maxSeq > lastMaxSeq) { lastMaxSeq = maxSeq; lastNewAt = now }
+
+      const pending = []
+      for (const caption of captions) {
         if (!caption.text || inFlight.has(caption.id)) continue
         const existing = caption.translations ?? {}
         const missing = targets.filter(lang => lang !== caption.lang && !existing[lang])
         if (missing.length === 0) continue
-        if ((attempts.get(caption.id) ?? 0) >= 3) continue
-        inFlight.add(caption.id)
-        void translateOne(caption, missing, state.translateModel).finally(() => inFlight.delete(caption.id))
+        const retry = retries.get(caption.id)
+        if (retry && retry.attempts >= 3) continue
+        if (retry && retry.nextAt > now) continue
+        pending.push({ caption, missing, attempts: retry ? retry.attempts : 0 })
       }
+      if (pending.length === 0) return
+
+      const quiet = state.status !== 'recording' || now - lastNewAt >= QUIET_MS
+      if (!quiet) {
+        // Realtime: newest first; retries sit behind fresh captions.
+        pending.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+        for (const item of pending) {
+          if (inFlight.size >= TRANSLATE_CONCURRENCY) break
+          inFlight.add(item.caption.id)
+          void translateOne(item.caption, item.missing, state.translateModel).finally(() => inFlight.delete(item.caption.id))
+        }
+        return
+      }
+
+      if (inFlight.size > 0) return
+      // Backfill: oldest first, few subtitles per request.
+      pending.sort((a, b) => a.caption.seq - b.caption.seq)
+      const group = []
+      let chars = 0
+      for (const item of pending) {
+        if (group.length >= BACKFILL_BATCH || chars + item.caption.text.length > BACKFILL_CHARS) break
+        group.push(item)
+        chars += item.caption.text.length
+      }
+      if (group.length === 0) return
+      if (group.length === 1) {
+        inFlight.add(group[0].caption.id)
+        void translateOne(group[0].caption, group[0].missing, state.translateModel).finally(() => inFlight.delete(group[0].caption.id))
+        return
+      }
+      for (const item of group) inFlight.add(item.caption.id)
+      void (async () => {
+        try {
+          const results = await translateBatch(group, state.translateModel)
+          if (results) {
+            for (const result of results) retries.delete(result.caption.id)
+            await postTranslations(results.flatMap(result => Object.entries(result.values).map(([lang, text]) => ({ id: result.caption.id, lang, text }))))
+            log(`translated ${results.map(result => result.caption.id).join(',')} (backfill)`)
+          } else {
+            for (const item of group) await translateOne(item.caption, item.missing, state.translateModel)
+          }
+        } finally {
+          for (const item of group) inFlight.delete(item.caption.id)
+        }
+      })()
     } catch (error) {
       log(`translation tick failed: ${error.message}`)
     } finally {
