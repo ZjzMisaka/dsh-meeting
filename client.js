@@ -461,6 +461,8 @@
                 reconnects,
                 queued: queued / 16000,
                 state: audio.state,
+                hidden: document.hidden,
+                focused: document.hasFocus(),
               }))
             } catch {}
           }, 5000)
