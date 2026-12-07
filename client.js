@@ -91,6 +91,7 @@
         segments: '{n} 段',
         idle: '会议未开始',
         engineDownPill: '会议引擎未启动',
+        translatingPending: '翻译补全中 · 还剩 {n} 条',
         engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
@@ -183,6 +184,7 @@
         segments: '{n} captions',
         idle: 'No meeting yet',
         engineDownPill: 'Engine is not running',
+        translatingPending: 'Translating · {n} left',
         engineOfflineHint: 'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         translate: 'To',
         overlayOn: 'Floating captions on',
@@ -275,6 +277,7 @@
         segments: '{n} 件',
         idle: '会議は未開始',
         engineDownPill: 'エンジンが起動していません',
+        translatingPending: '翻訳を補完中 · 残り {n} 件',
         engineOfflineHint: 'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         translate: '訳',
         overlayOn: 'フローティング字幕オン',
@@ -492,6 +495,14 @@
       const targets = Array.isArray(settings.translateTo)
         ? settings.translateTo
         : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
+
+      const pendingTranslations = !recording && targets.length > 0
+        ? (state.captions || []).reduce((count, caption) => {
+          const map = caption.translations || {}
+          const missing = targets.some(lang => lang !== caption.lang && !map[lang])
+          return count + (missing ? 1 : 0)
+        }, 0)
+        : 0
 
       const reasonText = skipped => {
         if (!skipped) return ''
@@ -919,6 +930,9 @@
           state.refining ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('refining')) : null,
           !state.diarizing && !state.refining && state.skipped
             ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
+            : null,
+          !recording && pendingTranslations > 0
+            ? h('span', { style: { fontSize: 12, color: '#fbbf24' } }, t('translatingPending', { n: pendingTranslations }))
             : null,
           viewing
             ? h(React.Fragment, null,
