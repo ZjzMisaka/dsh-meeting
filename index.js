@@ -249,7 +249,6 @@ const hostModules = (() => {
   const TRANSLATE_CONCURRENCY = 3
   const BACKFILL_BATCH = 4
   const BACKFILL_CHARS = 700
-  const QUIET_MS = 5000
 
   const translationTick = async () => {
     if (busy) return
@@ -283,8 +282,7 @@ const hostModules = (() => {
       }
       if (pending.length === 0) return
 
-      const quiet = state.status !== 'recording' || now - lastNewAt >= QUIET_MS
-      if (!quiet) {
+      if (state.status === 'recording') {
         // Realtime: newest first; retries sit behind fresh captions.
         pending.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
         for (const item of pending) {
@@ -292,7 +290,7 @@ const hostModules = (() => {
           inFlight.add(item.caption.id)
           void translateOne(item.caption, item.missing, state.translateModel).finally(() => inFlight.delete(item.caption.id))
         }
-        return
+        if (inFlight.size > 0) return
       }
 
       if (inFlight.size > 0) return
