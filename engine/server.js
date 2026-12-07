@@ -174,6 +174,9 @@ function startMeeting() {
   state.refining = false
   state.refineSkipped = null
   state.speakerCount = 0
+  // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
+  // otherwise caption timestamps inherit the previous meeting's audio offset.
+  segmenter = null
   wav = new WavWriter(join(dir, 'audio.wav'))
   appendFileSync(join(dir, 'transcript.jsonl'), '')
   broadcast({ type: 'status', status: 'recording', dir })
