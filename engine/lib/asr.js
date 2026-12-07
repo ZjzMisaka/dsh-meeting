@@ -1,8 +1,5 @@
 /** Silero VAD segmentation + SenseVoice recognition, shared by the live engine and offline tests. */
-import { createRequire } from 'node:module'
-
-const require = createRequire(import.meta.url)
-const sherpa = require('sherpa-onnx-node')
+import { loadPackage } from './deps.js'
 
 const SAMPLE_RATE = 16000
 const FRAME = 512
@@ -19,7 +16,7 @@ export function createRecognizer({ models, threads = 4, language = 'auto' }) {
       debug: 0,
     },
   }
-  const recognizer = new sherpa.OfflineRecognizer(config)
+  const recognizer = new (loadPackage('sherpa-onnx-node').OfflineRecognizer)(config)
   return {
     /** @param {Float32Array} samples @param {string} [lang] */
     transcribe(samples, lang = language) {
@@ -41,7 +38,7 @@ export function createRecognizer({ models, threads = 4, language = 'auto' }) {
  * @param {{models: string, maxSegmentSeconds?: number, minSilenceSeconds?: number, threshold?: number}} options
  */
 export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeconds = 0.45, threshold = 0.5 }) {
-  const vad = new sherpa.Vad({
+  const vad = new (loadPackage('sherpa-onnx-node').Vad)({
     sileroVad: {
       model: `${models}/vad/silero_vad.onnx`,
       threshold,
@@ -107,4 +104,4 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
   return { feed, flush, get seconds() { return fed / SAMPLE_RATE } }
 }
 
-export { SAMPLE_RATE, sherpa }
+export { SAMPLE_RATE }

@@ -37,7 +37,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 
 A **Meeting** entry appears in the left sidebar. The engine listens on `127.0.0.1:41871` only.
 
-If you install from a source directory (`dsh plugin add <dir>`, recorded by pnpm as `link:`), dependencies are not installed: the host plugin fails to activate without `@deepseek-ai/dsh-tools`, and the engine lacks `ws` and `sherpa-onnx-node`. Run `pnpm install` inside that directory once, or install from the release tarball where dependencies are installed for you.
+If you install from a source directory (`dsh plugin add <dir>`, recorded by pnpm as `link:`), dependencies are not installed. DSH ships `ws` and `sherpa-onnx-node`, and the engine falls back to those copies, so current hosts need nothing extra; only an older host without those packages needs `pnpm install --prod` in that directory. Installing from the release tarball always installs dependencies.
 
 ### 2. Download models from Settings
 

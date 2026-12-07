@@ -1,10 +1,8 @@
 /** Offline speaker diarization (pyannote segmentation + 3D-Speaker CAM++ embeddings). */
-import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { loadPackage } from './deps.js'
 
-const require = createRequire(import.meta.url)
-const sherpa = require('sherpa-onnx-node')
 
 /** @param {string} models */
 export function diarizationAvailable(models) {
@@ -17,7 +15,7 @@ export function diarizationAvailable(models) {
  * @returns {{process: (samples: Float32Array) => {start:number,end:number,speaker:number}[]}}
  */
 export function createDiarizer({ models, threshold = 0.5 }) {
-  const diarizer = new sherpa.OfflineSpeakerDiarization({
+  const diarizer = new (loadPackage('sherpa-onnx-node').OfflineSpeakerDiarization)({
     segmentation: {
       pyannote: { model: join(models, 'diarization', 'sherpa-onnx-pyannote-segmentation-3-0', 'model.onnx') },
       numThreads: 2,

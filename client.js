@@ -85,7 +85,7 @@
         segments: '{n} 段',
         idle: '会议未开始',
         engineDownPill: '会议引擎未启动',
-        engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；如果是源码目录安装，先在该目录执行 pnpm install --prod。',
+        engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
         engineLabel: '引擎 127.0.0.1:{port}',

@@ -19,6 +19,15 @@ export function apply(ctx) {
   const models = join(ROOT, 'models')
   const meetings = join(ROOT, 'meetings')
   const overlay = join(ROOT, 'sidecar', 'MeetingOverlay.exe')
+
+/** DSH ships ws and sherpa-onnx-node; a link: install has no node_modules of its own. */
+const hostModules = (() => {
+  const candidates = []
+  if (process.env.DSH_INSTALL_DIR) candidates.push(join(process.env.DSH_INSTALL_DIR, 'node_modules'))
+  candidates.push(join(dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'node_modules'))
+  candidates.push(join(dirname(process.execPath), 'resources', 'app', 'dsh', 'node_modules'))
+  return candidates.find(dir => existsSync(join(dir, 'ws', 'package.json')))
+})()
   mkdirSync(meetings, { recursive: true })
 
   let child = null
@@ -38,6 +47,7 @@ export function apply(ctx) {
       '--port', String(PORT),
       '--token', '',
       '--overlay', existsSync(overlay) ? overlay : '',
+      ...(hostModules ? ['--host-modules', hostModules] : []),
     ], {
       cwd: ROOT,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },

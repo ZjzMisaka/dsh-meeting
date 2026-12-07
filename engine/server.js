@@ -14,7 +14,6 @@ import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { WebSocketServer } from 'ws'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
 import { readWav, WavWriter } from './lib/wav.js'
 import { createDiarizer, diarizationAvailable, speakerAt } from './lib/diarize.js'
@@ -22,8 +21,11 @@ import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/wh
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
+import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 
 const args = parseArgs(process.argv.slice(2))
+setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
+const { WebSocketServer } = loadPackage('ws')
 const PORT = Number(args.port ?? 41871)
 const MODELS = args.models
 const TOKEN = args.token ?? ''
@@ -756,7 +758,7 @@ function loadLatestMeeting() {
 loadLatestMeeting()
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS})`)
+  console.log(`[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, host_modules=${hostModulesDir() || 'none'})`)
 })
 
 process.on('SIGTERM', shutdown)

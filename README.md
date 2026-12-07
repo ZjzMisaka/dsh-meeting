@@ -37,7 +37,7 @@
 
 左侧栏出现「会议」入口，说明安装完成。引擎只监听 `127.0.0.1:41871`。
 
-如果直接用源码目录安装（`dsh plugin add <目录>`，pnpm 会记成 `link:`），依赖不会被安装：宿主插件会因为找不到 `@deepseek-ai/dsh-tools` 而激活失败，引擎也会缺少 `ws` 与 `sherpa-onnx-node`。这种安装方式需要在目录里额外执行一次 `pnpm install`；从 Release 的 tarball 安装则无需这一步。
+如果直接用源码目录安装（`dsh plugin add <目录>`，pnpm 会记成 `link:`），依赖不会被安装。DSH 自带 `ws`、`sherpa-onnx-node`，引擎会自动回退到宿主那份，因此新版宿主上无需额外安装；只有不附带这些包的旧版宿主，才需要在目录里执行一次 `pnpm install --prod`。从 Release 的 tarball 安装始终会装好依赖。
 
 ### 2. 在设置里下载模型
 
