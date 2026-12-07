@@ -1,6 +1,6 @@
 {
   "name": "dsh-meeting",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Meeting capture, live captions overlay, transcript and minutes for DeepSeek Harness",
@@ -26,7 +26,6 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "sherpa-onnx-node": "1.13.8",
     "ws": "^8.23.1"
   },
@@ -49,5 +48,11 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/ZjzMisaka/dsh-meeting.git"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
   }
 }
