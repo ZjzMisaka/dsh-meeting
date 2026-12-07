@@ -85,19 +85,6 @@ const hostModules = (() => {
   let lastNewAt = 0
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
-  /** Cheap script check: a short Chinese line often gets detected as Japanese. */
-  const looksLikeLanguage = (text, lang) => {
-    const value = String(text ?? '')
-    const han = (value.match(/[\u3400-\u9fff]/g) || []).length
-    const kana = (value.match(/[\u3040-\u30ff]/g) || []).length
-    const latin = (value.match(/[A-Za-z]/g) || []).length
-    const total = han + kana + latin
-    if (total === 0) return false
-    if (lang === 'zh') return han > 0 && kana === 0
-    if (lang === 'ja') return kana > 0
-    if (lang === 'en') return latin / total > 0.6
-    return false
-  }
   const logPath = join(ROOT, 'translate.log')
   const log = (message) => {
     console.log('[dsh-meeting] ' + message)
@@ -224,7 +211,7 @@ const hostModules = (() => {
       const values = {}
       for (const lang of item.missing) {
         const value = entry[lang]
-        if (typeof value === 'string' && value.trim() && value.trim() !== item.caption.text.trim()) values[lang] = value.trim()
+        if (typeof value === 'string' && value.trim()) values[lang] = value.trim()
       }
       if (Object.keys(values).length > 0) results.push({ caption: item.caption, values })
     }
@@ -248,14 +235,9 @@ const hostModules = (() => {
     try {
       const translated = await translateTargets(caption.text, missing, preferred)
       if (!translated) { scheduleRetry(caption, previous + 1); return false }
-      const values = {}
-      for (const [lang, text] of Object.entries(translated)) {
-        if (text.trim() !== caption.text.trim()) values[lang] = text
-      }
       retries.delete(caption.id)
-      if (Object.keys(values).length === 0) return true
-      await postTranslations(Object.entries(values).map(([lang, text]) => ({ id: caption.id, lang, text })))
-      log(`translated ${caption.id} → ${Object.keys(values).join(',')}`)
+      await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })))
+      log(`translated ${caption.id} → ${Object.keys(translated).join(',')}`)
       return true
     } catch (error) {
       scheduleRetry(caption, previous + 1)
@@ -292,7 +274,7 @@ const hostModules = (() => {
       for (const caption of captions) {
         if (!caption.text || inFlight.has(caption.id)) continue
         const existing = caption.translations ?? {}
-        const missing = targets.filter(lang => lang !== caption.lang && !existing[lang] && !looksLikeLanguage(caption.text, lang))
+        const missing = targets.filter(lang => lang !== caption.lang && !existing[lang])
         if (missing.length === 0) continue
         const retry = retries.get(caption.id)
         if (retry && retry.attempts >= 3) continue
