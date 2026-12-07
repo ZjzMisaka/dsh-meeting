@@ -351,16 +351,19 @@ function broadcast(message) {  const data = JSON.stringify(message)
 function ensureOverlay(show) {
   if (!OVERLAY || !existsSync(OVERLAY)) return
   if (show && !overlay) {
-    overlay = spawn(OVERLAY, [
+    const child = spawn(OVERLAY, [
       '--port', String(PORT),
       '--token', TOKEN,
       '--scale', String(Number(settings.overlayScale ?? 1) || 1),
       '--drag', settings.overlayDrag === true ? '1' : '0',
     ], { stdio: 'ignore', detached: false })
-    overlay.on('exit', () => { overlay = null })
+    overlay = child
+    // A stale child's exit must not clear a newer overlay reference.
+    child.on('exit', () => { if (overlay === child) overlay = null })
   } else if (!show && overlay) {
-    overlay.kill()
+    const child = overlay
     overlay = null
+    child.kill()
   }
 }
 
