@@ -1,6 +1,6 @@
 # dsh-meeting
 
-A **DeepSeek Harness plugin for in-person meetings**: record with the microphone, keep live captions and translations floating on screen, and get minutes with clickable time anchors when the meeting ends.
+In-person meeting plugin: real-time transcription and multilingual captions in a floating overlay, voiceprint-based speaker separation with labels, and minutes whose time anchors jump back to the original transcript.
 
 English | [中文](README.md) | [日本語](README.ja.md)
 
