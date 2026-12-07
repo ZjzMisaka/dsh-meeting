@@ -103,6 +103,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
 | `diarizationThreshold` | `0.5` | Speaker clustering threshold (0.3-0.9): **lower splits into more speakers**, higher merges them |
 | `expectedSpeakers` | `0` | Expected number of speakers; 3 forces three clusters, 0 keeps it automatic |
+| `meetingLanguage` | `auto` | Meeting language: `auto` for multilingual meetings (detected per line), `zh` / `ja` / `en` lock it to one language |
 | `overlayScale` | `1` | Overlay scale (0.6-1.5); lower it on small screens |
 | `overlayDrag` | `false` | Make the overlay draggable; this turns off click-through |
 

@@ -103,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
 | `diarizationThreshold` | `0.5` | 話者のクラスタ阏値（0.3–0.9）。**小さいほど話者が増え**、大きいと合併されやすい |
 | `expectedSpeakers` | `0` | 想定の発言者数。3 で 3 クラスタに強制、0 は自動 |
+| `meetingLanguage` | `auto` | 会議の言語。`auto` は多言語会議（行ごとに判定）、`zh` / `ja` / `en` で単一言語に固定 |
 | `overlayScale` | `1` | オーバーレイの拡縮（0.6–1.5）。低解像度では小さく |
 | `overlayDrag` | `false` | オーバーレイをドラッグ可能にする（クリックスルーは無効） |
 

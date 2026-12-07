@@ -103,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `minRms` | `0.002` | 低于该能量的语音段会被丢弃（默认约 -54 dBFS，调高更严格） |
 | `diarizationThreshold` | `0.5` | 说话人聚类阈值（0.3–0.9）：**越小越容易分出更多发言人**，越大越容易合并 |
 | `expectedSpeakers` | `0` | 预计发言人数；填 3 时强制聚成 3 类，`0` 为自动 |
+| `meetingLanguage` | `auto` | 会议语言：`auto` 为多语会议（逐句判断），`zh` / `ja` / `en` 锁定单语 |
 | `overlayScale` | `1` | 浮窗缩放（0.6–1.5），低分辨率下调小 |
 | `overlayDrag` | `false` | 浮窗可拖动；开启后不再点击穿透 |
 

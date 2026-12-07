@@ -64,6 +64,7 @@ const DEFAULT_SETTINGS = {
   expectedSpeakers: 0,
   overlayScale: 1,
   overlayDrag: false,
+  meetingLanguage: 'auto',
   minutesModel: 'auto',
   minutesLanguage: 'auto',
   minutesPrompt: '',
@@ -301,7 +302,10 @@ async function finalize(dir, captions) {
 
 function emit(segment) {
   if (!state.dir) return
-  const result = recognizer.transcribe(segment.samples, LANGUAGE)
+  const lockedLanguage = settings.meetingLanguage && settings.meetingLanguage !== 'auto'
+    ? String(settings.meetingLanguage)
+    : null
+  const result = recognizer.transcribe(segment.samples, lockedLanguage ?? LANGUAGE)
   if (!result.text) return
   // The VAD can pass a noise burst; drop captions that carry no words or sit near silence.
   if (!isMeaningfulText(result.text)) {
@@ -320,7 +324,7 @@ function emit(segment) {
     t0: round(segment.t0),
     t1: round(segment.t1),
     text: result.text,
-    lang: String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
+    lang: lockedLanguage ?? String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
     at: Date.now(),
   }
   state.captions.push(caption)
