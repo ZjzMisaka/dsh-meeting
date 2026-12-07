@@ -334,6 +334,98 @@
       return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
     }
 
+    // Captured in a worker: AudioWorklet callbacks are throttled when the DSH window is
+    // hidden, which used to drop a third of the audio. MediaStreamTrackProcessor is
+    // driven by the media pipeline, and the worker owns the WebSocket too.
+    const CAPTURE_WORKER = [
+      'let socket = null',
+      'let stopped = false',
+      'let track = null',
+      'let sent = 0',
+      'let dropped = 0',
+      'let reconnects = 0',
+      'let queued = 0',
+      'let carry = new Int16Array(0)',
+      'const queue = []',
+      'const MAX_QUEUED = 16000 * 20',
+      'const FLUSH = 640',
+      'function flush() {',
+      '  if (!socket || socket.readyState !== 1) return',
+      '  while (queue.length > 0) {',
+      '    const chunk = queue.shift()',
+      '    queued -= chunk.length',
+      '    try { socket.send(chunk.buffer); sent += chunk.length } catch { return }',
+      '  }',
+      '}',
+      'function enqueue(pcm) {',
+      '  queue.push(pcm)',
+      '  queued += pcm.length',
+      '  while (queued > MAX_QUEUED && queue.length > 1) {',
+      '    const gone = queue.shift()',
+      '    queued -= gone.length',
+      '    dropped += gone.length',
+      '  }',
+      '  flush()',
+      '}',
+      'function connect(url) {',
+      '  if (stopped) return',
+      '  const ws = new WebSocket(url)',
+      '  socket = ws',
+      '  ws.onopen = () => flush()',
+      '  ws.onerror = () => { try { ws.close() } catch {} }',
+      '  ws.onclose = () => {',
+      '    if (socket === ws) socket = null',
+      '    if (stopped) return',
+      '    reconnects += 1',
+      '    setTimeout(() => connect(url), 1500)',
+      '  }',
+      '}',
+      'self.onmessage = async event => {',
+      '  const message = event.data',
+      '  if (message.type === "stop") {',
+      '    stopped = true',
+      '    try { track && track.stop() } catch {}',
+      '    try { socket && socket.close() } catch {}',
+      '    return',
+      '  }',
+      '  if (message.type !== "start") return',
+      '  track = message.track',
+      '  connect(message.url)',
+      '  setInterval(() => {',
+      '    if (!socket || socket.readyState !== 1) return',
+      '    try { socket.send(JSON.stringify({ type: "stats", sent: sent / 16000, dropped: dropped / 16000, reconnects, queued: queued / 16000, state: "worker" })) } catch {}',
+      '  }, 5000)',
+      '  try {',
+      '    const processor = new MediaStreamTrackProcessor({ track })',
+      '    const reader = processor.readable.getReader()',
+      '    while (!stopped) {',
+      '      const result = await reader.read()',
+      '      if (result.done) break',
+      '      const audio = result.value',
+      '      const frames = audio.numberOfFrames',
+      '      const rate = audio.sampleRate',
+      '      const data = new Float32Array(frames)',
+      '      audio.copyTo(data, { planeIndex: 0, format: "f32-planar" })',
+      '      audio.close()',
+      '      const ratio = rate / 16000',
+      '      const pcm = new Int16Array(Math.floor(frames / ratio))',
+      '      for (let i = 0; i < pcm.length; i += 1) {',
+      '        const value = Math.max(-1, Math.min(1, data[Math.floor(i * ratio)] || 0))',
+      '        pcm[i] = value * 32767',
+      '      }',
+      '      const merged = new Int16Array(carry.length + pcm.length)',
+      '      merged.set(carry)',
+      '      merged.set(pcm, carry.length)',
+      '      let offset = 0',
+      '      while (merged.length - offset >= FLUSH) { enqueue(merged.slice(offset, offset + FLUSH)); offset += FLUSH }',
+      '      carry = merged.slice(offset)',
+      '    }',
+      '  } catch (error) {',
+      '    postMessage({ type: "error", message: String(error) })',
+      '  }',
+      '}',
+    ].join('\n')
+
     /** Stream the microphone into the engine as PCM16 @16 kHz while recording. */
     function useMicrophone(recording) {
       React.useEffect(() => {
@@ -343,6 +435,7 @@
         let node = null
         let gain = null
         let socket = null
+        let worker = null
         let disposed = false
         let reconnectTimer = null
         let statsTimer = null
@@ -400,6 +493,18 @@
             audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
           })
           if (disposed) return
+          const track = stream.getAudioTracks()[0]
+          if (track && typeof MediaStreamTrackProcessor !== 'undefined' && typeof Worker !== 'undefined') {
+            worker = new Worker(URL.createObjectURL(new Blob([CAPTURE_WORKER], { type: 'application/javascript' })))
+            worker.onmessage = event => {
+              if (event.data && event.data.type === 'error') {
+                console.error('[dsh-meeting] capture worker:', event.data.message)
+              }
+            }
+            worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest` }, [track])
+            return
+          }
+
           audio = new AudioContext({ sampleRate: 16000 })
           const resumeAudio = () => {
             if (audio && audio.state === 'suspended') void audio.resume()
@@ -479,6 +584,8 @@
           disposed = true
           if (reconnectTimer) clearTimeout(reconnectTimer)
           if (statsTimer) clearInterval(statsTimer)
+          try { worker && worker.postMessage({ type: 'stop' }) } catch {}
+          try { worker && worker.terminate() } catch {}
           try { document.removeEventListener('visibilitychange', resumeAudio) } catch {}
           try { audio && audio.removeEventListener('statechange', resumeAudio) } catch {}
           try { node && node.disconnect() } catch {}
