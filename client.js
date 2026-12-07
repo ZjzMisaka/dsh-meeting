@@ -450,6 +450,7 @@
         let sentSamples = 0
         let droppedSamples = 0
         let reconnects = 0
+        let fallbackNote = 'worker-not-tried'
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -589,6 +590,7 @@
                 state: audio.state,
                 hidden: document.hidden,
                 focused: document.hasFocus(),
+                note: fallbackNote,
               }))
             } catch {}
           }, 5000)
@@ -612,7 +614,8 @@
               await startWorker(track)
               return
             } catch (error) {
-              console.warn('[dsh-meeting] worker capture unavailable, using AudioWorklet:', error && error.message)
+              fallbackNote = String((error && error.message) || error)
+              console.warn('[dsh-meeting] worker capture unavailable, using AudioWorklet:', fallbackNote)
               try { worker && worker.terminate() } catch {}
               worker = null
             }
