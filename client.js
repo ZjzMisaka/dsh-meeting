@@ -382,6 +382,10 @@
       '}',
       'self.onmessage = async event => {',
       '  const message = event.data',
+      '  if (message.type === "probe") {',
+      '    postMessage({ type: "probe", supported: typeof MediaStreamTrackProcessor !== "undefined" })',
+      '    return',
+      '  }',
       '  if (message.type === "stop") {',
       '    stopped = true',
       '    try { track && track.stop() } catch {}',
@@ -398,6 +402,7 @@
       '  try {',
       '    const processor = new MediaStreamTrackProcessor({ track })',
       '    const reader = processor.readable.getReader()',
+      '    postMessage({ type: "started" })',
       '    while (!stopped) {',
       '      const result = await reader.read()',
       '      if (result.done) break',
@@ -448,6 +453,7 @@
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
+        const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }
 
         const flush = () => {
           if (!socket || socket.readyState !== 1) return
@@ -488,23 +494,38 @@
           }
         }
 
-        const start = async () => {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-          })
-          if (disposed) return
-          const track = stream.getAudioTracks()[0]
-          if (track && typeof MediaStreamTrackProcessor !== 'undefined' && typeof Worker !== 'undefined') {
-            worker = new Worker(URL.createObjectURL(new Blob([CAPTURE_WORKER], { type: 'application/javascript' })))
+        const startWorker = async track => {
+          const url = URL.createObjectURL(new Blob([CAPTURE_WORKER], { type: 'application/javascript' }))
+          worker = new Worker(url)
+          const supported = await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('worker probe timeout')), 1500)
             worker.onmessage = event => {
-              if (event.data && event.data.type === 'error') {
-                console.error('[dsh-meeting] capture worker:', event.data.message)
+              if (event.data && event.data.type === 'probe') {
+                clearTimeout(timer)
+                resolve(event.data.supported === true)
               }
             }
-            worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest` }, [track])
-            return
-          }
+            worker.onerror = () => { clearTimeout(timer); reject(new Error('worker failed')) }
+            worker.postMessage({ type: 'probe' })
+          })
+          if (!supported) throw new Error('MediaStreamTrackProcessor unavailable')
+          const started = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('worker start timeout')), 2500)
+            worker.onmessage = event => {
+              if (event.data && event.data.type === 'started') { clearTimeout(timer); resolve() }
+              if (event.data && event.data.type === 'error') { clearTimeout(timer); reject(new Error(event.data.message)) }
+            }
+            worker.onerror = () => { clearTimeout(timer); reject(new Error('worker failed')) }
+          })
+          worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest` }, [track])
+          await started
+        }
 
+        const startFallback = async reacquire => {
+          if (reacquire || !stream || stream.getAudioTracks().length === 0) {
+            try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
+            stream = await navigator.mediaDevices.getUserMedia(MIC)
+          }
           audio = new AudioContext({ sampleRate: 16000 })
           const resumeAudio = () => {
             if (audio && audio.state === 'suspended') void audio.resume()
@@ -579,6 +600,26 @@
           gain.connect(audio.destination)
         }
 
+        const start = async () => {
+          stream = await navigator.mediaDevices.getUserMedia(MIC)
+          if (disposed) return
+          const track = stream.getAudioTracks()[0]
+          const canUseWorker = track
+            && typeof MediaStreamTrackProcessor !== 'undefined'
+            && typeof Worker !== 'undefined'
+          if (canUseWorker) {
+            try {
+              await startWorker(track)
+              return
+            } catch (error) {
+              console.warn('[dsh-meeting] worker capture unavailable, using AudioWorklet:', error && error.message)
+              try { worker && worker.terminate() } catch {}
+              worker = null
+            }
+          }
+          await startFallback(true)
+        }
+
         start().catch(error => console.error('[dsh-meeting] microphone unavailable:', error))
         return () => {
           disposed = true
@@ -586,8 +627,6 @@
           if (statsTimer) clearInterval(statsTimer)
           try { worker && worker.postMessage({ type: 'stop' }) } catch {}
           try { worker && worker.terminate() } catch {}
-          try { document.removeEventListener('visibilitychange', resumeAudio) } catch {}
-          try { audio && audio.removeEventListener('statechange', resumeAudio) } catch {}
           try { node && node.disconnect() } catch {}
           try { gain && gain.disconnect() } catch {}
           try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
