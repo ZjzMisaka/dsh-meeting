@@ -208,7 +208,11 @@ function stopMeeting() {
   if (state.startedAt) {
     const wall = (Date.now() - state.startedAt) / 1000
     const audio = (state.receivedSamples ?? 0) / 16000
-    console.log(`[engine] received ${audio.toFixed(1)}s of audio over ${wall.toFixed(1)}s wall`)
+    const stats = state.clientStats
+    const sent = stats ? Number(stats.sent).toFixed(1) : '?'
+    const dropped = stats ? Number(stats.dropped).toFixed(1) : '?'
+    const reconnects = stats ? stats.reconnects : '?'
+    console.log(`[engine] received ${audio.toFixed(1)}s of audio over ${wall.toFixed(1)}s wall (client sent ${sent}s, dropped ${dropped}s, reconnects ${reconnects})`)
   }
   state.status = 'idle'
   broadcast({ type: 'status', status: 'idle', dir: state.dir })
@@ -727,6 +731,10 @@ wss.on('connection', (socket, req) => {
         const message = JSON.parse(data.toString())
         if (message.type === 'stop') stopMeeting()
         if (message.type === 'start') startMeeting()
+        if (message.type === 'stats') {
+          state.clientStats = message
+          console.log(`[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state}`)
+        }
       } catch { /* ignore malformed control frames */ }
       return
     }

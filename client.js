@@ -345,9 +345,13 @@
         let socket = null
         let disposed = false
         let reconnectTimer = null
+        let statsTimer = null
         const queue = []
         let queued = 0
         let carry = new Int16Array(0)
+        let sentSamples = 0
+        let droppedSamples = 0
+        let reconnects = 0
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -359,6 +363,7 @@
             queued -= chunk.length
             try {
               socket.send(chunk.buffer)
+              sentSamples += chunk.length
             } catch {
               return
             }
@@ -369,7 +374,9 @@
           queue.push(pcm)
           queued += pcm.length
           while (queued > MAX_QUEUED && queue.length > 1) {
-            queued -= queue.shift().length
+            const dropped = queue.shift()
+            queued -= dropped.length
+            droppedSamples += dropped.length
           }
           flush()
         }
@@ -383,6 +390,7 @@
           ws.onclose = () => {
             if (socket === ws) socket = null
             if (disposed) return
+            reconnects += 1
             reconnectTimer = setTimeout(connect, 1500)
           }
         }
@@ -443,6 +451,20 @@
             node.onaudioprocess = event => push(event.inputBuffer.getChannelData(0))
           }
 
+          statsTimer = setInterval(() => {
+            if (!socket || socket.readyState !== 1) return
+            try {
+              socket.send(JSON.stringify({
+                type: 'stats',
+                sent: sentSamples / 16000,
+                dropped: droppedSamples / 16000,
+                reconnects,
+                queued: queued / 16000,
+                state: audio.state,
+              }))
+            } catch {}
+          }, 5000)
+
           gain = audio.createGain()
           gain.gain.value = 0
           source.connect(node)
@@ -454,6 +476,7 @@
         return () => {
           disposed = true
           if (reconnectTimer) clearTimeout(reconnectTimer)
+          if (statsTimer) clearInterval(statsTimer)
           try { document.removeEventListener('visibilitychange', resumeAudio) } catch {}
           try { audio && audio.removeEventListener('statechange', resumeAudio) } catch {}
           try { node && node.disconnect() } catch {}
