@@ -122,7 +122,6 @@ meetings/<timestamp>/
 
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
-- **Speakers** are numbered, not named; names come from the minutes prompt or a manual review.
 - **One microphone** suits in-person meetings. A headset in an online meeting does not capture the remote side; system-audio loopback is not implemented.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
