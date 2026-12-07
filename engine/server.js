@@ -181,6 +181,7 @@ function startMeeting() {
   state.refining = false
   state.refineSkipped = null
   state.speakerCount = 0
+  state.translationRev = 0
   state.receivedSamples = 0
   state.firstChunkLogged = false
   // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
@@ -466,8 +467,15 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
   }
   if (url.pathname === '/captions') {
     const since = Number(url.searchParams.get('since') ?? 0)
+    const rev = Number(url.searchParams.get('rev') ?? -1)
     // Inclusive: the newest caption is re-sent so late translations reach the overlay.
-    return send(200, { status: state.status, captions: state.captions.filter(c => c.seq >= since).slice(0, 50) })
+    const updated = rev >= 0 ? state.captions.filter(c => (c.trRev ?? 0) > rev) : []
+    return send(200, {
+      status: state.status,
+      captions: state.captions.filter(c => c.seq >= since).slice(0, 50),
+      rev: state.translationRev ?? 0,
+      updated: updated.map(c => ({ id: c.id, translations: c.translations })),
+    })
   }
   if (url.pathname === '/minutes') {
     let minutes = null
@@ -484,6 +492,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         const payload = JSON.parse(body || '{}')
         const items = Array.isArray(payload.items) ? payload.items : []
         const byId = new Map(state.captions.map(caption => [caption.id, caption]))
+        const touched = new Set()
         let applied = 0
         for (const item of items) {
           const caption = byId.get(item.id)
@@ -492,7 +501,12 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
           const lang = String(item.lang ?? item.target ?? '')
           if (!lang) continue
           caption.translations = { ...(caption.translations ?? {}), [lang]: text }
+          touched.add(caption)
           applied++
+        }
+        if (applied > 0) {
+          state.translationRev = (state.translationRev ?? 0) + 1
+          for (const caption of touched) caption.trRev = state.translationRev
         }
         if (state.dir && applied > 0) persistTranslations()
         broadcast({ type: 'translations', items })
@@ -733,11 +747,7 @@ wss.on('connection', (socket, req) => {
         if (message.type === 'start') startMeeting()
         if (message.type === 'stats') {
           state.clientStats = message
-          // env and note arrive once per recording, with the first stats frame.
-          const extras = []
-          if (message.env) extras.push(`env=${message.env}`)
-          if (message.note) extras.push(`note=${message.note}`)
-          console.log(`[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused}${extras.length ? ` ${extras.join(' ')}` : ''}`)
+          console.log(`[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused ?? ''}`)
         }
       } catch { /* ignore malformed control frames */ }
       return

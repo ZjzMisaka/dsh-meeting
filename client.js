@@ -334,123 +334,6 @@ window.__ModuleLoader__.load({
       return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
     }
 
-    /**
-     * Browser identity for the capture path, reported once per recording so that a
-     * single engine log explains why the worker path was or was not taken.
-     */
-    const captureEnv = () => {
-      try {
-        const ua = String(navigator.userAgent || '').slice(0, 200)
-        const brands = (navigator.userAgentData && navigator.userAgentData.brands) || []
-        const named = brands.map(brand => `${brand.brand}/${brand.version}`).join(', ')
-        return named ? `${ua} [${named}]` : ua
-      } catch {
-        return 'unknown'
-      }
-    }
-
-    // Captured in a worker: AudioWorklet callbacks are throttled when the DSH window is
-    // hidden, which used to drop a third of the audio. MediaStreamTrackProcessor is
-    // driven by the media pipeline, and the worker owns the WebSocket too.
-    const CAPTURE_WORKER = [
-      'let socket = null',
-      'let stopped = false',
-      'let track = null',
-      'let sent = 0',
-      'let dropped = 0',
-      'let reconnects = 0',
-      'let queued = 0',
-      'let carry = new Int16Array(0)',
-      'let env = ""',
-      'let envSent = false',
-      'const queue = []',
-      'const MAX_QUEUED = 16000 * 20',
-      'const FLUSH = 640',
-      'function flush() {',
-      '  if (!socket || socket.readyState !== 1) return',
-      '  while (queue.length > 0) {',
-      '    const chunk = queue.shift()',
-      '    queued -= chunk.length',
-      '    try { socket.send(chunk.buffer); sent += chunk.length } catch { return }',
-      '  }',
-      '}',
-      'function enqueue(pcm) {',
-      '  queue.push(pcm)',
-      '  queued += pcm.length',
-      '  while (queued > MAX_QUEUED && queue.length > 1) {',
-      '    const gone = queue.shift()',
-      '    queued -= gone.length',
-      '    dropped += gone.length',
-      '  }',
-      '  flush()',
-      '}',
-      'function connect(url) {',
-      '  if (stopped) return',
-      '  const ws = new WebSocket(url)',
-      '  socket = ws',
-      '  ws.onopen = () => flush()',
-      '  ws.onerror = () => { try { ws.close() } catch {} }',
-      '  ws.onclose = () => {',
-      '    if (socket === ws) socket = null',
-      '    if (stopped) return',
-      '    reconnects += 1',
-      '    setTimeout(() => connect(url), 1500)',
-      '  }',
-      '}',
-      'self.onmessage = async event => {',
-      '  const message = event.data',
-      '  if (message.type === "probe") {',
-      '    postMessage({ type: "probe", supported: typeof MediaStreamTrackProcessor !== "undefined" })',
-      '    return',
-      '  }',
-      '  if (message.type === "stop") {',
-      '    stopped = true',
-      '    try { track && track.stop() } catch {}',
-      '    try { socket && socket.close() } catch {}',
-      '    return',
-      '  }',
-      '  if (message.type !== "start") return',
-      '  track = message.track',
-      '  env = message.env || ""',
-      '  connect(message.url)',
-      '  setInterval(() => {',
-      '    if (!socket || socket.readyState !== 1) return',
-      '    const payload = { type: "stats", sent: sent / 16000, dropped: dropped / 16000, reconnects, queued: queued / 16000, state: "worker" }',
-      '    if (!envSent) { envSent = true; if (env) payload.env = env }',
-      '    try { socket.send(JSON.stringify(payload)) } catch {}',
-      '  }, 5000)',
-      '  try {',
-      '    const processor = new MediaStreamTrackProcessor({ track })',
-      '    const reader = processor.readable.getReader()',
-      '    postMessage({ type: "started" })',
-      '    while (!stopped) {',
-      '      const result = await reader.read()',
-      '      if (result.done) break',
-      '      const audio = result.value',
-      '      const frames = audio.numberOfFrames',
-      '      const rate = audio.sampleRate',
-      '      const data = new Float32Array(frames)',
-      '      audio.copyTo(data, { planeIndex: 0, format: "f32-planar" })',
-      '      audio.close()',
-      '      const ratio = rate / 16000',
-      '      const pcm = new Int16Array(Math.floor(frames / ratio))',
-      '      for (let i = 0; i < pcm.length; i += 1) {',
-      '        const value = Math.max(-1, Math.min(1, data[Math.floor(i * ratio)] || 0))',
-      '        pcm[i] = value * 32767',
-      '      }',
-      '      const merged = new Int16Array(carry.length + pcm.length)',
-      '      merged.set(carry)',
-      '      merged.set(pcm, carry.length)',
-      '      let offset = 0',
-      '      while (merged.length - offset >= FLUSH) { enqueue(merged.slice(offset, offset + FLUSH)); offset += FLUSH }',
-      '      carry = merged.slice(offset)',
-      '    }',
-      '  } catch (error) {',
-      '    postMessage({ type: "error", message: String(error) })',
-      '  }',
-      '}',
-    ].join('\n')
-
     /** Stream the microphone into the engine as PCM16 @16 kHz while recording. */
     function useMicrophone(recording) {
       React.useEffect(() => {
@@ -460,7 +343,6 @@ window.__ModuleLoader__.load({
         let node = null
         let gain = null
         let socket = null
-        let worker = null
         let disposed = false
         let reconnectTimer = null
         let statsTimer = null
@@ -470,10 +352,8 @@ window.__ModuleLoader__.load({
         let sentSamples = 0
         let droppedSamples = 0
         let reconnects = 0
-        let fallbackNote = 'worker-not-tried'
         let keepAlive = null
         let keepAliveGain = null
-        let reportedPath = false
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -518,35 +398,8 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const startWorker = async track => {
-          const url = URL.createObjectURL(new Blob([CAPTURE_WORKER], { type: 'application/javascript' }))
-          worker = new Worker(url)
-          const supported = await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('worker probe timeout')), 1500)
-            worker.onmessage = event => {
-              if (event.data && event.data.type === 'probe') {
-                clearTimeout(timer)
-                resolve(event.data.supported === true)
-              }
-            }
-            worker.onerror = () => { clearTimeout(timer); reject(new Error('worker failed')) }
-            worker.postMessage({ type: 'probe' })
-          })
-          if (!supported) throw new Error('MediaStreamTrackProcessor unavailable')
-          const started = new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('worker start timeout')), 2500)
-            worker.onmessage = event => {
-              if (event.data && event.data.type === 'started') { clearTimeout(timer); resolve() }
-              if (event.data && event.data.type === 'error') { clearTimeout(timer); reject(new Error(event.data.message)) }
-            }
-            worker.onerror = () => { clearTimeout(timer); reject(new Error('worker failed')) }
-          })
-          worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest`, env: captureEnv() }, [track])
-          await started
-        }
-
-        const startFallback = async reacquire => {
-          if (reacquire || !stream || stream.getAudioTracks().length === 0) {
+        const startFallback = async () => {
+          if (!stream || stream.getAudioTracks().length === 0) {
             try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
             stream = await navigator.mediaDevices.getUserMedia(MIC)
           }
@@ -613,12 +466,6 @@ window.__ModuleLoader__.load({
               hidden: document.hidden,
               focused: document.hasFocus(),
             }
-            // The capture path is fixed for a recording: report it once, not every 5 s.
-            if (!reportedPath) {
-              reportedPath = true
-              payload.note = fallbackNote
-              payload.env = captureEnv()
-            }
             try { socket.send(JSON.stringify(payload)) } catch {}
           }, 5000)
 
@@ -642,22 +489,7 @@ window.__ModuleLoader__.load({
         const start = async () => {
           stream = await navigator.mediaDevices.getUserMedia(MIC)
           if (disposed) return
-          const track = stream.getAudioTracks()[0]
-          const canUseWorker = track
-            && typeof MediaStreamTrackProcessor !== 'undefined'
-            && typeof Worker !== 'undefined'
-          if (canUseWorker) {
-            try {
-              await startWorker(track)
-              return
-            } catch (error) {
-              fallbackNote = String((error && error.message) || error)
-              console.warn('[dsh-meeting] worker capture unavailable, using AudioWorklet:', fallbackNote)
-              try { worker && worker.terminate() } catch {}
-              worker = null
-            }
-          }
-          await startFallback(true)
+          await startFallback()
         }
 
         start().catch(error => console.error('[dsh-meeting] microphone unavailable:', error))
@@ -665,8 +497,6 @@ window.__ModuleLoader__.load({
           disposed = true
           if (reconnectTimer) clearTimeout(reconnectTimer)
           if (statsTimer) clearInterval(statsTimer)
-          try { worker && worker.postMessage({ type: 'stop' }) } catch {}
-          try { worker && worker.terminate() } catch {}
           try { keepAlive && keepAlive.stop() } catch {}
           try { keepAlive && keepAlive.disconnect() } catch {}
           try { keepAliveGain && keepAliveGain.disconnect() } catch {}

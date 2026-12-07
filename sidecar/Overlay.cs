@@ -30,6 +30,8 @@ public class CaptionResponse
 {
     public string status { get; set; }
     public List<Caption> captions { get; set; }
+    public int rev { get; set; }
+    public List<Caption> updated { get; set; }
 }
 
 /// <summary>
@@ -64,7 +66,9 @@ public class OverlayWindow : Window
     private readonly DispatcherTimer timer = new DispatcherTimer();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private int lastSeq = 0;
+    private int lastRev = 0;
     private int emptyTicks = 0;
+    private readonly Caption[] shown = new Caption[3];
 
     public OverlayWindow(int port, string token, double scale, bool drag)
     {
@@ -181,7 +185,7 @@ public class OverlayWindow : Window
         Topmost = true;
         try
         {
-            string url = "http://127.0.0.1:" + port + "/captions?since=" + lastSeq;
+            string url = "http://127.0.0.1:" + port + "/captions?since=" + lastSeq + "&rev=" + lastRev;
             if (token.Length > 0) url += "&token=" + Uri.EscapeDataString(token);
             var client = new WebClient();
             client.Encoding = Encoding.UTF8;
@@ -197,9 +201,11 @@ public class OverlayWindow : Window
                     {
                         texts[i].Text = texts[i + 1].Text;
                         trans[i].Text = trans[i + 1].Text;
+                        shown[i] = shown[i + 1];
                     }
                     texts[2].Text = caption.text;
                     trans[2].Text = FormatTranslations(caption);
+                    shown[2] = caption;
                     emptyTicks = 0;
                 }
                 else if (caption.seq == lastSeq)
@@ -208,6 +214,21 @@ public class OverlayWindow : Window
                     if (formatted.Length > 0 && formatted != trans[2].Text) trans[2].Text = formatted;
                 }
             }
+            if (response.updated != null)
+            {
+                foreach (var update in response.updated)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (shown[i] != null && shown[i].id == update.id)
+                        {
+                            shown[i].translations = update.translations;
+                            trans[i].Text = FormatTranslations(shown[i]);
+                        }
+                    }
+                }
+            }
+            if (response.rev > lastRev) lastRev = response.rev;
             if (response.status == "idle" && emptyTicks > 24)
             {
                 for (int i = 0; i < 3; i++)
