@@ -14,7 +14,7 @@ export function diarizationAvailable(models) {
  * @param {{models: string, threshold?: number}} options
  * @returns {{process: (samples: Float32Array) => {start:number,end:number,speaker:number}[]}}
  */
-export function createDiarizer({ models, threshold = 0.5 }) {
+export function createDiarizer({ models, threshold = 0.5, numClusters = -1 }) {
   const diarizer = new (loadPackage('sherpa-onnx-node').OfflineSpeakerDiarization)({
     segmentation: {
       pyannote: { model: join(models, 'diarization', 'sherpa-onnx-pyannote-segmentation-3-0', 'model.onnx') },
@@ -28,7 +28,7 @@ export function createDiarizer({ models, threshold = 0.5 }) {
       debug: 0,
       provider: 'cpu',
     },
-    clustering: { numClusters: -1, threshold },
+    clustering: { numClusters: numClusters > 0 ? numClusters : -1, threshold },
     minDurationOn: 0.3,
     minDurationOff: 0.5,
   })

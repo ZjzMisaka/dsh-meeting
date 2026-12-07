@@ -102,6 +102,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `minutesPrompt` | `空` | 纪要附加提示：原样追加到生成提示词，可写别名、术语与纠偏要求 |
 | `minRms` | `0.002` | 低于该能量的语音段会被丢弃（默认约 -54 dBFS，调高更严格） |
 | `diarizationThreshold` | `0.5` | 说话人聚类阈值（0.3–0.9）：**越小越容易分出更多发言人**，越大越容易合并 |
+| `expectedSpeakers` | `0` | 预计发言人数；填 3 时强制聚成 3 类，`0` 为自动 |
 
 `auto` 表示取 DSH 模型目录中的第一个；也可以在选择框里指定具体模型。
 

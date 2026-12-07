@@ -76,10 +76,11 @@ const hostModules = (() => {
 
   // —— Live translation: one caption per tick, every missing target in one call. ——
   let route = null
-  let cursor = 0
   let lastDir = null
   let busy = false
-  let failures = 0
+  const inFlight = new Set()
+  const attempts = new Map()
+  const offEffortCache = new Map()
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
   const logPath = join(ROOT, 'translate.log')
@@ -133,9 +134,29 @@ const hostModules = (() => {
     return route
   }
 
+  /** Some providers expose an explicit "off" reasoning effort; use it for subtitles. */
+  const offEffortFor = async (provider, model) => {
+    const key = `${provider}|${model}`
+    if (offEffortCache.has(key)) return offEffortCache.get(key)
+    let effort
+    try {
+      const models = await ctx.llm.listModels(provider)
+      const found = models.find(item => item.id === model)
+      const efforts = found && found.reasoning && Array.isArray(found.reasoning.efforts)
+        ? found.reasoning.efforts.map(item => item.id)
+        : []
+      effort = efforts.includes('off') ? 'off' : undefined
+    } catch {
+      effort = undefined
+    }
+    offEffortCache.set(key, effort)
+    return effort
+  }
+
   const translateTargets = async (text, targets, preferred) => {
     const picked = await resolveRoute(preferred)
     if (!picked) { log('no llm route available; translation skipped'); return null }
+    const effort = await offEffortFor(picked.provider, picked.model)
     const prompt = [
       `Translate this meeting subtitle into: ${targets.map(lang => `${lang} (${LANG_NAME[lang] ?? lang})`).join(', ')}.`,
       'Reply with ONLY a JSON object whose keys are exactly those language codes and whose values are the translations.',
@@ -147,6 +168,7 @@ const hostModules = (() => {
     for await (const chunk of ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
+      ...(effort ? { reasoningEffort: effort } : {}),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
     })) {
       if (chunk.type === 'text-delta') out += chunk.text
@@ -164,36 +186,49 @@ const hostModules = (() => {
     return Object.keys(result).length > 0 ? result : null
   }
 
+  const translateOne = async (caption, missing, preferred) => {
+    try {
+      const translated = await translateTargets(caption.text, missing, preferred)
+      if (!translated || Object.keys(translated).length === 0) {
+        attempts.set(caption.id, (attempts.get(caption.id) ?? 0) + 1)
+        return
+      }
+      attempts.delete(caption.id)
+      await fetch(`http://127.0.0.1:${PORT}/translations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ items: Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })) }),
+      })
+      log(`translated ${caption.id} → ${Object.keys(translated).join(',')}`)
+    } catch (error) {
+      attempts.set(caption.id, (attempts.get(caption.id) ?? 0) + 1)
+      log(`translation failed for ${caption.id}: ${error.message}`)
+    }
+  }
+
+  const TRANSLATE_CONCURRENCY = 3
+
   const translationTick = async () => {
     if (busy) return
     busy = true
     try {
       const state = await (await fetch(`http://127.0.0.1:${PORT}/state`)).json()
-      if (state.dir !== lastDir) { lastDir = state.dir; cursor = 0; failures = 0 }
+      if (state.dir !== lastDir) {
+        lastDir = state.dir
+        inFlight.clear()
+        attempts.clear()
+      }
       const targets = Array.isArray(state.translateTo) ? state.translateTo : []
       if (targets.length === 0) return
-      const next = (state.captions ?? []).find(caption => caption.seq > cursor)
-      if (!next) return
-      const existing = next.translations ?? {}
-      const missing = targets.filter(lang => lang !== next.lang && !existing[lang])
-      if (!next.text || missing.length === 0) { cursor = next.seq; return }
-      const translated = await translateTargets(next.text, missing, state.translateModel)
-      if (translated) {
-        await fetch(`http://127.0.0.1:${PORT}/translations`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ items: Object.entries(translated).map(([lang, text]) => ({ id: next.id, lang, text })) }),
-        })
-        cursor = next.seq
-        failures = 0
-        log(`translated ${next.id} → ${Object.keys(translated).join(',')}`)
-      } else {
-        failures++
-        if (failures >= 3) {
-          log(`giving up on ${next.id} after 3 attempts`)
-          cursor = next.seq
-          failures = 0
-        }
+      for (const caption of state.captions ?? []) {
+        if (inFlight.size >= TRANSLATE_CONCURRENCY) break
+        if (!caption.text || inFlight.has(caption.id)) continue
+        const existing = caption.translations ?? {}
+        const missing = targets.filter(lang => lang !== caption.lang && !existing[lang])
+        if (missing.length === 0) continue
+        if ((attempts.get(caption.id) ?? 0) >= 3) continue
+        inFlight.add(caption.id)
+        void translateOne(caption, missing, state.translateModel).finally(() => inFlight.delete(caption.id))
       }
     } catch (error) {
       log(`translation tick failed: ${error.message}`)

@@ -102,6 +102,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `minutesPrompt` | 空 | 議事録の追加指示。プロンプトにそのまま追加され、別名や用語の修正に使える |
 | `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
 | `diarizationThreshold` | `0.5` | 話者のクラスタ阏値（0.3–0.9）。**小さいほど話者が増え**、大きいと合併されやすい |
+| `expectedSpeakers` | `0` | 想定の発言者数。3 で 3 クラスタに強制、0 は自動 |
 
 `auto` は DSH のモデル一覧の先頭を使う意味です。ドロップダウンで具体的なモデルを指定できます。
 

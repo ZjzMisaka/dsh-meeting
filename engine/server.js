@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS = {
   autoMinutes: true,
   minRms: 0.002,
   diarizationThreshold: 0.5,
+  expectedSpeakers: 0,
   minutesModel: 'auto',
   minutesLanguage: 'auto',
   minutesPrompt: '',
@@ -94,13 +95,16 @@ let wav = null
 let overlay = null
 let diarizer = null
 let diarizerThreshold = null
+let diarizerClusters = null
 
-/** Rebuild the diarizer when the sensitivity setting changes. */
+/** Rebuild the diarizer when the sensitivity or speaker-count setting changes. */
 function getDiarizer() {
   const threshold = Number(settings.diarizationThreshold ?? 0.5)
-  if (!diarizer || diarizerThreshold !== threshold) {
-    diarizer = createDiarizer({ models: MODELS, threshold })
+  const clusters = Number(settings.expectedSpeakers ?? 0)
+  if (!diarizer || diarizerThreshold !== threshold || diarizerClusters !== clusters) {
+    diarizer = createDiarizer({ models: MODELS, threshold, numClusters: clusters })
     diarizerThreshold = threshold
+    diarizerClusters = clusters
   }
   return diarizer
 }

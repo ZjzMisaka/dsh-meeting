@@ -102,6 +102,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `minutesPrompt` | empty | Extra minutes instructions appended to the prompt; use it for aliases, terms and corrections |
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
 | `diarizationThreshold` | `0.5` | Speaker clustering threshold (0.3-0.9): **lower splits into more speakers**, higher merges them |
+| `expectedSpeakers` | `0` | Expected number of speakers; 3 forces three clusters, 0 keeps it automatic |
 
 `auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.
 
