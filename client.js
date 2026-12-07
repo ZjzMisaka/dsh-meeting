@@ -85,6 +85,7 @@
         segments: '{n} 段',
         idle: '会议未开始',
         engineDownPill: '会议引擎未启动',
+        engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；如果是源码目录安装，先在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
         engineLabel: '引擎 127.0.0.1:{port}',
@@ -170,6 +171,7 @@
         segments: '{n} captions',
         idle: 'No meeting yet',
         engineDownPill: 'Engine is not running',
+        engineOfflineHint: 'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         translate: 'To',
         overlayOn: 'Floating captions on',
         engineLabel: 'Engine 127.0.0.1:{port}',
@@ -255,6 +257,7 @@
         segments: '{n} 件',
         idle: '会議は未開始',
         engineDownPill: 'エンジンが起動していません',
+        engineOfflineHint: 'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         translate: '訳',
         overlayOn: 'フローティング字幕オン',
         engineLabel: 'エンジン 127.0.0.1:{port}',
@@ -565,6 +568,10 @@
       }
 
       const downloadPart = async part => {
+        if (state.status === 'offline') {
+          setDownloadNote(t('engineOfflineHint'))
+          return
+        }
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/models/download`, {
             method: 'POST',
@@ -591,7 +598,13 @@
           h('span', { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } }, models[key] ? t('installed') : t('missing')),
           models[key]
             ? null
-            : h('button', { type: 'button', style: buttonStyle, onClick: () => downloadPart(key) }, `${t('download')} ${size}`),
+            : h('button', {
+              type: 'button',
+              style: { ...buttonStyle, opacity: state.status === 'offline' ? 0.5 : 1 },
+              disabled: state.status === 'offline',
+              title: state.status === 'offline' ? t('engineOfflineHint') : undefined,
+              onClick: () => downloadPart(key),
+            }, `${t('download')} ${size}`),
         )
         const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
         const field = (label, control) => h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },

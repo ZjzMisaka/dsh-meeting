@@ -127,6 +127,12 @@ meetings/<timestamp>/
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
 
+## Troubleshooting
+
+- **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check `engine.log` in the plugin folder. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
+- **Downloading the tarball from GitHub times out**: pnpm inherits the DSH process environment; if the machine needs a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` before starting DSH, or configure `https-proxy` in `.npmrc`.
+- **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `engine.log`.
+
 ## Development
 
 ```powershell
