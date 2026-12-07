@@ -1,4 +1,4 @@
-﻿window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: 'dsh-meeting',
   factory(require) {
     const React = require('react')
@@ -334,6 +334,21 @@
       return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
     }
 
+    /**
+     * Browser identity for the capture path, reported once per recording so that a
+     * single engine log explains why the worker path was or was not taken.
+     */
+    const captureEnv = () => {
+      try {
+        const ua = String(navigator.userAgent || '').slice(0, 200)
+        const brands = (navigator.userAgentData && navigator.userAgentData.brands) || []
+        const named = brands.map(brand => `${brand.brand}/${brand.version}`).join(', ')
+        return named ? `${ua} [${named}]` : ua
+      } catch {
+        return 'unknown'
+      }
+    }
+
     // Captured in a worker: AudioWorklet callbacks are throttled when the DSH window is
     // hidden, which used to drop a third of the audio. MediaStreamTrackProcessor is
     // driven by the media pipeline, and the worker owns the WebSocket too.
@@ -346,6 +361,8 @@
       'let reconnects = 0',
       'let queued = 0',
       'let carry = new Int16Array(0)',
+      'let env = ""',
+      'let envSent = false',
       'const queue = []',
       'const MAX_QUEUED = 16000 * 20',
       'const FLUSH = 640',
@@ -394,10 +411,13 @@
       '  }',
       '  if (message.type !== "start") return',
       '  track = message.track',
+      '  env = message.env || ""',
       '  connect(message.url)',
       '  setInterval(() => {',
       '    if (!socket || socket.readyState !== 1) return',
-      '    try { socket.send(JSON.stringify({ type: "stats", sent: sent / 16000, dropped: dropped / 16000, reconnects, queued: queued / 16000, state: "worker" })) } catch {}',
+      '    const payload = { type: "stats", sent: sent / 16000, dropped: dropped / 16000, reconnects, queued: queued / 16000, state: "worker" }',
+      '    if (!envSent) { envSent = true; if (env) payload.env = env }',
+      '    try { socket.send(JSON.stringify(payload)) } catch {}',
       '  }, 5000)',
       '  try {',
       '    const processor = new MediaStreamTrackProcessor({ track })',
@@ -451,6 +471,9 @@
         let droppedSamples = 0
         let reconnects = 0
         let fallbackNote = 'worker-not-tried'
+        let keepAlive = null
+        let keepAliveGain = null
+        let reportedPath = false
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -518,7 +541,7 @@
             }
             worker.onerror = () => { clearTimeout(timer); reject(new Error('worker failed')) }
           })
-          worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest` }, [track])
+          worker.postMessage({ type: 'start', track, url: `ws://127.0.0.1:${PORT}/ingest`, env: captureEnv() }, [track])
           await started
         }
 
@@ -580,19 +603,23 @@
 
           statsTimer = setInterval(() => {
             if (!socket || socket.readyState !== 1) return
-            try {
-              socket.send(JSON.stringify({
-                type: 'stats',
-                sent: sentSamples / 16000,
-                dropped: droppedSamples / 16000,
-                reconnects,
-                queued: queued / 16000,
-                state: audio.state,
-                hidden: document.hidden,
-                focused: document.hasFocus(),
-                note: fallbackNote,
-              }))
-            } catch {}
+            const payload = {
+              type: 'stats',
+              sent: sentSamples / 16000,
+              dropped: droppedSamples / 16000,
+              reconnects,
+              queued: queued / 16000,
+              state: audio.state,
+              hidden: document.hidden,
+              focused: document.hasFocus(),
+            }
+            // The capture path is fixed for a recording: report it once, not every 5 s.
+            if (!reportedPath) {
+              reportedPath = true
+              payload.note = fallbackNote
+              payload.env = captureEnv()
+            }
+            try { socket.send(JSON.stringify(payload)) } catch {}
           }, 5000)
 
           gain = audio.createGain()
@@ -600,6 +627,16 @@
           source.connect(node)
           node.connect(gain)
           gain.connect(audio.destination)
+
+          // A hidden renderer throttles audio work; a quietly playing graph keeps it
+          // at full rate without anything audible (20 Hz at about -80 dB).
+          keepAlive = audio.createOscillator()
+          keepAlive.frequency.value = 20
+          keepAliveGain = audio.createGain()
+          keepAliveGain.gain.value = 0.0001
+          keepAlive.connect(keepAliveGain)
+          keepAliveGain.connect(audio.destination)
+          keepAlive.start()
         }
 
         const start = async () => {
@@ -630,6 +667,9 @@
           if (statsTimer) clearInterval(statsTimer)
           try { worker && worker.postMessage({ type: 'stop' }) } catch {}
           try { worker && worker.terminate() } catch {}
+          try { keepAlive && keepAlive.stop() } catch {}
+          try { keepAlive && keepAlive.disconnect() } catch {}
+          try { keepAliveGain && keepAliveGain.disconnect() } catch {}
           try { node && node.disconnect() } catch {}
           try { gain && gain.disconnect() } catch {}
           try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}

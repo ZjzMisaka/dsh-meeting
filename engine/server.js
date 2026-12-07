@@ -733,7 +733,11 @@ wss.on('connection', (socket, req) => {
         if (message.type === 'start') startMeeting()
         if (message.type === 'stats') {
           state.clientStats = message
-          console.log(`[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused} note=${message.note ?? ''}`)
+          // env and note arrive once per recording, with the first stats frame.
+          const extras = []
+          if (message.env) extras.push(`env=${message.env}`)
+          if (message.note) extras.push(`note=${message.note}`)
+          console.log(`[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused}${extras.length ? ` ${extras.join(' ')}` : ''}`)
         }
       } catch { /* ignore malformed control frames */ }
       return
