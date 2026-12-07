@@ -393,7 +393,12 @@
           })
           if (disposed) return
           audio = new AudioContext({ sampleRate: 16000 })
-          if (audio.state === 'suspended') await audio.resume()
+          const resumeAudio = () => {
+            if (audio && audio.state === 'suspended') void audio.resume()
+          }
+          document.addEventListener('visibilitychange', resumeAudio)
+          audio.addEventListener('statechange', resumeAudio)
+          resumeAudio()
           connect()
           const source = audio.createMediaStreamSource(stream)
           const ratio = audio.sampleRate / 16000
@@ -449,6 +454,8 @@
         return () => {
           disposed = true
           if (reconnectTimer) clearTimeout(reconnectTimer)
+          try { document.removeEventListener('visibilitychange', resumeAudio) } catch {}
+          try { audio && audio.removeEventListener('statechange', resumeAudio) } catch {}
           try { node && node.disconnect() } catch {}
           try { gain && gain.disconnect() } catch {}
           try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}

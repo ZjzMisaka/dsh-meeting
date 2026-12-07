@@ -181,6 +181,8 @@ function startMeeting() {
   state.refining = false
   state.refineSkipped = null
   state.speakerCount = 0
+  state.receivedSamples = 0
+  state.firstChunkLogged = false
   // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
   // otherwise caption timestamps inherit the previous meeting's audio offset.
   segmenter = null
@@ -203,6 +205,11 @@ function stopMeeting() {
     language: LANGUAGE,
     models: MODELS,
   }, null, 2))
+  if (state.startedAt) {
+    const wall = (Date.now() - state.startedAt) / 1000
+    const audio = (state.receivedSamples ?? 0) / 16000
+    console.log(`[engine] received ${audio.toFixed(1)}s of audio over ${wall.toFixed(1)}s wall`)
+  }
   state.status = 'idle'
   broadcast({ type: 'status', status: 'idle', dir: state.dir })
   console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
@@ -735,6 +742,11 @@ wss.on('connection', (socket, req) => {
       return
     }
     const samples = pcm16ToFloat(data)
+    if (!state.firstChunkLogged) {
+      state.firstChunkLogged = true
+      console.log(`[engine] first audio chunk ${data.length} bytes`)
+    }
+    state.receivedSamples = (state.receivedSamples ?? 0) + samples.length
     if (wav) wav.write(samples)
     for (const segment of speech.segmenter.feed(samples)) emit(segment)
   })
