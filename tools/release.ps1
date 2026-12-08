@@ -58,6 +58,41 @@ $Gh = Resolve-Tool 'gh' $Gh 'D:\GitHub CLI\gh.exe'
 
 if (-not (Test-Path (Join-Path $root 'package.json'))) { throw "Run from the plugin repository (package.json missing)." }
 
+# This machine's git does not read the Windows (WinINET) proxy setting, so a
+# configured system proxy has to be passed explicitly. Prefer the environment,
+# then fall back to the current user's Internet Settings.
+function Get-ProxyUrl {
+  foreach ($name in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy')) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($value) { return $value.Trim() }
+  }
+  try {
+    $settings = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
+    if ($settings.ProxyEnable -ne 1 -or -not $settings.ProxyServer) { return $null }
+    $server = [string]$settings.ProxyServer
+    if ($server -match '=') {
+      $map = @{}
+      foreach ($part in $server -split ';') {
+        if ($part -match '^\s*([^=]+)\s*=\s*(.+?)\s*$') { $map[$Matches[1].ToLowerInvariant()] = $Matches[2] }
+      }
+      $server = if ($map.ContainsKey('https')) { $map['https'] } elseif ($map.ContainsKey('http')) { $map['http'] } else { $null }
+    }
+    if (-not $server) { return $null }
+    if ($server -notmatch '^[a-z][a-z0-9+.-]*://') { $server = 'http://' + $server }
+    return $server
+  } catch {
+    return $null
+  }
+}
+
+$ProxyUrl = Get-ProxyUrl
+if ($ProxyUrl) {
+  Info "using proxy $ProxyUrl"
+  $env:HTTPS_PROXY = $ProxyUrl
+  $env:HTTP_PROXY = $ProxyUrl
+}
+$gitProxy = if ($ProxyUrl) { @('-c', "http.proxy=$ProxyUrl", '-c', 'http.version=HTTP/1.1') } else { @() }
+
 $packagePath = Join-Path $root 'package.json'
 $package = Get-Content $packagePath -Raw | ConvertFrom-Json
 if (-not $Version) {
@@ -103,9 +138,8 @@ $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', '"version": "' + $
 if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
 & git commit -m "chore: release $tag" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
-$proxy = if ($env:HTTPS_PROXY) { @('-c', "http.proxy=$env:HTTPS_PROXY") } else { @() }
 for ($i = 1; $i -le 3; $i++) {
-  & git @proxy push origin main
+  & git @gitProxy push origin main
   if ($LASTEXITCODE -eq 0) { break }
   if ($i -eq 3) { throw "git push failed." }
   Start-Sleep -Seconds 6
@@ -137,7 +171,9 @@ if (-not $created) {
 $url = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
 for ($i = 1; $i -le 8; $i++) {
   try {
-    $head = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30
+    $headParams = @{ Uri = $url; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }
+    if ($ProxyUrl) { $headParams.Proxy = $ProxyUrl }
+    $head = Invoke-WebRequest @headParams
     if ($head.StatusCode -eq 200) { Info "asset OK: $url"; Info "done"; exit 0 }
   } catch {}
   Start-Sleep -Seconds 8
