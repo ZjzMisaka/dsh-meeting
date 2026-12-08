@@ -405,8 +405,8 @@ const hostModules = (() => {
   ctx.effect(() => () => clearInterval(minutesTimer), 'meeting: minutes loop')
 
   // —— Automatic minutes: once a meeting is finalized, summarize it and append the transcript. ——
-  let minutesDir = null
-  let minutesAttempts = 0
+  // Per meeting: attempts, backoff timestamp and whether minutes exist.
+  const minutesState = new Map()
   const LANGUAGE_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const SECTION = {
     zh: '## 全文转写',
@@ -510,15 +510,21 @@ const hostModules = (() => {
       if (!dir) return
       const settings = await (await fetch(`http://127.0.0.1:${PORT}/settings`)).json()
       if (!manual && settings.autoMinutes === false) return
-      if (!manual && minutesDir === dir) return
-      if (!manual && minutesAttempts >= 2) { minutesDir = dir; return }
-
-      let captions = state.captions ?? []
-      if (state.dir !== dir) {
-        const id = dir.split(/[\\/]/).pop()
-        const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`)).json()
-        captions = detail.captions ?? []
+      const record = minutesState.get(dir) ?? { attempts: 0, retryAt: 0, done: false }
+      minutesState.set(dir, record)
+      if (!manual) {
+        if (record.done) return
+        if (record.attempts >= 5) return
+        if (record.attempts > 0 && Date.now() < record.retryAt) return
       }
+
+      // /state only carries the newest 300 captions; read the meeting from disk for the full text.
+      let captions = state.captions ?? []
+      const meetingId = String(dir).split(/[\\/]/).pop()
+      try {
+        const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(meetingId)}`)).json()
+        if (Array.isArray(detail.captions) && detail.captions.length > 0) captions = detail.captions
+      } catch {}
       if (captions.length < 2) {
         if (manual) await api('/minutes/generated', { dir })
         return
@@ -536,12 +542,15 @@ const hostModules = (() => {
         await api('/minutes/generating', { generating: false })
       }
       if (written) {
-        minutesDir = dir
-        minutesAttempts = 0
+        record.done = true
+        record.attempts = 0
+        record.retryAt = 0
       } else if (manual) {
         log('manual minutes request failed')
       } else {
-        minutesAttempts++
+        record.attempts += 1
+        record.retryAt = Date.now() + Math.min(30 * 60 * 1000, 30000 * Math.pow(2, record.attempts - 1))
+        log(`auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`)
       }
       if (manual) await api('/minutes/generated', { dir })
     } catch (error) {
@@ -599,7 +608,8 @@ const hostModules = (() => {
     name: 'meeting_transcript',
     description: 'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a summary section and a full transcript section, and link every summary bullet to its segment like [00:12:34](#s0012).',
     parameters: {
-      limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400).' },
+      limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
+      id: { type: 'string', description: 'Meeting id (YYYYMMDD-HHMMSS). Omit to read the current meeting.' },
     },
     output: {
       schema: {
@@ -617,13 +627,23 @@ const hostModules = (() => {
     async execute(args) {
       const state = await status()
       const limit = Math.max(1, Math.min(2000, Number(args.limit ?? 400)))
-      const captions = (state.captions ?? []).slice(-limit)
-      const lines = captions.map(caption => {
+      const wanted = args.id ? String(args.id) : null
+      const currentId = state.dir ? String(state.dir).split(/[\\/]/).pop() : null
+      const targetId = wanted ?? (state.count > (state.captions ?? []).length ? currentId : null)
+      let captions = state.captions ?? []
+      if (targetId) {
+        try {
+          const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(targetId)}`)).json()
+          if (Array.isArray(detail.captions)) captions = detail.captions
+        } catch {}
+      }
+      const lines = captions.slice(-limit).map(caption => {
         const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
         return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
       })
-      const result = { status: state.status, transcript: lines.join('\n'), count: lines.length }
-      if (state.dir) result.dir = state.dir
+      const result = { status: wanted ? 'idle' : state.status, transcript: lines.join('\n'), count: lines.length }
+      if (targetId) result.dir = join(meetings, targetId)
+      else if (state.dir) result.dir = state.dir
       return result
     },
   }))

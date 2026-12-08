@@ -316,23 +316,139 @@ window.__ModuleLoader__.load({
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
     }
 
-    function useEngine() {
-      const [state, setState] = React.useState({ status: 'offline', captions: [], count: 0 })
-      React.useEffect(() => {
-        let alive = true
-        const tick = async () => {
-          try {
-            const response = await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })
-            const value = await response.json()
-            if (alive) setState(value)
-          } catch {
-            if (alive) setState(previous => previous.status === 'offline' ? previous : { status: 'offline', captions: [], count: 0 })
-          }
+    // One shared /state store for the whole page: the microphone keeper and the
+    // meeting page subscribe to the same poller, requests never overlap, engine
+    // broadcasts trigger an early refresh, and long meetings read their full
+    // transcript from /meetings/:id instead of the 300-caption /state window.
+    const engineStore = {
+      state: { status: 'offline', captions: [], count: 0 },
+      listeners: new Set(),
+      started: false,
+      closed: false,
+      inFlight: false,
+      timer: null,
+      refreshTimer: null,
+      socket: null,
+      fullDir: null,
+      fullCaptions: [],
+    }
+
+    const engineNotify = () => {
+      for (const listener of engineStore.listeners) {
+        try { listener(engineStore.state) } catch {}
+      }
+    }
+
+    const mergeCaptions = (fresh, full) => {
+      if (!Array.isArray(full) || full.length === 0) return fresh
+      const last = full[full.length - 1].seq
+      const extra = (fresh || []).filter(caption => caption.seq > last)
+      return extra.length > 0 ? full.concat(extra) : full
+    }
+
+    const engineFetch = async () => {
+      if (engineStore.inFlight) return
+      engineStore.inFlight = true
+      try {
+        const value = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
+        if (engineStore.fullDir && value.dir !== engineStore.fullDir) {
+          engineStore.fullDir = null
+          engineStore.fullCaptions = []
         }
-        tick()
-        const id = setInterval(tick, 1000)
-        return () => { alive = false; clearInterval(id) }
-      }, [])
+        const missing = value.dir && (value.count || 0) > (value.captions || []).length
+        if (missing && value.dir !== engineStore.fullDir) {
+          const id = String(value.dir).split(/[\\/]/).pop()
+          try {
+            const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })).json()
+            if (Array.isArray(detail.captions)) {
+              engineStore.fullDir = value.dir
+              engineStore.fullCaptions = detail.captions
+            }
+          } catch {}
+        }
+        if (engineStore.fullDir === value.dir && engineStore.fullCaptions.length > 0) {
+          value.captions = mergeCaptions(value.captions, engineStore.fullCaptions)
+          value.count = Math.max(value.count || 0, engineStore.fullCaptions.length)
+        }
+        engineStore.state = value
+      } catch {
+        if (engineStore.state.status !== 'offline') {
+          engineStore.state = { status: 'offline', captions: [], count: 0 }
+        }
+      } finally {
+        engineStore.inFlight = false
+      }
+      engineNotify()
+    }
+
+    const engineRefreshSoon = () => {
+      if (engineStore.refreshTimer) return
+      engineStore.refreshTimer = setTimeout(() => {
+        engineStore.refreshTimer = null
+        void engineFetch()
+      }, 250)
+    }
+
+    const engineConnect = () => {
+      if (engineStore.closed) return
+      const SocketImpl = globalThis.WebSocket
+      if (!SocketImpl) return
+      let socket
+      try {
+        socket = new SocketImpl(`ws://127.0.0.1:${PORT}/ingest`)
+      } catch {
+        setTimeout(engineConnect, 2000)
+        return
+      }
+      engineStore.socket = socket
+      socket.addEventListener('message', event => {
+        try {
+          const message = JSON.parse(String(event.data))
+          if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations')) {
+            engineRefreshSoon()
+          }
+        } catch {}
+      })
+      socket.addEventListener('error', () => { try { socket.close() } catch {} })
+      socket.addEventListener('close', () => {
+        if (engineStore.socket === socket) engineStore.socket = null
+        if (!engineStore.closed) setTimeout(engineConnect, 2000)
+      })
+    }
+
+    const engineStart = () => {
+      if (engineStore.started) return
+      engineStore.started = true
+      engineStore.closed = false
+      void engineFetch()
+      engineStore.timer = setInterval(() => void engineFetch(), 5000)
+      engineConnect()
+    }
+
+    const engineStop = () => {
+      engineStore.started = false
+      engineStore.closed = true
+      if (engineStore.timer) clearInterval(engineStore.timer)
+      engineStore.timer = null
+      if (engineStore.refreshTimer) clearTimeout(engineStore.refreshTimer)
+      engineStore.refreshTimer = null
+      try { engineStore.socket && engineStore.socket.close() } catch {}
+      engineStore.socket = null
+    }
+
+    const engineSubscribe = listener => {
+      engineStore.listeners.add(listener)
+      engineStart()
+      listener(engineStore.state)
+      return () => {
+        engineStore.listeners.delete(listener)
+        if (engineStore.listeners.size === 0) engineStop()
+      }
+    }
+
+    function useEngine() {
+      const [state, setState] = React.useState(engineStore.state)
+      React.useEffect(() => engineSubscribe(setState), [])
       return state
     }
 

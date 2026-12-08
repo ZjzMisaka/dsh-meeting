@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -66,6 +68,8 @@ public class OverlayWindow : Window
     private readonly TextBlock[] trans;
     private readonly DispatcherTimer timer = new DispatcherTimer();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    private static readonly HttpClient http = new HttpClient();
+    private bool polling;
     private int lastSeq = 0;
     private int lastRev = 0;
     private int emptyTicks = 0;
@@ -180,8 +184,10 @@ public class OverlayWindow : Window
         return new IntPtr(HTTRANSPARENT);
     }
 
-    private void Poll()
+    private async void Poll()
     {
+        if (polling) return;
+        polling = true;
         // Keep the band above other topmost windows (PowerPoint, Zoom fullscreen).
         Topmost = false;
         Topmost = true;
@@ -189,9 +195,16 @@ public class OverlayWindow : Window
         {
             string url = "http://127.0.0.1:" + port + "/captions?since=" + lastSeq + "&rev=" + lastRev;
             if (token.Length > 0) url += "&token=" + Uri.EscapeDataString(token);
-            var client = new WebClient();
-            client.Encoding = Encoding.UTF8;
-            string body = client.DownloadString(url);
+            string body;
+            using (var cancel = new CancellationTokenSource(2000))
+            {
+                using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var httpResponse = await http.SendAsync(request, cancel.Token).ConfigureAwait(true))
+                {
+                    httpResponse.EnsureSuccessStatusCode();
+                    body = await httpResponse.Content.ReadAsStringAsync().ConfigureAwait(true);
+                }
+            }
             var response = json.Deserialize<CaptionResponse>(body);
             if (response == null || response.captions == null) return;
             foreach (var caption in response.captions)
@@ -244,6 +257,10 @@ public class OverlayWindow : Window
         catch (Exception)
         {
             // Engine not up yet, or restarting: keep the last captions.
+        }
+        finally
+        {
+            polling = false;
         }
     }
 
