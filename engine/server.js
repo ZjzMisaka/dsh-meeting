@@ -11,12 +11,13 @@
  * and launches the overlay sidecar when a meeting starts.
  */
 import http from 'node:http'
+import { Worker } from 'node:worker_threads'
 import { spawn } from 'node:child_process'
 import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
 import { readWav, WavWriter } from './lib/wav.js'
-import { createDiarizer, diarizationAvailable, speakerAt } from './lib/diarize.js'
+import { diarizationAvailable, speakerAt } from './lib/diarize.js'
 import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
@@ -96,22 +97,6 @@ function saveSettings() {
 const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false }
 let wav = null
 let overlay = null
-let diarizer = null
-let diarizerThreshold = null
-let diarizerClusters = null
-
-/** Rebuild the diarizer when the sensitivity or speaker-count setting changes. */
-function getDiarizer() {
-  const threshold = Number(settings.diarizationThreshold ?? 0.5)
-  const clusters = Number(settings.expectedSpeakers ?? 0)
-  if (!diarizer || diarizerThreshold !== threshold || diarizerClusters !== clusters) {
-    diarizer = createDiarizer({ models: MODELS, threshold, numClusters: clusters })
-    diarizerThreshold = threshold
-    diarizerClusters = clusters
-  }
-  return diarizer
-}
-
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
 const NAME_BOOK = join(MODELS, '..', 'speakers.json')
 
@@ -182,6 +167,7 @@ function startMeeting() {
   state.refineSkipped = null
   state.speakerCount = 0
   state.translationRev = 0
+  state.progress = null
   state.receivedSamples = 0
   state.firstChunkLogged = false
   // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
@@ -233,7 +219,8 @@ function stopMeeting() {
 async function runWhisperRefine(dir, captions) {
   state.refining = true
   state.refineSkipped = null
-  broadcast({ type: 'status', status: 'idle', dir, refining: true })
+  state.progress = { phase: 'refining', percent: 0, elapsed: 0 }
+  broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
   try {
     const { samples } = readWav(join(dir, 'audio.wav'))
     const segments = await transcribeByLanguage({
@@ -242,6 +229,12 @@ async function runWhisperRefine(dir, captions) {
       captions,
       dir,
       threads: Number(settings.threads ?? 14),
+      onProgress: fraction => {
+        const percent = Math.min(99, Math.round(fraction * 100))
+        if (percent <= ((state.progress && state.progress.percent) ?? 0)) return
+        state.progress = { phase: 'refining', percent }
+        broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
+      },
     })
     writeFileSync(join(dir, 'transcript.whisper.jsonl'), segments.map(item => JSON.stringify(item)).join('\n') + '\n')
     const merged = assignRefined(captions, segments)
@@ -252,7 +245,8 @@ async function runWhisperRefine(dir, captions) {
     state.refineSkipped = { code: 'failed' }
   } finally {
     state.refining = false
-    broadcast({ type: 'status', status: 'idle', dir, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount })
+    state.progress = null
+    broadcast({ type: 'status', status: 'idle', dir, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount, progress: null })
   }
 }
 
@@ -264,14 +258,81 @@ function writeFinalTranscript(dir, captions) {
   writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
 }
 
+/** Diarization timing history used for the progress estimate. */
+function readDiarizeRt() {
+  try {
+    const value = Number(JSON.parse(readFileSync(join(ROOT, '.finalize.json'), 'utf8')).diarizeRt)
+    return value > 0 ? value : 0.15
+  } catch {
+    return 0.3
+  }
+}
+
+function saveDiarizeRt(rt) {
+  try { writeFileSync(join(ROOT, '.finalize.json'), JSON.stringify({ diarizeRt: rt })) } catch {}
+}
+
+/** Run the blocking diarizer on a worker so /state keeps answering, with an estimated percentage. */
+function runDiarizationWorker(wavPath) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
+      workerData: {
+        models: MODELS,
+        wavPath,
+        threshold: Number(settings.diarizationThreshold ?? 0.5),
+        numClusters: Number(settings.expectedSpeakers ?? 0),
+        hostModules: hostModulesDir(),
+      },
+    })
+    let audioSeconds = 0
+    let estimate = 1
+    const started = Date.now()
+    const timer = setInterval(() => {
+      if (audioSeconds <= 0) return
+      const elapsed = (Date.now() - started) / 1000
+      const percent = Math.max(1, Math.min(95, Math.round((elapsed / Math.max(1, estimate)) * 100)))
+      state.progress = { phase: 'diarizing', percent, elapsed: Math.round(elapsed) }
+      broadcast({ type: 'status', status: 'idle', dir: state.dir, diarizing: true, progress: state.progress })
+    }, 1000)
+    const cleanup = () => {
+      clearInterval(timer)
+      worker.terminate()
+    }
+    worker.on('message', message => {
+      if (message.type === 'started') {
+        audioSeconds = Number(message.seconds) || 0
+        estimate = Math.max(1, audioSeconds * readDiarizeRt())
+        return
+      }
+      if (message.type === 'done') {
+        if (audioSeconds > 0) saveDiarizeRt((Date.now() - started) / 1000 / audioSeconds)
+        cleanup()
+        resolve(message.turns)
+        return
+      }
+      if (message.type === 'error') {
+        cleanup()
+        reject(new Error(message.message))
+      }
+    })
+    worker.on('error', error => {
+      cleanup()
+      reject(error)
+    })
+  })
+}
+
 /** Offline diarization + optional Whisper final pass, run after the meeting stops. */
 async function finalize(dir, captions) {
   const started = Date.now()
   state.refineSkipped = null
   try {
     if (settings.diarize !== false && diarizationAvailable(MODELS)) {
-      const { samples } = readWav(join(dir, 'audio.wav'))
-      const turns = getDiarizer().process(samples)
+      state.diarizing = true
+      state.progress = { phase: 'diarizing', percent: 0, elapsed: 0 }
+      broadcast({ type: 'status', status: 'idle', dir, diarizing: true, progress: state.progress })
+      const turns = await runDiarizationWorker(join(dir, 'audio.wav'))
+      state.progress = null
       const order = []
       for (const turn of turns) if (!order.includes(turn.speaker)) order.push(turn.speaker)
       const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
@@ -447,6 +508,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       count: state.captions.length,
       diarizing: state.diarizing,
       refining: state.refining,
+      progress: state.progress ?? null,
       skipped: state.refineSkipped,
       whisper: whisperAvailable(MODELS),
       diarization: diarizationAvailable(MODELS),

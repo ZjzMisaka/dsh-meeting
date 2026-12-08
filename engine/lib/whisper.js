@@ -60,13 +60,27 @@ export function isHallucination(text) {
  * Transcribe a 16 kHz mono WAV; returns [{t0,t1,text}].
  * @param {{models: string, wavPath: string, outPrefix: string, threads?: number, language?: string}} options
  */
-export function transcribeWithWhisper({ models, wavPath, outPrefix, threads = 14, language = 'auto' }) {
+export function transcribeWithWhisper({ models, wavPath, outPrefix, threads = 14, language = 'auto', onProgress }) {
   const { exe, model, cwd } = whisperPaths(models)
   return new Promise((resolve, reject) => {
-    const args = ['-m', model, '-f', wavPath, '-oj', '-of', outPrefix, '-l', language, '-t', String(threads), '-np']
+    const args = ['-m', model, '-f', wavPath, '-oj', '-of', outPrefix, '-l', language, '-t', String(threads), '-np', '-pp']
     const child = spawn(exe, args, { cwd, windowsHide: true })
     let stderr = ''
-    child.stderr.on('data', data => { stderr += data.toString() })
+    let progressBuffer = ''
+    child.stderr.on('data', data => {
+      const text = data.toString()
+      stderr += text
+      if (!onProgress) return
+      progressBuffer += text
+      let index = progressBuffer.indexOf('\n')
+      while (index >= 0) {
+        const line = progressBuffer.slice(0, index)
+        progressBuffer = progressBuffer.slice(index + 1)
+        const match = line.match(/progress\s*=\s*(\d+)%/)
+        if (match) onProgress(Math.min(1, Number(match[1]) / 100))
+        index = progressBuffer.indexOf('\n')
+      }
+    })
     child.on('error', reject)
     child.on('exit', code => {
       if (code !== 0) {

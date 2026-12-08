@@ -18,7 +18,7 @@ const SUPPORTED = new Set(['zh', 'ja', 'en'])
  *          dir: string, threads?: number}} options
  * @returns {Promise<Array<{t0:number,t1:number,text:string,lang:string}>>}
  */
-export async function transcribeByLanguage({ models, samples, captions, dir, threads = 14 }) {
+export async function transcribeByLanguage({ models, samples, captions, dir, threads = 14, onProgress }) {
   const totalSeconds = samples.length / 16000
   const groups = new Map()
   for (const caption of captions) {
@@ -29,10 +29,16 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
     groups.set(lang, list)
   }
 
-  const results = []
+  const plan = []
   for (const [lang, intervals] of groups) {
-    const runs = mergeIntervals(intervals, RUN_GAP)
-    for (const [start, end] of runs) {
+    for (const [start, end] of mergeIntervals(intervals, RUN_GAP)) plan.push({ lang, start, end })
+  }
+  const total = plan.reduce((sum, run) => sum + Math.max(0.001, run.end - run.start), 0)
+  let done = 0
+
+  const results = []
+  for (const { lang, start, end } of plan) {
+    {
       const from = Math.floor(start * 16000)
       const to = Math.min(samples.length, Math.floor(end * 16000))
       if (to - from < 8000) continue
@@ -49,6 +55,10 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
           outPrefix: join(dir, `whisper-${lang}`),
           threads,
           language: lang,
+          onProgress: fraction => {
+            if (!onProgress) return
+            onProgress(Math.min(1, (done + fraction * (end - start)) / total))
+          },
         })
         for (const segment of segments) {
           results.push({
@@ -65,6 +75,8 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
         try { rmSync(join(dir, `whisper-${lang}.json`), { force: true }) } catch {}
       }
     }
+    done += Math.max(0.001, end - start)
+    if (onProgress) onProgress(Math.min(1, done / total))
   }
 
   results.sort((a, b) => a.t0 - b.t0)
