@@ -629,6 +629,7 @@ window.__ModuleLoader__.load({
                     while (this.remoteCount > 16000) {
                       const dropped = this.remote.shift()
                       this.remoteCount -= dropped.length
+                      this.remoteOffset = 0
                     }
                   }
                 }
