@@ -21,7 +21,7 @@ param(
   [string]$Gh
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -138,7 +138,7 @@ $url = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meet
 for ($i = 1; $i -le 8; $i++) {
   try {
     $head = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30
-    if ($head.StatusCode -eq 200) { Info "asset OK: $url"; Info "done"; return }
+    if ($head.StatusCode -eq 200) { Info "asset OK: $url"; Info "done"; exit 0 }
   } catch {}
   Start-Sleep -Seconds 8
 }

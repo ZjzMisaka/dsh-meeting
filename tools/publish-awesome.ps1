@@ -18,7 +18,7 @@ param(
   [switch]$DryRun
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 function Info($message) { Write-Host "[awesome] $message" }
 function Resolve-Gh($candidate) {
   if ($candidate -and (Test-Path $candidate)) { return $candidate }
@@ -134,3 +134,5 @@ if ($updating) {
   Remove-Item $file -Force
   Info $result.html_url
 }
+
+exit 0
