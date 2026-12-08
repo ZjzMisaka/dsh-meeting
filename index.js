@@ -82,7 +82,7 @@ const hostModules = (() => {
   const retries = new Map()
   const offEffortCache = new Map()
   let lastMaxSeq = 0
-  let lastNewAt = 0
+  let tickTimer = null
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
   const logPath = join(ROOT, 'translate.log')
@@ -246,9 +246,20 @@ const hostModules = (() => {
     }
   }
 
-  const TRANSLATE_CONCURRENCY = 3
+  const TRANSLATE_CONCURRENCY = 4
+  // Must match the number of caption rows the overlay shows.
+  const VISIBLE_WINDOW = 3
   const BACKFILL_BATCH = 4
   const BACKFILL_CHARS = 700
+
+  const scheduleTick = (delay = 80) => {
+    if (tickTimer) clearTimeout(tickTimer)
+    tickTimer = setTimeout(() => {
+      tickTimer = null
+      if (busy) { scheduleTick(100); return }
+      void translationTick()
+    }, delay)
+  }
 
   const translationTick = async () => {
     if (busy) return
@@ -261,13 +272,12 @@ const hostModules = (() => {
         inFlight.clear()
         retries.clear()
         lastMaxSeq = 0
-        lastNewAt = now
       }
       const targets = Array.isArray(state.translateTo) ? state.translateTo : []
       if (targets.length === 0) return
       const captions = state.captions ?? []
       const maxSeq = captions.length > 0 ? captions[captions.length - 1].seq : 0
-      if (maxSeq > lastMaxSeq) { lastMaxSeq = maxSeq; lastNewAt = now }
+      if (maxSeq > lastMaxSeq) lastMaxSeq = maxSeq
 
       const pending = []
       for (const caption of captions) {
@@ -283,18 +293,29 @@ const hostModules = (() => {
       if (pending.length === 0) return
 
       if (state.status === 'recording') {
-        // Realtime: newest first; retries sit behind fresh captions.
-        pending.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
-        for (const item of pending) {
-          if (inFlight.size >= TRANSLATE_CONCURRENCY) break
+        // Only the captions still visible in the overlay are worth a realtime request;
+        // the rest wait for the batched pass after the meeting.
+        const oldestVisible = maxSeq - VISIBLE_WINDOW + 1
+        const visible = pending.filter(item => item.caption.seq >= oldestVisible)
+        if (visible.length === 0) return
+        visible.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+        const free = TRANSLATE_CONCURRENCY - inFlight.size
+        if (free <= 0) return
+        // Keep three slots free for a burst when everything is idle: admit one only.
+        const take = inFlight.size === 0 ? 1 : Math.min(free, visible.length)
+        for (let index = 0; index < take; index++) {
+          const item = visible[index]
           inFlight.add(item.caption.id)
-          void translateOne(item.caption, item.missing, state.translateModel).finally(() => inFlight.delete(item.caption.id))
+          void translateOne(item.caption, item.missing, state.translateModel).finally(() => {
+            inFlight.delete(item.caption.id)
+            scheduleTick(0)
+          })
         }
-        if (inFlight.size > 0) return
+        return
       }
 
       if (inFlight.size > 0) return
-      // Backfill: oldest first, few subtitles per request.
+      // Backfill: oldest first, a few subtitles per request.
       pending.sort((a, b) => a.caption.seq - b.caption.seq)
       const group = []
       let chars = 0
@@ -306,7 +327,10 @@ const hostModules = (() => {
       if (group.length === 0) return
       if (group.length === 1) {
         inFlight.add(group[0].caption.id)
-        void translateOne(group[0].caption, group[0].missing, state.translateModel).finally(() => inFlight.delete(group[0].caption.id))
+        void translateOne(group[0].caption, group[0].missing, state.translateModel).finally(() => {
+          inFlight.delete(group[0].caption.id)
+          scheduleTick(0)
+        })
         return
       }
       for (const item of group) inFlight.add(item.caption.id)
@@ -322,6 +346,7 @@ const hostModules = (() => {
           }
         } finally {
           for (const item of group) inFlight.delete(item.caption.id)
+          scheduleTick(0)
         }
       })()
     } catch (error) {
@@ -331,8 +356,46 @@ const hostModules = (() => {
     }
   }
 
-  const timer = setInterval(() => { void translationTick() }, 1200)
-  ctx.effect(() => () => clearInterval(timer), 'meeting: translation loop')
+  /** Listen for new captions so a burst is translated immediately, not on the next poll. */
+  let eventSocket = null
+  let eventClosed = false
+  const connectEvents = () => {
+    if (eventClosed) return
+    const SocketImpl = globalThis.WebSocket
+    if (!SocketImpl) return
+    let socket
+    try {
+      socket = new SocketImpl(`ws://127.0.0.1:${PORT}/ingest`)
+    } catch {
+      setTimeout(connectEvents, 2000)
+      return
+    }
+    eventSocket = socket
+    socket.addEventListener('message', event => {
+      try {
+        const message = JSON.parse(String(event.data))
+        if (message && message.type === 'caption') scheduleTick()
+      } catch {}
+    })
+    socket.addEventListener('error', () => {
+      try { socket.close() } catch {}
+    })
+    socket.addEventListener('close', () => {
+      if (eventSocket === socket) eventSocket = null
+      if (!eventClosed) setTimeout(connectEvents, 2000)
+    })
+  }
+  connectEvents()
+  ctx.effect(() => () => {
+    eventClosed = true
+    try { eventSocket && eventSocket.close() } catch {}
+  }, 'meeting: caption events')
+
+  const timer = setInterval(() => { void translationTick() }, 2000)
+  ctx.effect(() => () => {
+    clearInterval(timer)
+    if (tickTimer) clearTimeout(tickTimer)
+  }, 'meeting: translation loop')
   const routesTimer = setInterval(() => { void publishRoutes() }, 5000)
   ctx.effect(() => () => clearInterval(routesTimer), 'meeting: model catalogue')
   const minutesTimer = setInterval(() => { void minutesTick() }, 4000)
