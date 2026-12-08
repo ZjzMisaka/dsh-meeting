@@ -72,6 +72,11 @@ public class OverlayWindow : Window
     private const int HTTRANSPARENT = -1;
     private const int HTCAPTION = 2;
 
+    /// <summary>Idle time after which a finished or stale band is cleared.</summary>
+    private const double IdleClearSeconds = 8;
+    /// <summary>Safety net for an engine that vanished mid-meeting without closing the socket.</summary>
+    private const double RecordingIdleClearSeconds = 120;
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
@@ -91,6 +96,7 @@ public class OverlayWindow : Window
     private readonly ClientWebSocket socket = new ClientWebSocket();
     private readonly CancellationTokenSource closing = new CancellationTokenSource();
     private DateTime lastMessage = DateTime.UtcNow;
+    private bool recording;
     private int lastSeq = 0;
     private int lastRev = 0;
     private readonly Caption[] shown;
@@ -212,12 +218,18 @@ public class OverlayWindow : Window
         return new IntPtr(HTTRANSPARENT);
     }
 
-    /// <summary>Clear the band after a long idle stretch; the WebSocket carries the content.</summary>
+    /// <summary>Clear a finished or stale band; a live meeting must survive ordinary pauses.</summary>
     private void IdleTick()
     {
         Topmost = false;
         Topmost = true;
-        if ((DateTime.UtcNow - lastMessage).TotalSeconds < 8) return;
+        double idle = (DateTime.UtcNow - lastMessage).TotalSeconds;
+        if (idle < (recording ? RecordingIdleClearSeconds : IdleClearSeconds)) return;
+        ClearRows();
+    }
+
+    private void ClearRows()
+    {
         for (int i = 0; i < lines; i++)
         {
             texts[i].Text = "";
@@ -298,11 +310,28 @@ public class OverlayWindow : Window
             var items = message.items;
             Dispatcher.BeginInvoke(new Action(() => ApplyTranslations(items)));
         }
+        else if (message.type == "status")
+        {
+            string status = message.status;
+            Dispatcher.BeginInvoke(new Action(() => ApplyStatus(status)));
+        }
+    }
+
+    /// <summary>Track whether a meeting is recording so pauses do not wipe the band.</summary>
+    private void ApplyStatus(string status)
+    {
+        lastMessage = DateTime.UtcNow;
+        bool wasRecording = recording;
+        recording = status == "recording";
+        // Leaving a meeting clears the band at once; the engine also closes this overlay.
+        if (wasRecording && !recording) ClearRows();
     }
 
     private void ApplyCaption(Caption caption)
     {
         lastMessage = DateTime.UtcNow;
+        // Captions only exist while a meeting records; this also covers a missed status frame.
+        recording = true;
         if (caption.seq > lastSeq)
         {
             lastSeq = caption.seq;
@@ -343,6 +372,14 @@ public class OverlayWindow : Window
     {
         if (response == null || response.captions == null) return;
         lastMessage = DateTime.UtcNow;
+        recording = response.status == "recording";
+        if (!recording)
+        {
+            // An idle engine has nothing live to show; never replay a finished meeting.
+            ClearRows();
+            if (response.rev > lastRev) lastRev = response.rev;
+            return;
+        }
         foreach (var caption in response.captions) ApplyCaption(caption);
         if (response.updated != null)
         {

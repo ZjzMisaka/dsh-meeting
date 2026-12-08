@@ -96,8 +96,11 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `threads` | `14` | Whisper 使用的 CPU 线程数 |
 | `translateTo` | `[]` | 翻译目标；默认为空，在设置里按需勾选 |
 | `translateModel` | `auto` | 实时翻译使用的模型，可在设置里选择 |
+| `translateEffort` | `off` | 翻译的思考档位：`auto` / `off` / `low` / `high` / `max`；字幕默认关闭思考，最快 |
+| `translateContext` | `2` | 翻译时附带前几句原文作为参考（0–5 句，`0` 关闭） |
 | `autoMinutes` | `true` | 会后自动生成纪要 |
 | `minutesModel` | `auto` | 纪要使用的模型，可在设置里选择 |
+| `minutesEffort` | `auto` | 纪要的思考档位：`auto` 跟随模型；关闭更快更省，但可能降低纪要质量 |
 | `minutesLanguage` | `auto` | 纪要输出语言：`auto`（会议主导语言）、`zh`、`ja`、`en` |
 | `minutesPrompt` | `空` | 纪要附加提示：原样追加到生成提示词，可写别名、术语与纠偏要求 |
 | `minRms` | `0.002` | 低于该能量的语音段会被丢弃（默认约 -54 dBFS，调高更严格） |

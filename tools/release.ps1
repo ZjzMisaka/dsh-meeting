@@ -87,7 +87,7 @@ $references = @('System.dll', 'System.Core.dll', 'System.Net.Http.dll', 'Present
   'PresentationCore.dll', 'WindowsBase.dll', 'System.Xaml.dll', 'System.Web.Extensions.dll') |
   ForEach-Object { '/r:' + (Join-Path $ref $_) }
 $outExe = Join-Path $root 'sidecar\MeetingOverlay.exe'
-$cscArgs = @('/nologo', '/noconfig', '/target:winexe', "/out:$outExe") + $references + $sources
+$cscArgs = @('/nologo', '/noconfig', '/target:winexe', '/codepage:65001', "/out:$outExe") + $references + $sources
 Info "compiling overlay"
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Overlay build failed." }

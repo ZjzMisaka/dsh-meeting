@@ -103,11 +103,12 @@ const hostModules = (() => {
   let busy = false
   const inFlight = new Set()
   const retries = new Map()
-  const offEffortCache = new Map()
   let lastMaxSeq = 0
   let tickTimer = null
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
+  /** Only slower-than-usual calls keep a timing line; the rest stay quiet. */
+  const SLOW_LLM_MS = 1500
   const log = (message) => {
     console.log('[dsh-meeting] ' + message)
     try {
@@ -160,37 +161,88 @@ const hostModules = (() => {
     return route
   }
 
-  /** Some providers expose an explicit "off" reasoning effort; use it for subtitles. */
-  const offEffortFor = async (provider, model) => {
+  /**
+   * Reasoning efforts offered by one exact route. `listModels()` returns
+   * catalog metadata only, so capability lookup has to go through
+   * `resolveModelInfo`; without it a caller cannot tell `off` from a default
+   * that silently keeps thinking on.
+   */
+  const routeEfforts = new Map()
+  const effortWarned = new Set()
+
+  const effortsFor = async (provider, model) => {
     const key = `${provider}|${model}`
-    if (offEffortCache.has(key)) return offEffortCache.get(key)
-    let effort
+    if (routeEfforts.has(key)) return routeEfforts.get(key)
     try {
-      const models = await ctx.llm.listModels(provider)
-      const found = models.find(item => item.id === model)
-      const efforts = found && found.reasoning && Array.isArray(found.reasoning.efforts)
-        ? found.reasoning.efforts.map(item => item.id)
+      const info = typeof ctx.llm.resolveModelInfo === 'function'
+        ? await ctx.llm.resolveModelInfo(provider, model)
+        : (await ctx.llm.listModels(provider)).find(item => item.id === model)
+      const efforts = info && info.reasoning && Array.isArray(info.reasoning.efforts)
+        ? info.reasoning.efforts.map(item => item.id)
         : []
-      effort = efforts.includes('off') ? 'off' : undefined
-    } catch {
-      effort = undefined
+      routeEfforts.set(key, efforts)
+      log(`reasoning efforts for ${key}: ${efforts.length > 0 ? efforts.join('/') : '(none)'}`)
+      return efforts
+    } catch (error) {
+      // A failed lookup is not cached: the next call retries instead of
+      // paying the expensive default for the rest of the process.
+      log(`resolveModelInfo(${key}) failed: ${error.message}`)
+      return null
     }
-    offEffortCache.set(key, effort)
-    return effort
   }
 
-  const askJson = async (prompt, preferred) => {
+  /**
+   * Map a configured level to a request control. `auto` keeps the provider
+   * default, and an unsupported level falls back to it with one warning so a
+   * changed model cannot fail every caption.
+   */
+  const effortFor = async (provider, model, wanted) => {
+    const choice = typeof wanted === 'string' && wanted !== '' ? wanted : 'auto'
+    if (choice === 'auto') return undefined
+    const efforts = await effortsFor(provider, model)
+    if (!efforts) return undefined
+    if (efforts.includes(choice)) return choice
+    const key = `${provider}|${model}|${choice}`
+    if (!effortWarned.has(key)) {
+      effortWarned.add(key)
+      log(`reasoning effort "${choice}" is not offered by ${provider}|${model}; using the provider default`)
+    }
+    return undefined
+  }
+
+  const askJson = async (prompt, preferred, { effort = 'auto', label = '' } = {}) => {
     const picked = await resolveRoute(preferred)
     if (!picked) { log('no llm route available; translation skipped'); return null }
-    const effort = await offEffortFor(picked.provider, picked.model)
+    const chosen = await effortFor(picked.provider, picked.model, effort)
     let out = ''
+    let reasoningChars = 0
+    let firstTextAt = 0
+    let usage = null
+    const startedAt = Date.now()
     for await (const chunk of ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
-      ...(effort ? { reasoningEffort: effort } : {}),
+      ...(chosen ? { reasoningEffort: chosen } : {}),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
     })) {
-      if (chunk.type === 'text-delta') out += chunk.text
+      if (chunk.type === 'text-delta') {
+        if (firstTextAt === 0) firstTextAt = Date.now()
+        out += chunk.text
+      } else if (chunk.type === 'reasoning-delta') {
+        reasoningChars += chunk.text.length
+      } else if (chunk.type === 'usage') {
+        usage = chunk.usage
+      }
+    }
+    const finishedAt = Date.now()
+    const total = finishedAt - startedAt
+    // Keep the daily log quiet: a normal caption only records its completion.
+    // The latency breakdown stays for slow or empty replies, and for the one
+    // anomaly worth catching: an explicit "off" that still produced thinking.
+    if (total >= SLOW_LLM_MS || !firstTextAt || (chosen === 'off' && reasoningChars > 0)) {
+      log(`llm ${picked.provider}|${picked.model}${label ? ` ${label}` : ''} effort=${chosen ?? 'default'}`
+        + ` ttft=${firstTextAt ? firstTextAt - startedAt : -1}ms gen=${firstTextAt ? finishedAt - firstTextAt : -1}ms`
+        + ` total=${total}ms reasoning=${reasoningChars}ch chars=${out.length} out=${usage?.outputTokens ?? '?'}tok`)
     }
     const start = out.indexOf('{')
     const end = out.lastIndexOf('}')
@@ -198,15 +250,25 @@ const hostModules = (() => {
     try { return JSON.parse(out.slice(start, end + 1)) } catch { return null }
   }
 
-  const translateTargets = async (text, targets, preferred) => {
+  const translateTargets = async (text, targets, preferred, label = '', effort = 'off', context = []) => {
     const prompt = [
       `Translate this meeting subtitle into: ${targets.map(lang => `${lang} (${LANG_NAME[lang] ?? lang})`).join(', ')}.`,
       'Reply with ONLY a JSON object whose keys are exactly those language codes and whose values are the translations.',
-      'No commentary. Keep names, numbers and product terms; if the text is already in a language, repeat it unchanged.',
-      '',
+      'No commentary. Keep names, numbers and product terms; if the subtitle is already in one of the target languages, repeat it unchanged.',
+      'These subtitles are live speech-recognition output and may contain homophone or segmentation errors.',
+      'When translating from another language, read the subtitle as the speaker most likely meant; if that is not clear, translate it as written. Never add, omit or explain content, and never guess a name or a technical term.',
+      ...(context.length > 0
+        ? [
+          '',
+          'Earlier subtitles from the same meeting are context only. Do not translate or repeat them; use them to resolve references and keep terminology consistent.',
+          ...context.map(item => `- ${item.text}`),
+          '',
+          'Subtitle to translate:',
+        ]
+        : ['']),
       text,
     ].join('\n')
-    const parsed = await askJson(prompt, preferred)
+    const parsed = await askJson(prompt, preferred, { effort, label })
     if (!parsed) return null
     const result = {}
     for (const lang of targets) {
@@ -217,16 +279,18 @@ const hostModules = (() => {
   }
 
   /** Backfill only: several subtitles in one request. */
-  const translateBatch = async (group, preferred) => {
+  const translateBatch = async (group, preferred, effort = 'off') => {
     const lines = group.map(item => `[${item.caption.id}] (targets: ${item.missing.join(', ')}) ${item.caption.text}`)
     const prompt = [
       'Translate these meeting subtitles. Each line starts with the subtitle id and its target languages.',
       'Reply with ONLY a JSON object keyed by subtitle id; each value is an object with exactly those languages.',
       'No commentary. Keep names, numbers and product terms.',
+      'These subtitles are live speech-recognition output and may contain homophone or segmentation errors.',
+      'Translate the most plausible intended reading in context; if that is not clear, translate the text as written. Never add, omit or explain content, and never guess a name or a technical term.',
       '',
       ...lines,
     ].join('\n')
-    const parsed = await askJson(prompt, preferred)
+    const parsed = await askJson(prompt, preferred, { effort, label: `batch:${group.map(item => item.caption.id).join(',')}` })
     if (!parsed) return null
     const results = []
     for (const item of group) {
@@ -254,10 +318,10 @@ const hostModules = (() => {
     retries.set(caption.id, { attempts, nextAt: Date.now() + Math.min(30000, 2000 * Math.pow(2, attempts)) })
   }
 
-  const translateOne = async (caption, missing, preferred) => {
+  const translateOne = async (caption, missing, preferred, effort = 'off', context = []) => {
     const previous = retries.get(caption.id)?.attempts ?? 0
     try {
-      const translated = await translateTargets(caption.text, missing, preferred)
+      const translated = await translateTargets(caption.text, missing, preferred, caption.id, effort, context)
       if (!translated) { scheduleRetry(caption, previous + 1); return false }
       retries.delete(caption.id)
       await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })))
@@ -297,9 +361,26 @@ const hostModules = (() => {
       }
       const targets = Array.isArray(state.translateTo) ? state.translateTo : []
       if (targets.length === 0) return
+      const effort = state.translateEffort ?? 'off'
       const captions = state.captions ?? []
       const maxSeq = captions.length > 0 ? captions[captions.length - 1].seq : 0
       if (maxSeq > lastMaxSeq) lastMaxSeq = maxSeq
+      // Context is a bounded slice of the captions still in /state: newest
+      // first, never the caption itself, capped by characters.
+      const contextCount = Math.max(0, Math.min(5, Number(state.translateContext ?? 0) || 0))
+      const contextFor = caption => {
+        if (contextCount === 0) return []
+        const picked = []
+        let chars = 0
+        for (let index = captions.length - 1; index >= 0 && picked.length < contextCount; index--) {
+          const item = captions[index]
+          if (!item.text || item.seq >= caption.seq) continue
+          if (picked.length > 0 && chars + item.text.length > 800) break
+          picked.unshift(item)
+          chars += item.text.length
+        }
+        return picked
+      }
 
       const pending = []
       for (const caption of captions) {
@@ -317,7 +398,7 @@ const hostModules = (() => {
       if (state.status === 'recording') {
         const dispatch = item => {
           inFlight.add(item.caption.id)
-          void translateOne(item.caption, item.missing, state.translateModel).finally(() => {
+          void translateOne(item.caption, item.missing, state.translateModel, effort, contextFor(item.caption)).finally(() => {
             inFlight.delete(item.caption.id)
             scheduleTick(0)
           })
@@ -354,7 +435,7 @@ const hostModules = (() => {
       if (group.length === 0) return
       if (group.length === 1) {
         inFlight.add(group[0].caption.id)
-        void translateOne(group[0].caption, group[0].missing, state.translateModel).finally(() => {
+        void translateOne(group[0].caption, group[0].missing, state.translateModel, effort, contextFor(group[0].caption)).finally(() => {
           inFlight.delete(group[0].caption.id)
           scheduleTick(0)
         })
@@ -363,13 +444,13 @@ const hostModules = (() => {
       for (const item of group) inFlight.add(item.caption.id)
       void (async () => {
         try {
-          const results = await translateBatch(group, state.translateModel)
+          const results = await translateBatch(group, state.translateModel, effort)
           if (results) {
             for (const result of results) retries.delete(result.caption.id)
             await postTranslations(results.flatMap(result => Object.entries(result.values).map(([lang, text]) => ({ id: result.caption.id, lang, text }))))
             log(`translated ${results.map(result => result.caption.id).join(',')} (backfill)`)
           } else {
-            for (const item of group) await translateOne(item.caption, item.missing, state.translateModel)
+            for (const item of group) await translateOne(item.caption, item.missing, state.translateModel, effort, contextFor(item.caption))
           }
         } finally {
           for (const item of group) inFlight.delete(item.caption.id)
@@ -438,13 +519,15 @@ const hostModules = (() => {
     en: '## Full transcript',
   }
 
-  const llmText = async (prompt, preferred) => {
+  const llmText = async (prompt, preferred, effortChoice = 'auto') => {
     const picked = await resolveRoute(preferred)
     if (!picked) return null
+    const chosen = await effortFor(picked.provider, picked.model, effortChoice)
     let out = ''
     for await (const chunk of ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
+      ...(chosen ? { reasoningEffort: chosen } : {}),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
     })) {
       if (chunk.type === 'text-delta') out += chunk.text
@@ -498,7 +581,7 @@ const hostModules = (() => {
       ...lines,
     ].join('\n')
 
-    const summary = await llmText(prompt, settings.minutesModel)
+    const summary = await llmText(prompt, settings.minutesModel, settings.minutesEffort)
     if (!summary) return false
     const heading = SECTION[language] ?? SECTION.zh
     const transcript = captions.map(caption => {

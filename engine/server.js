@@ -69,10 +69,14 @@ const DEFAULT_SETTINGS = {
   meetingLanguage: 'auto',
   minutesModel: 'auto',
   minutesLanguage: 'auto',
+  minutesEffort: 'auto',
   minutesPrompt: '',
   translateModel: 'auto',
+  translateEffort: 'off',
+  translateContext: 2,
 }
-let settings = loadSettings()
+
+const EFFORTS = ['auto', 'off', 'low', 'high', 'max']
 
 function normalizeTargets(value) {
   const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
@@ -80,13 +84,29 @@ function normalizeTargets(value) {
   return [...new Set(allowed)]
 }
 
+/** An unknown or missing effort always falls back to the documented default. */
+function normalizeEffort(value, fallback) {
+  return EFFORTS.includes(value) ? value : fallback
+}
+
+/** Context is a small quality hint: keep it a whole number of lines, 0-5. */
+function normalizeContext(value, fallback) {
+  const count = Number(value)
+  return Number.isInteger(count) && count >= 0 && count <= 5 ? count : fallback
+}
+
 function loadSettings() {
   let stored = {}
   try { stored = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8')) } catch { stored = {} }
   const merged = { ...DEFAULT_SETTINGS, ...stored }
   merged.translateTo = normalizeTargets(merged.translateTo)
+  merged.translateEffort = normalizeEffort(merged.translateEffort, 'off')
+  merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
+  merged.translateContext = normalizeContext(merged.translateContext, 2)
   return merged
 }
+
+let settings = loadSettings()
 
 function saveSettings() {
   try { writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2)) } catch (error) {
@@ -485,11 +505,14 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
       minutesModel: settings.minutesModel ?? 'auto',
       minutesLanguage: settings.minutesLanguage ?? 'auto',
+      minutesEffort: settings.minutesEffort ?? 'auto',
       diarizationThreshold: Number(settings.diarizationThreshold ?? 0.5),
       minutesRequest: state.minutesRequest ?? 0,
       minutesGenerating: state.minutesGenerating === true,
       minutesRequestDir: state.minutesRequestDir ?? null,
       translateModel: settings.translateModel ?? 'auto',
+      translateEffort: settings.translateEffort ?? 'off',
+      translateContext: Number(settings.translateContext ?? 2),
       llmRoutes: state.llmRoutes,
       speakers: state.speakerCount,
       captions: state.captions.slice(-300),
@@ -699,6 +722,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         for (const key of Object.keys(DEFAULT_SETTINGS)) {
           if (key in patch) settings[key] = patch[key]
         }
+        settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
+        settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
+        settings.translateContext = normalizeContext(settings.translateContext, 2)
         saveSettings()
         if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlay) {
           const wasRecording = state.status === 'recording'

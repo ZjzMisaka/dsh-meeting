@@ -26,6 +26,12 @@ window.__ModuleLoader__.load({
         minutesHint: '用 meeting_transcript 读一下刚才的会议，写一份 minutes.md 到会议目录，每条结论带 [00:12:34](#s0012) 锚点。',
         autoMinutes: '自动纪要',
         translateModel: '翻译模型',
+        translateEffort: '翻译思考',
+        translateEffortHint: '关闭最快；字幕场景建议保持关闭，其它档会明显变慢。',
+        translateContext: '翻译参考上文',
+        translateContextHint: '附带前面几句原文作为参考，略增延迟；推荐 2 句。',
+        contextOff: '关闭',
+        contextLines: '前 {n} 句',
         minutesLanguage: '纪要语言',
         minutesPromptLabel: '纪要附加提示',
         minutesPromptHint: '会原样附加到生成纪要的提示词；可写别名、术语与纠偏要求。',
@@ -44,7 +50,14 @@ window.__ModuleLoader__.load({
         thresholdHint: '越小越容易分出更多发言人',
         autoLanguage: '自动（会议主导语言）',
         minutesModel: '纪要模型',
+        minutesEffort: '纪要思考',
+        minutesEffortHint: '默认跟随模型；关闭会更快更省，但纪要质量可能下降。',
         autoModel: '自动',
+        effortAuto: '自动（模型默认）',
+        effortOff: '关闭',
+        effortLow: '低',
+        effortHigh: '高',
+        effortMax: '最高',
         showRefined: '显示精修',
         refinedShort: '精',
         history: '历史',
@@ -124,6 +137,12 @@ window.__ModuleLoader__.load({
         minutesHint: 'Use meeting_transcript to read the meeting, then write minutes.md next to it, linking every bullet like [00:12:34](#s0012).',
         autoMinutes: 'Auto minutes',
         translateModel: 'Translate model',
+        translateEffort: 'Translation reasoning',
+        translateEffortHint: 'Off is fastest; keep it off for subtitles, other levels are noticeably slower.',
+        translateContext: 'Translation context',
+        translateContextHint: 'Send the preceding subtitles as reference; slightly slower. 2 lines works well.',
+        contextOff: 'Off',
+        contextLines: 'Previous {n}',
         minutesLanguage: 'Minutes language',
         minutesPromptLabel: 'Extra minutes instructions',
         minutesPromptHint: 'Appended to the minutes prompt; use it for aliases, terms and corrections.',
@@ -142,7 +161,14 @@ window.__ModuleLoader__.load({
         thresholdHint: 'Lower splits more speakers',
         autoLanguage: 'Auto (meeting language)',
         minutesModel: 'Minutes model',
+        minutesEffort: 'Minutes reasoning',
+        minutesEffortHint: 'Follows the model by default; off is faster and cheaper but may reduce quality.',
         autoModel: 'Auto',
+        effortAuto: 'Auto (model default)',
+        effortOff: 'Off',
+        effortLow: 'Low',
+        effortHigh: 'High',
+        effortMax: 'Max',
         showRefined: 'Show refined',
         refinedShort: 'R',
         history: 'History',
@@ -222,6 +248,12 @@ window.__ModuleLoader__.load({
         minutesHint: 'meeting_transcript で会議を読み、minutes.md を会議ディレクトリに書き、各項目を [00:12:34](#s0012) でリンクしてください。',
         autoMinutes: '自動議事録',
         translateModel: '翻訳モデル',
+        translateEffort: '翻訳の思考',
+        translateEffortHint: 'オフが最速です。字幕ではオフ推奨、他の段階は明らかに遅くなります。',
+        translateContext: '翻訳の参照文脈',
+        translateContextHint: '直前の字幕を参考として送ります。少し遅くなります。2 件がおすすめです。',
+        contextOff: 'オフ',
+        contextLines: '直前 {n} 件',
         minutesLanguage: '議事録の言語',
         minutesPromptLabel: '議事録の追加指示',
         minutesPromptHint: '議事録生成のプロンプトにそのまま追加されます。別名や用語の修正に使えます。',
@@ -240,7 +272,14 @@ window.__ModuleLoader__.load({
         thresholdHint: '小さいほど話者が増えます',
         autoLanguage: '自動（会議の言語）',
         minutesModel: '議事録モデル',
+        minutesEffort: '議事録の思考',
+        minutesEffortHint: '既定はモデルに従います。オフは速く安い代わりに品質が下がる場合があります。',
         autoModel: '自動',
+        effortAuto: '自動（モデルの既定）',
+        effortOff: 'オフ',
+        effortLow: '低',
+        effortHigh: '高',
+        effortMax: '最高',
         showRefined: '精修を表示',
         refinedShort: '精',
         history: '履歴',
@@ -1034,7 +1073,10 @@ window.__ModuleLoader__.load({
                     h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
                   )),
                   state.llmRoutes && state.llmRoutes.length > 0
-                    ? field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel'))
+                    ? h(React.Fragment, null,
+                      field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel')),
+                      effortRow(t('minutesEffort'), t('minutesEffortHint'), 'minutesEffort', settings.minutesEffort || 'auto'),
+                    )
                     : null,
                   h('div', { style: { marginTop: 10 } },
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
@@ -1075,6 +1117,8 @@ window.__ModuleLoader__.load({
                     ? h(React.Fragment, null,
                       section(t('tabTranslate')),
                       field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
+                      effortRow(t('translateEffort'), t('translateEffortHint'), 'translateEffort', settings.translateEffort || 'off'),
+                      contextRow(t('translateContext'), t('translateContextHint'), 'translateContext', settings.translateContext ?? 2),
                     )
                     : null,
                 )
@@ -1146,6 +1190,62 @@ window.__ModuleLoader__.load({
           value: `${item.provider}|${item.model}`,
           style: { background: '#1e222c', color: '#f2f3f5' },
         }, item.name || item.model)),
+      )
+
+      const EFFORT_LEVELS = [
+        ['auto', 'effortAuto'],
+        ['off', 'effortOff'],
+        ['low', 'effortLow'],
+        ['high', 'effortHigh'],
+        ['max', 'effortMax'],
+      ]
+
+      const effortSelect = (value, key) => h('select', {
+        value,
+        onChange: event => void patchSettings({ [key]: event.target.value }),
+        title: t(key),
+        style: {
+          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160, colorScheme: 'dark',
+          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
+        },
+      },
+        EFFORT_LEVELS.map(([level, label]) => h('option', {
+          key: level, value: level, style: { background: '#1e222c', color: '#f2f3f5' },
+        }, t(label))),
+      )
+
+      /** Label, level and a one-line note on the latency/quality tradeoff. */
+      const effortRow = (label, hint, key, value) => h('div', { style: { marginBottom: 10 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+          effortSelect(value, key),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
+      )
+
+      const CONTEXT_LEVELS = [0, 1, 2, 3, 4, 5]
+
+      const contextSelect = (value, key) => h('select', {
+        value: String(value),
+        onChange: event => void patchSettings({ [key]: Number(event.target.value) }),
+        title: t(key),
+        style: {
+          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160, colorScheme: 'dark',
+          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
+        },
+      },
+        CONTEXT_LEVELS.map(n => h('option', {
+          key: n, value: String(n), style: { background: '#1e222c', color: '#f2f3f5' },
+        }, n === 0 ? t('contextOff') : t('contextLines', { n }))),
+      )
+
+      /** Same layout as the effort rows: label, control, one-line note. */
+      const contextRow = (label, hint, key, value) => h('div', { style: { marginBottom: 10 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+          contextSelect(value, key),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
       )
 
       const tabButton = (label, key) => {

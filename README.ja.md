@@ -96,8 +96,11 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `threads` | `14` | Whisper の CPU スレッド数 |
 | `translateTo` | `[]` | 翻訳先。既定は空で、設定から選択 |
 | `translateModel` | `auto` | リアルタイム翻訳のモデル。設定で選択 |
+| `translateEffort` | `off` | 翻訳の思考段階：`auto` / `off` / `low` / `high` / `max`。字幕はオフが最速 |
+| `translateContext` | `2` | 翻訳時に直前の字幕を参照として送る（0〜5 件、`0` で無効） |
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
 | `minutesModel` | `auto` | 議事録のモデル。設定で選択 |
+| `minutesEffort` | `auto` | 議事録の思考段階：`auto` はモデルに従う。オフは速く安いが品質が下がる場合がある |
 | `minutesLanguage` | `auto` | 議事録の言語：`auto`（会議の主導言語）、`zh`、`ja`、`en` |
 | `minutesPrompt` | 空 | 議事録の追加指示。プロンプトにそのまま追加され、別名や用語の修正に使える |
 | `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
