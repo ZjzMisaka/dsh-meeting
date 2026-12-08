@@ -106,6 +106,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `meetingLanguage` | `auto` | 会议语言：`auto` 为多语会议（逐句判断），`zh` / `ja` / `en` 锁定单语 |
 | `overlayScale` | `1` | 浮窗缩放（0.6–1.5），低分辨率下调小 |
 | `overlayDrag` | `false` | 浮窗可拖动；开启后不再点击穿透 |
+| `overlayLines` | `3` | 浮窗显示行数（2-5），行数越多实时翻译覆盖越广 |
 
 `auto` 表示取 DSH 模型目录中的第一个；也可以在选择框里指定具体模型。
 

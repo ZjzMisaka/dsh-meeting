@@ -106,6 +106,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `meetingLanguage` | `auto` | Meeting language: `auto` for multilingual meetings (detected per line), `zh` / `ja` / `en` lock it to one language |
 | `overlayScale` | `1` | Overlay scale (0.6-1.5); lower it on small screens |
 | `overlayDrag` | `false` | Make the overlay draggable; this turns off click-through |
+| `overlayLines` | `3` | Number of overlay rows (2-5); more rows keep more captions eligible for live translation |
 
 `auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.
 

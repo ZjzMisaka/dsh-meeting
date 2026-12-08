@@ -247,8 +247,6 @@ const hostModules = (() => {
   }
 
   const TRANSLATE_CONCURRENCY = 4
-  // Must match the number of caption rows the overlay shows.
-  const VISIBLE_WINDOW = 3
   const BACKFILL_BATCH = 4
   const BACKFILL_CHARS = 700
 
@@ -301,7 +299,8 @@ const hostModules = (() => {
           })
         }
         const free = TRANSLATE_CONCURRENCY - inFlight.size
-        const oldestVisible = maxSeq - VISIBLE_WINDOW + 1
+        const visibleRows = Math.max(2, Math.min(5, Number(state.overlayLines) || 3))
+        const oldestVisible = maxSeq - visibleRows + 1
         const visible = pending.filter(item => item.caption.seq >= oldestVisible)
         // Captions still on screen fill every free slot immediately.
         if (free > 0 && visible.length > 0) {

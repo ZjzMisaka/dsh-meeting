@@ -61,22 +61,27 @@ public class OverlayWindow : Window
     private readonly double scale;
     private readonly bool drag;
     private readonly double gripHeight;
-    private readonly TextBlock[] texts = new TextBlock[3];
-    private readonly TextBlock[] trans = new TextBlock[3];
+    private readonly int lines;
+    private readonly TextBlock[] texts;
+    private readonly TextBlock[] trans;
     private readonly DispatcherTimer timer = new DispatcherTimer();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private int lastSeq = 0;
     private int lastRev = 0;
     private int emptyTicks = 0;
-    private readonly Caption[] shown = new Caption[3];
+    private readonly Caption[] shown;
 
-    public OverlayWindow(int port, string token, double scale, bool drag)
+    public OverlayWindow(int port, string token, double scale, bool drag, int lines)
     {
+        this.lines = Math.Max(2, Math.Min(5, lines));
         this.port = port;
         this.token = token;
         this.scale = scale <= 0 ? 1.0 : scale;
         this.drag = drag;
         this.gripHeight = 34 * this.scale;
+        this.texts = new TextBlock[this.lines];
+        this.trans = new TextBlock[this.lines];
+        this.shown = new Caption[this.lines];
 
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -101,16 +106,13 @@ public class OverlayWindow : Window
             panel.Children.Add(grip);
         }
 
-        double[] textSizes = { 20 * this.scale, 23 * this.scale, 27 * this.scale };
-        double[] textOpacity = { 0.55, 0.75, 1.0 };
-        int[] transSizes = { (int)(15 * this.scale), (int)(17 * this.scale), (int)(20 * this.scale) };
-
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < lines; i++)
         {
+            double ratio = lines <= 1 ? 1.0 : (double)i / (lines - 1);
             texts[i] = new TextBlock();
             texts[i].FontFamily = new FontFamily("Microsoft YaHei UI, Yu Gothic UI, Segoe UI");
-            texts[i].FontSize = textSizes[i];
-            texts[i].Foreground = new SolidColorBrush(Color.FromArgb((byte)(255 * textOpacity[i]), 0xFF, 0xFF, 0xFF));
+            texts[i].FontSize = (20 + ratio * 7) * this.scale;
+            texts[i].Foreground = new SolidColorBrush(Color.FromArgb((byte)(255 * (0.55 + ratio * 0.45)), 0xFF, 0xFF, 0xFF));
             texts[i].TextWrapping = TextWrapping.Wrap;
             texts[i].Margin = new Thickness(0, 3 * this.scale, 0, 0);
             var shadow = new DropShadowEffect();
@@ -124,7 +126,7 @@ public class OverlayWindow : Window
 
             trans[i] = new TextBlock();
             trans[i].FontFamily = new FontFamily("Microsoft YaHei UI, Yu Gothic UI, Segoe UI");
-            trans[i].FontSize = transSizes[i];
+            trans[i].FontSize = (15 + ratio * 5) * this.scale;
             trans[i].Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0x9A, 0xD1, 0xFF));
             trans[i].TextWrapping = TextWrapping.Wrap;
             trans[i].Margin = new Thickness(0, 0, 0, 4 * this.scale);
@@ -197,28 +199,28 @@ public class OverlayWindow : Window
                 if (caption.seq > lastSeq)
                 {
                     lastSeq = caption.seq;
-                    for (int i = 0; i < 2; i++)
+                    for (int i = 0; i < lines - 1; i++)
                     {
                         texts[i].Text = texts[i + 1].Text;
                         trans[i].Text = trans[i + 1].Text;
                         shown[i] = shown[i + 1];
                     }
-                    texts[2].Text = caption.text;
-                    trans[2].Text = FormatTranslations(caption);
-                    shown[2] = caption;
+                    texts[lines - 1].Text = caption.text;
+                    trans[lines - 1].Text = FormatTranslations(caption);
+                    shown[lines - 1] = caption;
                     emptyTicks = 0;
                 }
                 else if (caption.seq == lastSeq)
                 {
                     string formatted = FormatTranslations(caption);
-                    if (formatted.Length > 0 && formatted != trans[2].Text) trans[2].Text = formatted;
+                    if (formatted.Length > 0 && formatted != trans[lines - 1].Text) trans[lines - 1].Text = formatted;
                 }
             }
             if (response.updated != null)
             {
                 foreach (var update in response.updated)
                 {
-                    for (int i = 0; i < 3; i++)
+                    for (int i = 0; i < lines; i++)
                     {
                         if (shown[i] != null && shown[i].id == update.id)
                         {
@@ -231,7 +233,7 @@ public class OverlayWindow : Window
             if (response.rev > lastRev) lastRev = response.rev;
             if (response.status == "idle" && emptyTicks > 24)
             {
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < lines; i++)
                 {
                     texts[i].Text = "";
                     trans[i].Text = "";
@@ -278,15 +280,17 @@ public class OverlayWindow : Window
         string token = "";
         double scale = 1.0;
         bool drag = false;
+        int lines = 3;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--port" && i + 1 < args.Length) port = int.Parse(args[++i]);
             else if (args[i] == "--token" && i + 1 < args.Length) token = args[++i];
             else if (args[i] == "--scale" && i + 1 < args.Length) scale = double.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--drag" && i + 1 < args.Length) drag = args[++i] == "1";
+            else if (args[i] == "--lines" && i + 1 < args.Length) lines = int.Parse(args[++i]);
         }
         var app = new Application();
         app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-        app.Run(new OverlayWindow(port, token, scale, drag));
+        app.Run(new OverlayWindow(port, token, scale, drag, lines));
     }
 }

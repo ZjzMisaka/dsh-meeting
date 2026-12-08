@@ -106,6 +106,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `meetingLanguage` | `auto` | 会議の言語。`auto` は多言語会議（行ごとに判定）、`zh` / `ja` / `en` で単一言語に固定 |
 | `overlayScale` | `1` | オーバーレイの拡縮（0.6–1.5）。低解像度では小さく |
 | `overlayDrag` | `false` | オーバーレイをドラッグ可能にする（クリックスルーは無効） |
+| `overlayLines` | `3` | オーバーレイの表示行数（2-5）。多いほどリアルタイム翻訳の対象が増える |
 
 `auto` は DSH のモデル一覧の先頭を使う意味です。ドロップダウンで具体的なモデルを指定できます。
 

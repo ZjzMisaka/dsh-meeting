@@ -65,6 +65,7 @@ const DEFAULT_SETTINGS = {
   expectedSpeakers: 0,
   overlayScale: 1,
   overlayDrag: false,
+  overlayLines: 3,
   meetingLanguage: 'auto',
   minutesModel: 'auto',
   minutesLanguage: 'auto',
@@ -398,6 +399,7 @@ function ensureOverlay(show) {
       '--token', TOKEN,
       '--scale', String(Number(settings.overlayScale ?? 1) || 1),
       '--drag', settings.overlayDrag === true ? '1' : '0',
+      '--lines', String(Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3))),
     ], { stdio: 'ignore', detached: false })
     overlay = child
     // A stale child's exit must not clear a newer overlay reference.
@@ -480,6 +482,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       models: modelStatus(MODELS),
       download: state.download ?? null,
       translateTo: settings.translateTo ?? 'off',
+      overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
       minutesModel: settings.minutesModel ?? 'auto',
       minutesLanguage: settings.minutesLanguage ?? 'auto',
       diarizationThreshold: Number(settings.diarizationThreshold ?? 0.5),
@@ -697,7 +700,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
           if (key in patch) settings[key] = patch[key]
         }
         saveSettings()
-        if (('overlayScale' in patch || 'overlayDrag' in patch) && overlay) {
+        if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlay) {
           const wasRecording = state.status === 'recording'
           overlay.kill()
           overlay = null
