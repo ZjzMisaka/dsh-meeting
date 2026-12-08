@@ -1,6 +1,6 @@
 # dsh-meeting
 
-In-person meeting plugin: real-time transcription and multilingual captions in a floating overlay, voiceprint-based speaker separation with labels, and minutes whose time anchors jump back to the original transcript.
+Meeting plugin: real-time transcription and multilingual captions in a floating overlay, voiceprint-based speaker separation with labels, and minutes whose time anchors jump back to the original transcript.
 
 English | [中文](README.md) | [日本語](README.ja.md)
 
@@ -10,7 +10,8 @@ English | [中文](README.md) | [日本語](README.ja.md)
 
 | Capability | Details |
 |---|---|
-| Recording | Microphone → 16 kHz mono WAV, written continuously so the timeline matches the captions |
+| Recording | Microphone (optionally mixed with system audio) → 16 kHz mono WAV, written continuously so the timeline matches the captions |
+| Remote meeting (optional) | Mixes the computer's system audio into the meeting when enabled in Settings; off by default, existing behavior unchanged |
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language |
@@ -131,7 +132,7 @@ meetings/<timestamp>/
 
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
-- **One microphone** suits in-person meetings. A headset in an online meeting does not capture the remote side; system-audio loopback is not implemented.
+- **Microphone**: captures the microphone only by default. For remote meetings, enable Settings → Behavior → Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
 
