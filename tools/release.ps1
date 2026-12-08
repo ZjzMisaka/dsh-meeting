@@ -99,8 +99,10 @@ $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', '"version": "' + $
 
 
 
-& git add package.json sidecar/Overlay.exe sidecar/Overlay.cs
+& git add package.json sidecar/MeetingOverlay.exe sidecar/Overlay.cs
+if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
 & git commit -m "chore: release $tag" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
 $proxy = if ($env:HTTPS_PROXY) { @('-c', "http.proxy=$env:HTTPS_PROXY") } else { @() }
 for ($i = 1; $i -le 3; $i++) {
   & git @proxy push origin main
