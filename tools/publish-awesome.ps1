@@ -37,14 +37,46 @@ if (-not $Node) { throw 'Cannot find node; pass -Node.' }
 if (-not (Test-Path (Join-Path $Repo '.git'))) { throw "Not a git repository: $Repo" }
 $yml = Join-Path $Repo 'data\plugins\ZjzMisaka__dsh-meeting.yml'
 if (-not (Test-Path $yml)) { throw "Entry not found: $yml" }
-if (-not $Branch) {
-  $digits = ($Version -replace '[^0-9]', '')
-  $Branch = "update-dsh-meeting-$digits"
-}
 $tag = "v$Version"
 $tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
 
-if ($DryRun) { Info "dry run: would update $yml to $tarball on branch $Branch and open/update the PR"; return }
+# Reuse an open dsh-meeting PR when there is one; only create a branch/PR otherwise.
+$existing = $null
+try {
+  $query = "repo:$Upstream+is:pr+is:open+author:$ForkOwner+dsh-meeting"
+  $search = & $Gh api "search/issues?q=$query&per_page=20" | ConvertFrom-Json
+  foreach ($item in @($search.items)) {
+    try {
+      $candidate = & $Gh api "repos/$Upstream/pulls/$($item.number)" | ConvertFrom-Json
+    } catch {
+      continue
+    }
+    if ($candidate.head.ref -like 'update-dsh-meeting-*' -and $candidate.head.repo.owner.login -eq $ForkOwner) {
+      $existing = $candidate
+      break
+    }
+  }
+} catch {
+  Info "could not search open PRs: $($_.Exception.Message)"
+}
+if (-not $Branch) {
+  if ($existing) {
+    $Branch = $existing.head.ref
+  } else {
+    $digits = ($Version -replace '[^0-9]', '')
+    $Branch = "update-dsh-meeting-$digits"
+  }
+}
+$number = if ($existing -and $existing.head.ref -eq $Branch) { $existing.number } else { $null }
+$updating = [bool]$number
+if ($updating) { Info "will update open PR #$number (branch $Branch)" }
+else { Info "will open a new PR on branch $Branch" }
+
+if ($DryRun) {
+  if ($updating) { Info "dry run: would point PR #$number at $tarball" }
+  else { Info "dry run: would update $yml to $tarball and open a PR on $Branch" }
+  return
+}
 Set-Location $Repo
 $proxy = if ($env:HTTPS_PROXY) { @('-c', "http.proxy=$env:HTTPS_PROXY") } else { @() }
 Info "fetching upstream"
@@ -73,17 +105,19 @@ $token = & $Gh auth token
 $remote = "https://x-access-token:$token@github.com/$ForkOwner/awesome-dsh-plugin.git"
 $pushed = $false
 for ($i = 1; $i -le 5; $i++) {
-  & git @proxy push $remote "${Branch}:${Branch}"
+  if ($updating) {
+    & git @proxy push --force $remote "${Branch}:${Branch}"
+  } else {
+    & git @proxy push $remote "${Branch}:${Branch}"
+  }
   if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
   Start-Sleep -Seconds 8
 }
 if (-not $pushed) { throw 'git push failed.' }
 
-$open = & $Gh api "repos/$Upstream/pulls?state=open&per_page=100" --jq ".[] | select(.head.ref == \"$Branch\") | .number"
 $title = "Update ZjzMisaka/dsh-meeting tarball to $tag"
 $body = "Bumps the prebuilt tarball to $tag. Entry, icon and description are unchanged."
-if ($open) {
-  $number = ($open | Select-Object -First 1)
+if ($updating) {
   Info "updating PR #$number"
   $payload = @{ title = $title; body = $body } | ConvertTo-Json
   $file = Join-Path $env:TEMP "awesome-pr-$number.json"

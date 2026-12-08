@@ -69,6 +69,8 @@ $tag = "v$Version"
 Info "version $($package.version) -> $Version"
 
 if ($DryRun) { Info "dry run: would bump to $Version, build the overlay, commit, push, pack and release $tag"; return }
+$existingRelease = & $Gh release view $tag 2>$null
+if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists; bump the version." }
 $dirty = & git status --porcelain
 if ($dirty -and -not $DryRun) { throw "Working tree is dirty; commit or stash first." }
 

@@ -184,7 +184,7 @@ pwsh tools/publish-awesome.ps1 -Version 0.1.12
 ```
 
 - `release.ps1` rebuilds the overlay, bumps `package.json`, commits and pushes, runs `pnpm pack`, creates the GitHub release and verifies the asset URL. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps.
-- `publish-awesome.ps1` branches from `upstream/main`, updates the tarball link, regenerates the README, pushes and opens or updates the PR. `-DryRun` changes nothing.
+- `publish-awesome.ps1` first looks for an open dsh-meeting PR and reuses its branch when one exists (updating the link and force-pushing); otherwise it creates a new branch and PR. It then rebuilds the branch from `upstream/main`, updates the tarball link, regenerates the README and pushes. `-DryRun` changes nothing.
 
 Requires Node (the DSH runtime node is used by default), pnpm and a logged-in `gh`.
 

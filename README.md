@@ -184,7 +184,7 @@ pwsh tools/publish-awesome.ps1 -Version 0.1.12
 ```
 
 - `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 创建 GitHub Release → 校验资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
-- `publish-awesome.ps1`：从 `upstream/main` 建分支 → 更新 tarball 链接 → 重新生成 README → 提交推送 → 新建或更新 PR。`-DryRun` 不修改仓库。
+- `publish-awesome.ps1`：先查找是否已有未合并的 dsh-meeting PR；有就复用它的分支（更新链接并强推），没有才新建分支和 PR。随后从 `upstream/main` 重建分支、更新 tarball 链接、重新生成 README、提交推送。`-DryRun` 不修改仓库。
 
 依赖 Node（默认使用 DSH 运行时里的 node）、pnpm 和已登录的 `gh`。
 
