@@ -127,6 +127,16 @@ Info "compiling overlay"
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Overlay build failed." }
 
+# Remote-meeting sidecar; compiled with the same compiler and codepage.
+$sysExe = Join-Path $root 'sidecar\SystemAudio.exe'
+$sysArgs = @('/nologo', '/noconfig', '/target:winexe', '/codepage:65001', "/out:$sysExe",
+  '/r:' + (Join-Path $ref 'System.dll'),
+  '/r:' + (Join-Path $ref 'System.Core.dll'),
+  (Join-Path $root 'sidecar\SystemAudio.cs'))
+Info "compiling system audio sidecar"
+& $csc @sysArgs
+if ($LASTEXITCODE -ne 0) { throw "System audio build failed." }
+
 # 2. Bump package.json without touching formatting or adding a BOM.
 $text = [System.IO.File]::ReadAllText($packagePath)
 $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', '"version": "' + $Version + '"', 1)
@@ -134,7 +144,7 @@ $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', '"version": "' + $
 
 
 
-& git add package.json sidecar/MeetingOverlay.exe sidecar/Overlay.cs
+& git add package.json sidecar/MeetingOverlay.exe sidecar/Overlay.cs sidecar/SystemAudio.exe sidecar/SystemAudio.cs
 if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
 & git commit -m "chore: release $tag" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }

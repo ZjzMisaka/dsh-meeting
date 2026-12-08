@@ -97,6 +97,9 @@ window.__ModuleLoader__.load({
         translateTargets: '翻译目标',
         behavior: '行为',
         diarizeLabel: '会后区分说话人',
+        remoteMeetingLabel: '远程会议（采集电脑内部声音）',
+        remoteMeetingHint: '开启后把系统输出混入会议；建议戴耳机，下一场会议生效。',
+        remoteMeetingOn: '远程会议 · 系统声音',
         refineMax: '精修上限（分钟）',
         threadsLabel: 'Whisper 线程',
         missingCore: '尚未安装语音识别模型',
@@ -208,6 +211,9 @@ window.__ModuleLoader__.load({
         translateTargets: 'Translation targets',
         behavior: 'Behavior',
         diarizeLabel: 'Separate speakers after the meeting',
+        remoteMeetingLabel: 'Remote meeting (capture system audio)',
+        remoteMeetingHint: 'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
+        remoteMeetingOn: 'Remote meeting · system audio',
         refineMax: 'Refine limit (minutes)',
         threadsLabel: 'Whisper threads',
         missingCore: 'Speech recognition model is missing',
@@ -319,6 +325,9 @@ window.__ModuleLoader__.load({
         translateTargets: '翻訳先',
         behavior: '動作',
         diarizeLabel: '会議後に話者を分ける',
+        remoteMeetingLabel: 'リモート会議（システム音声を取得）',
+        remoteMeetingHint: 'PC の出力音声を会議に混ぜます。ヘッドホン推奨。次回の会議から有効です。',
+        remoteMeetingOn: 'リモート会議 · システム音声',
         refineMax: '精修の上限（分）',
         threadsLabel: 'Whisper スレッド',
         missingCore: '音声認識モデルがありません',
@@ -518,6 +527,11 @@ window.__ModuleLoader__.load({
         let reconnects = 0
         let keepAlive = null
         let keepAliveGain = null
+        // REMOTE-AUDIO-BEGIN
+        const remotePort = engineStore.state.remoteMeeting === true ? engineStore.state.remoteAudioPort : null
+        let remoteSocket = null
+        let remoteTimer = null
+        // REMOTE-AUDIO-END
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -598,9 +612,47 @@ window.__ModuleLoader__.load({
           if (audio.audioWorklet) {
             const code = `
               class CaptureProcessor extends AudioWorkletProcessor {
+                constructor() {
+                  super()
+                  this.remote = []
+                  this.remoteOffset = 0
+                  this.remoteCount = 0
+                  this.mixing = false
+                  this.port.onmessage = event => {
+                    const data = event.data && event.data.pcm
+                    if (!data) return
+                    const pcm = new Int16Array(data)
+                    const float = new Float32Array(pcm.length)
+                    for (let i = 0; i < pcm.length; i++) float[i] = pcm[i] / 32768
+                    this.remote.push(float)
+                    this.remoteCount += float.length
+                    while (this.remoteCount > 16000) {
+                      const dropped = this.remote.shift()
+                      this.remoteCount -= dropped.length
+                    }
+                  }
+                }
+                takeRemote() {
+                  while (this.remote.length > 0) {
+                    const chunk = this.remote[0]
+                    if (this.remoteOffset < chunk.length) return chunk[this.remoteOffset++]
+                    this.remote.shift()
+                    this.remoteOffset = 0
+                    this.remoteCount -= chunk.length
+                  }
+                  return 0
+                }
                 process(inputs) {
                   const channel = inputs[0] && inputs[0][0]
-                  if (channel && channel.length > 0) this.port.postMessage(channel.slice(0))
+                  if (!channel || channel.length === 0) return true
+                  const out = new Float32Array(channel.length)
+                  if (!this.mixing && this.remoteCount >= 800) this.mixing = true
+                  for (let i = 0; i < channel.length; i++) {
+                    let value = channel[i]
+                    if (this.mixing) value += this.takeRemote()
+                    out[i] = value > 1 ? 1 : value < -1 ? -1 : value
+                  }
+                  this.port.postMessage(out, [out.buffer])
                   return true
                 }
               }
@@ -617,6 +669,31 @@ window.__ModuleLoader__.load({
             node = audio.createScriptProcessor(4096, 1, 1)
             node.onaudioprocess = event => push(event.inputBuffer.getChannelData(0))
           }
+
+          // REMOTE-AUDIO-BEGIN
+          if (remotePort) {
+            const connectRemote = () => {
+              if (disposed) return
+              let ws
+              try { ws = new WebSocket(`ws://127.0.0.1:${remotePort}`) } catch {
+                remoteTimer = setTimeout(connectRemote, 1500)
+                return
+              }
+              remoteSocket = ws
+              ws.binaryType = 'arraybuffer'
+              ws.onmessage = event => {
+                if (!node || !event.data || !event.data.byteLength) return
+                try { node.port.postMessage({ pcm: event.data }, [event.data]) } catch {}
+              }
+              ws.onerror = () => { try { ws.close() } catch {} }
+              ws.onclose = () => {
+                if (remoteSocket === ws) remoteSocket = null
+                if (!disposed) remoteTimer = setTimeout(connectRemote, 1500)
+              }
+            }
+            connectRemote()
+          }
+          // REMOTE-AUDIO-END
 
           statsTimer = setInterval(() => {
             if (!socket || socket.readyState !== 1) return
@@ -661,6 +738,10 @@ window.__ModuleLoader__.load({
           disposed = true
           if (reconnectTimer) clearTimeout(reconnectTimer)
           if (statsTimer) clearInterval(statsTimer)
+          // REMOTE-AUDIO-BEGIN
+          try { remoteSocket && remoteSocket.close() } catch {}
+          if (remoteTimer) clearTimeout(remoteTimer)
+          // REMOTE-AUDIO-END
           try { keepAlive && keepAlive.stop() } catch {}
           try { keepAlive && keepAlive.disconnect() } catch {}
           try { keepAliveGain && keepAliveGain.disconnect() } catch {}
@@ -1053,6 +1134,11 @@ window.__ModuleLoader__.load({
                   section(t('behavior')),
                   field(t('refineMax'), numberInput(settings.refineMaxMinutes ?? 30, 1, 5, 240, value => void patchSettings({ refineMaxMinutes: value }))),
                   field(t('threadsLabel'), numberInput(settings.threads ?? 14, 1, 1, 32, value => void patchSettings({ threads: value }))),
+                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
+                    h('input', { type: 'checkbox', checked: settings.remoteMeeting === true, onChange: event => void patchSettings({ remoteMeeting: event.target.checked }) }),
+                    t('remoteMeetingLabel'),
+                  ),
+                  h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
                 )
                 : null,
 
@@ -1277,6 +1363,9 @@ window.__ModuleLoader__.load({
             : null,
           !recording && pendingTranslations > 0
             ? h('span', { style: { fontSize: 12, color: '#fbbf24' } }, t('translatingPending', { n: pendingTranslations }))
+            : null,
+          recording && state.remoteAudioPort
+            ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
             : null,
           viewing
             ? h(React.Fragment, null,

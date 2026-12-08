@@ -31,6 +31,7 @@ const PORT = Number(args.port ?? 41871)
 const MODELS = args.models
 const TOKEN = args.token ?? ''
 const OVERLAY = args.overlay ?? ''
+const SYSTEM_AUDIO = args['system-audio'] ?? ''
 const LANGUAGE = args.language ?? 'auto'
 const SEGMENT_SECONDS = Number(args['segment-seconds'] ?? 12)
 const ROOT = args.root ?? join(process.cwd(), 'meetings')
@@ -74,6 +75,7 @@ const DEFAULT_SETTINGS = {
   translateModel: 'auto',
   translateEffort: 'off',
   translateContext: 2,
+  remoteMeeting: false,
 }
 
 const EFFORTS = ['auto', 'off', 'low', 'high', 'max']
@@ -103,6 +105,7 @@ function loadSettings() {
   merged.translateEffort = normalizeEffort(merged.translateEffort, 'off')
   merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
   merged.translateContext = normalizeContext(merged.translateContext, 2)
+  merged.remoteMeeting = merged.remoteMeeting === true
   return merged
 }
 
@@ -115,7 +118,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -196,6 +199,9 @@ function startMeeting() {
   segmenter = null
   wav = new WavWriter(join(dir, 'audio.wav'))
   appendFileSync(join(dir, 'transcript.jsonl'), '')
+  // Spawn before the status broadcast so the first /state for this meeting
+  // already carries remoteAudioPort for the page to connect to.
+  ensureSystemAudio(settings.remoteMeeting === true)
   broadcast({ type: 'status', status: 'recording', dir })
   ensureOverlay(true)
   console.log(`[engine] meeting started → ${dir}`)
@@ -226,6 +232,7 @@ function stopMeeting() {
   broadcast({ type: 'status', status: 'idle', dir: state.dir })
   console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
   ensureOverlay(false)
+  ensureSystemAudio(false)
   if ((diarizationAvailable(MODELS) || whisperAvailable(MODELS)) && state.captions.length > 0) {
     state.diarizing = settings.diarize !== false && diarizationAvailable(MODELS)
     state.refining = false
@@ -431,6 +438,38 @@ function ensureOverlay(show) {
   }
 }
 
+/**
+ * Remote-meeting system audio: a separate sidecar streams the default output
+ * over a loopback WebSocket. Spawned only when the setting is on and this file
+ * shipped; a missing binary simply leaves remoteAudioPort null.
+ */
+let systemAudio = null
+function ensureSystemAudio(show) {
+  if (!SYSTEM_AUDIO || !existsSync(SYSTEM_AUDIO)) {
+    state.remoteAudioPort = null
+    return
+  }
+  if (show && !systemAudio) {
+    const child = spawn(SYSTEM_AUDIO, ['--port', String(PORT + 1), '--engine-port', String(PORT)], { stdio: 'ignore', windowsHide: true })
+    systemAudio = child
+    state.remoteAudioPort = PORT + 1
+    // A stale child's exit must not clear a newer sidecar reference.
+    child.on('exit', (code) => {
+      if (systemAudio !== child) return
+      systemAudio = null
+      state.remoteAudioPort = null
+      if (code !== 0) console.error(`[engine] system audio exited (${code})`)
+    })
+  } else if (!show) {
+    state.remoteAudioPort = null
+    if (systemAudio) {
+      const child = systemAudio
+      systemAudio = null
+      try { child.kill() } catch {}
+    }
+  }
+}
+
 /** One saved meeting, described by the files it owns. */
 function meetingSummary(id) {
   const dir = join(ROOT, id)
@@ -513,6 +552,8 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
       translateContext: Number(settings.translateContext ?? 2),
+      remoteMeeting: settings.remoteMeeting === true,
+      remoteAudioPort: state.remoteAudioPort ?? null,
       llmRoutes: state.llmRoutes,
       speakers: state.speakerCount,
       captions: state.captions.slice(-300),
@@ -725,6 +766,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
         settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
         settings.translateContext = normalizeContext(settings.translateContext, 2)
+        settings.remoteMeeting = settings.remoteMeeting === true
         saveSettings()
         if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlay) {
           const wasRecording = state.status === 'recording'

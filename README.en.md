@@ -98,6 +98,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `translateModel` | `auto` | Model for live translation, selectable in Settings |
 | `translateEffort` | `off` | Reasoning level for translation: `auto` / `off` / `low` / `high` / `max`; off is fastest for subtitles |
 | `translateContext` | `2` | Preceding subtitles sent as translation context (0-5 lines, `0` disables) |
+| `remoteMeeting` | `false` | Remote meeting: mix the computer output into the meeting; needs the sidecar, headphones recommended, applies to the next meeting |
 | `autoMinutes` | `true` | Generate minutes after the meeting |
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |
 | `minutesEffort` | `auto` | Reasoning level for minutes: `auto` follows the model; off is faster and cheaper but may reduce quality |

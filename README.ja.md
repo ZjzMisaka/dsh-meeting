@@ -98,6 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `translateModel` | `auto` | リアルタイム翻訳のモデル。設定で選択 |
 | `translateEffort` | `off` | 翻訳の思考段階：`auto` / `off` / `low` / `high` / `max`。字幕はオフが最速 |
 | `translateContext` | `2` | 翻訳時に直前の字幕を参照として送る（0〜5 件、`0` で無効） |
+| `remoteMeeting` | `false` | リモート会議：PC の出力音声を会議に混ぜる。sidecar が必要、ヘッドホン推奨、次回の会議から有効 |
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
 | `minutesModel` | `auto` | 議事録のモデル。設定で選択 |
 | `minutesEffort` | `auto` | 議事録の思考段階：`auto` はモデルに従う。オフは速く安いが品質が下がる場合がある |

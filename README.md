@@ -1,4 +1,4 @@
-﻿# dsh-meeting
+# dsh-meeting
 
 线下会议插件：屏幕浮窗实时转写与多语字幕、声纹区分并标注说话人、生成带时间锚点可点回原文的会议纪要。
 
@@ -98,6 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `translateModel` | `auto` | 实时翻译使用的模型，可在设置里选择 |
 | `translateEffort` | `off` | 翻译的思考档位：`auto` / `off` / `low` / `high` / `max`；字幕默认关闭思考，最快 |
 | `translateContext` | `2` | 翻译时附带前几句原文作为参考（0–5 句，`0` 关闭） |
+| `remoteMeeting` | `false` | 远程会议：把电脑系统声音混入会议；需要 sidecar，建议戴耳机，下一场会议生效 |
 | `autoMinutes` | `true` | 会后自动生成纪要 |
 | `minutesModel` | `auto` | 纪要使用的模型，可在设置里选择 |
 | `minutesEffort` | `auto` | 纪要的思考档位：`auto` 跟随模型；关闭更快更省，但可能降低纪要质量 |

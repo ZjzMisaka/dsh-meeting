@@ -41,6 +41,7 @@ export function apply(ctx) {
   const models = join(ROOT, 'models')
   const meetings = join(ROOT, 'meetings')
   const overlay = join(ROOT, 'sidecar', 'MeetingOverlay.exe')
+  const systemAudio = join(ROOT, 'sidecar', 'SystemAudio.exe')
 
 /** DSH ships ws and sherpa-onnx-node; a link: install has no node_modules of its own. */
 const hostModules = (() => {
@@ -69,6 +70,7 @@ const hostModules = (() => {
       '--port', String(PORT),
       '--token', '',
       '--overlay', existsSync(overlay) ? overlay : '',
+      '--system-audio', existsSync(systemAudio) ? systemAudio : '',
       ...(hostModules ? ['--host-modules', hostModules] : []),
     ], {
       cwd: ROOT,
