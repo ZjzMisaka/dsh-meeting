@@ -87,7 +87,6 @@ window.__ModuleLoader__.load({
         missingCore: '尚未安装语音识别模型',
         missingCoreHint: '请在设置页面下载（约 232 MB）。',
         diarizing: '分离说话人中…',
-        diarizingProgress: '说话人分离中 {n}%',
         refining: 'Whisper 精修中…',
         refiningProgress: '精修中 {n}%',
         skipped: '未精修：{reason}',
@@ -184,7 +183,6 @@ window.__ModuleLoader__.load({
         missingCore: 'Speech recognition model is missing',
         missingCoreHint: 'Download it from Settings (about 232 MB).',
         diarizing: 'Separating speakers…',
-        diarizingProgress: 'Diarizing {n}%',
         refining: 'Refining with Whisper…',
         refiningProgress: 'Refining {n}%',
         skipped: 'Not refined: {reason}',
@@ -281,7 +279,6 @@ window.__ModuleLoader__.load({
         missingCore: '音声認識モデルがありません',
         missingCoreHint: '設定ページからダウンロードしてください（約 232 MB）。',
         diarizing: '話者を分離中…',
-        diarizingProgress: '話者分離中 {n}%',
         refining: 'Whisper で精修中…',
         refiningProgress: '精修中 {n}%',
         skipped: '精修なし：{reason}',
@@ -1000,7 +997,7 @@ window.__ModuleLoader__.load({
           h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
           h('span', { style: { fontSize: 12, opacity: 0.6 } },
             t('segments', { n: captions.length }) + (state.dir ? ' · ' + String(state.dir).split(/[\\/]/).pop() : '')),
-          state.diarizing ? h('span', { style: { fontSize: 12, color: '#f59e0b' } }, t('diarizingProgress', { n: (state.progress && state.progress.percent) || 0 })) : null,
+          state.diarizing ? h('span', { style: { fontSize: 12, color: '#f59e0b' } }, t('diarizing')) : null,
           state.refining ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })) : null,
           !state.diarizing && !state.refining && state.skipped
             ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))

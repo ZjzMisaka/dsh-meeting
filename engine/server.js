@@ -206,7 +206,7 @@ function stopMeeting() {
   console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
   ensureOverlay(false)
   if ((diarizationAvailable(MODELS) || whisperAvailable(MODELS)) && state.captions.length > 0) {
-    state.diarizing = diarizationAvailable(MODELS)
+    state.diarizing = settings.diarize !== false && diarizationAvailable(MODELS)
     state.refining = false
     const dir = state.dir
     const captions = state.captions.slice()
@@ -258,21 +258,7 @@ function writeFinalTranscript(dir, captions) {
   writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
 }
 
-/** Diarization timing history used for the progress estimate. */
-function readDiarizeRt() {
-  try {
-    const value = Number(JSON.parse(readFileSync(join(ROOT, '.finalize.json'), 'utf8')).diarizeRt)
-    return value > 0 ? value : 0.15
-  } catch {
-    return 0.3
-  }
-}
-
-function saveDiarizeRt(rt) {
-  try { writeFileSync(join(ROOT, '.finalize.json'), JSON.stringify({ diarizeRt: rt })) } catch {}
-}
-
-/** Run the blocking diarizer on a worker so /state keeps answering, with an estimated percentage. */
+/** Run the blocking diarizer on a worker so /state keeps answering. */
 function runDiarizationWorker(wavPath) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
@@ -284,28 +270,9 @@ function runDiarizationWorker(wavPath) {
         hostModules: hostModulesDir(),
       },
     })
-    let audioSeconds = 0
-    let estimate = 1
-    const started = Date.now()
-    const timer = setInterval(() => {
-      if (audioSeconds <= 0) return
-      const elapsed = (Date.now() - started) / 1000
-      const percent = Math.max(1, Math.min(95, Math.round((elapsed / Math.max(1, estimate)) * 100)))
-      state.progress = { phase: 'diarizing', percent, elapsed: Math.round(elapsed) }
-      broadcast({ type: 'status', status: 'idle', dir: state.dir, diarizing: true, progress: state.progress })
-    }, 1000)
-    const cleanup = () => {
-      clearInterval(timer)
-      worker.terminate()
-    }
+    const cleanup = () => worker.terminate()
     worker.on('message', message => {
-      if (message.type === 'started') {
-        audioSeconds = Number(message.seconds) || 0
-        estimate = Math.max(1, audioSeconds * readDiarizeRt())
-        return
-      }
       if (message.type === 'done') {
-        if (audioSeconds > 0) saveDiarizeRt((Date.now() - started) / 1000 / audioSeconds)
         cleanup()
         resolve(message.turns)
         return
@@ -329,10 +296,8 @@ async function finalize(dir, captions) {
   try {
     if (settings.diarize !== false && diarizationAvailable(MODELS)) {
       state.diarizing = true
-      state.progress = { phase: 'diarizing', percent: 0, elapsed: 0 }
-      broadcast({ type: 'status', status: 'idle', dir, diarizing: true, progress: state.progress })
+      broadcast({ type: 'status', status: 'idle', dir, diarizing: true })
       const turns = await runDiarizationWorker(join(dir, 'audio.wav'))
-      state.progress = null
       const order = []
       for (const turn of turns) if (!order.includes(turn.speaker)) order.push(turn.speaker)
       const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
