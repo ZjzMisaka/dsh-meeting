@@ -34,30 +34,73 @@ if (-not $Node) {
 }
 if (-not $Node) { throw 'Cannot find node; pass -Node.' }
 
+# Same fallback as release.ps1: this machine's git does not read the Windows
+# (WinINET) proxy setting, and gh needs the proxy in its environment.
+function Get-ProxyUrl {
+  foreach ($name in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy')) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($value) { return $value.Trim() }
+  }
+  try {
+    $settings = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
+    if ($settings.ProxyEnable -ne 1 -or -not $settings.ProxyServer) { return $null }
+    $server = [string]$settings.ProxyServer
+    if ($server -match '=') {
+      $map = @{}
+      foreach ($part in $server -split ';') {
+        if ($part -match '^\s*([^=]+)\s*=\s*(.+?)\s*$') { $map[$Matches[1].ToLowerInvariant()] = $Matches[2] }
+      }
+      $server = if ($map.ContainsKey('https')) { $map['https'] } elseif ($map.ContainsKey('http')) { $map['http'] } else { $null }
+    }
+    if (-not $server) { return $null }
+    if ($server -notmatch '^[a-z][a-z0-9+.-]*://') { $server = 'http://' + $server }
+    return $server
+  } catch {
+    return $null
+  }
+}
+
+$ProxyUrl = Get-ProxyUrl
+if ($ProxyUrl) {
+  Info "using proxy $ProxyUrl"
+  $env:HTTPS_PROXY = $ProxyUrl
+  $env:HTTP_PROXY = $ProxyUrl
+}
+$gitProxy = if ($ProxyUrl) { @('-c', "http.proxy=$ProxyUrl", '-c', 'http.version=HTTP/1.1') } else { @() }
+
 if (-not (Test-Path (Join-Path $Repo '.git'))) { throw "Not a git repository: $Repo" }
 $yml = Join-Path $Repo 'data\plugins\ZjzMisaka__dsh-meeting.yml'
 if (-not (Test-Path $yml)) { throw "Entry not found: $yml" }
 $tag = "v$Version"
 $tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
 
-# Reuse an open dsh-meeting PR when there is one; only create a branch/PR otherwise.
+# Reuse an open dsh-meeting PR when there is one; only create a branch/PR
+# otherwise. The search is retried because a flaky proxy once turned a failed
+# lookup into a duplicate PR.
 $existing = $null
-try {
-  $query = "repo:$Upstream+is:pr+is:open+author:$ForkOwner+dsh-meeting"
-  $search = & $Gh api "search/issues?q=$query&per_page=20" | ConvertFrom-Json
-  foreach ($item in @($search.items)) {
-    try {
-      $candidate = & $Gh api "repos/$Upstream/pulls/$($item.number)" | ConvertFrom-Json
-    } catch {
-      continue
-    }
-    if ($candidate.head.ref -like 'update-dsh-meeting-*' -and $candidate.head.repo.owner.login -eq $ForkOwner) {
-      $existing = $candidate
-      break
-    }
+$query = "repo:$Upstream+is:pr+is:open+author:$ForkOwner+dsh-meeting"
+$search = $null
+for ($i = 1; $i -le 3; $i++) {
+  $raw = (& $Gh api "search/issues?q=$query&per_page=20" 2>$null) -join "`n"
+  if ($LASTEXITCODE -eq 0 -and $raw) {
+    try { $search = $raw | ConvertFrom-Json; break } catch { }
   }
-} catch {
-  Info "could not search open PRs: $($_.Exception.Message)"
+  Info "open-PR search attempt $i failed"
+  Start-Sleep -Seconds 3
+}
+if (-not $search) {
+  throw 'Could not search open PRs after 3 attempts; refusing to open a duplicate. Retry when GitHub is reachable.'
+}
+foreach ($item in @($search.items)) {
+  $candidate = $null
+  $raw = (& $Gh api "repos/$Upstream/pulls/$($item.number)" 2>$null) -join "`n"
+  if ($LASTEXITCODE -eq 0 -and $raw) {
+    try { $candidate = $raw | ConvertFrom-Json } catch { $candidate = $null }
+  }
+  if ($candidate -and $candidate.head.ref -like 'update-dsh-meeting-*' -and $candidate.head.repo.owner.login -eq $ForkOwner) {
+    $existing = $candidate
+    break
+  }
 }
 if (-not $Branch) {
   if ($existing) {
@@ -78,9 +121,8 @@ if ($DryRun) {
   return
 }
 Set-Location $Repo
-$proxy = if ($env:HTTPS_PROXY) { @('-c', "http.proxy=$env:HTTPS_PROXY") } else { @() }
 Info "fetching upstream"
-& git @proxy fetch upstream main
+& git @gitProxy fetch upstream main
 if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
 
 Info "branch $Branch from upstream/main"
@@ -106,9 +148,9 @@ $remote = "https://x-access-token:$token@github.com/$ForkOwner/awesome-dsh-plugi
 $pushed = $false
 for ($i = 1; $i -le 5; $i++) {
   if ($updating) {
-    & git @proxy push --force $remote "${Branch}:${Branch}"
+    & git @gitProxy push --force $remote "${Branch}:${Branch}"
   } else {
-    & git @proxy push $remote "${Branch}:${Branch}"
+    & git @gitProxy push $remote "${Branch}:${Branch}"
   }
   if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
   Start-Sleep -Seconds 8
