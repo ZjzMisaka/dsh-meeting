@@ -130,8 +130,8 @@ if ($LASTEXITCODE -ne 0) { throw "Overlay build failed." }
 # Remote-meeting sidecar; compiled with the same compiler and codepage.
 $sysExe = Join-Path $root 'sidecar\SystemAudio.exe'
 $sysArgs = @('/nologo', '/noconfig', '/target:winexe', '/codepage:65001', "/out:$sysExe",
-  '/r:' + (Join-Path $ref 'System.dll'),
-  '/r:' + (Join-Path $ref 'System.Core.dll'),
+  ('/r:' + (Join-Path $ref 'System.dll')),
+  ('/r:' + (Join-Path $ref 'System.Core.dll')),
   (Join-Path $root 'sidecar\SystemAudio.cs'))
 Info "compiling system audio sidecar"
 & $csc @sysArgs
