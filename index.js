@@ -293,23 +293,27 @@ const hostModules = (() => {
       if (pending.length === 0) return
 
       if (state.status === 'recording') {
-        // Only the captions still visible in the overlay are worth a realtime request;
-        // the rest wait for the batched pass after the meeting.
-        const oldestVisible = maxSeq - VISIBLE_WINDOW + 1
-        const visible = pending.filter(item => item.caption.seq >= oldestVisible)
-        if (visible.length === 0) return
-        visible.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
-        const free = TRANSLATE_CONCURRENCY - inFlight.size
-        if (free <= 0) return
-        // Keep three slots free for a burst when everything is idle: admit one only.
-        const take = inFlight.size === 0 ? 1 : Math.min(free, visible.length)
-        for (let index = 0; index < take; index++) {
-          const item = visible[index]
+        const dispatch = item => {
           inFlight.add(item.caption.id)
           void translateOne(item.caption, item.missing, state.translateModel).finally(() => {
             inFlight.delete(item.caption.id)
             scheduleTick(0)
           })
+        }
+        const free = TRANSLATE_CONCURRENCY - inFlight.size
+        const oldestVisible = maxSeq - VISIBLE_WINDOW + 1
+        const visible = pending.filter(item => item.caption.seq >= oldestVisible)
+        // Captions still on screen fill every free slot immediately.
+        if (free > 0 && visible.length > 0) {
+          visible.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+          const take = Math.min(free, visible.length)
+          for (let index = 0; index < take; index++) dispatch(visible[index])
+          return
+        }
+        // Off-screen captions are deferred until the whole pool is idle, then one at a time.
+        if (inFlight.size === 0 && pending.length > 0) {
+          pending.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+          dispatch(pending[0])
         }
         return
       }
