@@ -11,7 +11,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Capability | Details |
 |---|---|
 | Recording | Microphone (optionally mixed with system audio) → 16 kHz mono WAV, written continuously so the timeline matches the captions |
-| Remote meeting (optional) | Mixes the computer's system audio into the meeting when enabled in Settings; off by default, existing behavior unchanged |
+| Remote meeting | Mixes the computer's system audio into the meeting when enabled in Settings; off by default, existing behavior unchanged |
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language |
