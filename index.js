@@ -3,7 +3,7 @@
  * transcript to the agent.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, appendFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, appendFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -13,6 +13,28 @@ export const inject = ['tools', 'llm']
 
 const PORT = 41871
 const ROOT = dirname(fileURLToPath(import.meta.url))
+
+/** Logs rotate daily and only the last three days are kept. */
+const LOG_DIR = join(ROOT, 'logs')
+const LOG_KEEP_DAYS = 3
+const dayStamp = () => {
+  const now = new Date()
+  const pad = value => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+const pruneLogs = () => {
+  try {
+    const cutoff = Date.now() - LOG_KEEP_DAYS * 24 * 60 * 60 * 1000
+    for (const name of readdirSync(LOG_DIR)) {
+      const match = name.match(/^(?:engine|translate)-(\d{4})-(\d{2})-(\d{2})\.log$/)
+      if (!match) continue
+      const stamp = Date.parse(`${match[1]}-${match[2]}-${match[3]}T00:00:00`)
+      if (Number.isFinite(stamp) && stamp < cutoff) rmSync(join(LOG_DIR, name), { force: true })
+    }
+  } catch {}
+}
+mkdirSync(LOG_DIR, { recursive: true })
+pruneLogs()
 
 export function apply(ctx) {
   const enginePath = join(ROOT, 'engine', 'server.js')
@@ -54,10 +76,11 @@ const hostModules = (() => {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })
-    const engineLog = join(ROOT, 'engine.log')
     const writeLog = (line) => {
       console.log('[dsh-meeting]', line)
-      try { appendFileSync(engineLog, `${new Date().toISOString()} ${line}\n`) } catch {}
+      try {
+        appendFileSync(join(LOG_DIR, `engine-${dayStamp()}.log`), `${new Date().toISOString()} ${line}\n`)
+      } catch {}
     }
     child.stdout.on('data', (data) => writeLog(data.toString().trim()))
     child.stderr.on('data', (data) => writeLog(data.toString().trim()))
@@ -85,10 +108,11 @@ const hostModules = (() => {
   let tickTimer = null
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
-  const logPath = join(ROOT, 'translate.log')
   const log = (message) => {
     console.log('[dsh-meeting] ' + message)
-    try { appendFileSync(logPath, `${new Date().toISOString()} ${message}\n`) } catch {}
+    try {
+      appendFileSync(join(LOG_DIR, `translate-${dayStamp()}.log`), `${new Date().toISOString()} ${message}\n`)
+    } catch {}
   }
 
   let routes = []
@@ -491,19 +515,14 @@ const hostModules = (() => {
   let minutesBusy = false
 
   const minutesTick = async () => {
-    if (minutesBusy) {
-      // A click that arrived while a run is in flight is dropped, not queued.
-      const current = await status()
-      const pending = Number(current.minutesRequest ?? 0)
-      if (pending > lastMinutesRequest) lastMinutesRequest = pending
-      return
-    }
+    // A click that arrives while a run is in flight stays pending; the next tick picks it up.
+    if (minutesBusy) return
     minutesBusy = true
     try {
       const state = await status()
       const request = Number(state.minutesRequest ?? 0)
       const manual = request > lastMinutesRequest
-      if (manual) { lastMinutesRequest = request; log(`manual minutes request for ${state.minutesRequestDir}`) }
+      // Do not consume a manual request until the engine is actually idle.
       if (state.status !== 'idle' || state.diarizing || state.refining) return
 
       const dir = manual ? (state.minutesRequestDir || state.dir) : state.dir
@@ -534,6 +553,7 @@ const hostModules = (() => {
         if (existing.minutes && existing.minutes.trim()) { minutesDir = dir; return }
       }
 
+      if (manual) { lastMinutesRequest = request; log(`manual minutes request for ${dir}`) }
       await api('/minutes/generating', { generating: true })
       let written = false
       try {

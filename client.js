@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
         minutesPromptPlaceholder: '本次为研发/自动化方向的日报会。\n下文出现的与会人员与术语模糊音请尽可能纠偏，同人/同义请归一。\n与会人员：\n1. “张工”=“張さん”；\n2. “贺工”。\n术语：“车铣复合”、“外圆磨”。\n列表之外的名称、术语与同义关系不要擅自改动。',
         generateMinutes: '生成纪要',
         minutesGenerating: '生成中…',
+        minutesFailed: '生成纪要失败，请稍后重试',
         renameSpeaker: '修改姓名',
         nameBook: '名字簿',
         nameBookEmpty: '还没有保存的名字',
@@ -129,6 +130,7 @@ window.__ModuleLoader__.load({
         minutesPromptPlaceholder: 'This is a daily stand-up in software/automation.\nFix homophones for the people and terms below wherever possible, and normalise aliases to one form.\nPeople:\n1. "Zhang" = "張さん";\n2. "He".\nTerms: "turn-mill", "cylindrical grinding".\nDo not change names, terms or synonym pairs outside this list.',
         generateMinutes: 'Generate minutes',
         minutesGenerating: 'Generating…',
+        minutesFailed: 'Could not generate minutes; try again later.',
         renameSpeaker: 'Rename',
         nameBook: 'Name book',
         nameBookEmpty: 'No saved names yet',
@@ -226,6 +228,7 @@ window.__ModuleLoader__.load({
         minutesPromptPlaceholder: '本回はソフトウェア開発/自動化の日報会です。\n以下の参加者と用語の同音誤りはできるだけ補正し、同一人物/同義は一つに統一してください。\n参加者：\n1. 「張工」＝「張さん」；\n2. 「贺工」。\n用語：「車銑複合」、「外円研削」。\nリスト外の名前・用語・同義関係は変更しないでください。',
         generateMinutes: '議事録を生成',
         minutesGenerating: '生成中…',
+        minutesFailed: '議事録の生成に失敗しました。後でもう一度お試しください。',
         renameSpeaker: '名前を変更',
         nameBook: '名前帳',
         nameBookEmpty: '保存された名前はまだありません',
@@ -655,6 +658,7 @@ window.__ModuleLoader__.load({
       const state = useEngine()
       const [tab, setTab] = React.useState('transcript')
       const [minutes, setMinutes] = React.useState(null)
+      const [minutesHint, setMinutesHint] = React.useState('')
       const [settings, setSettings] = React.useState({ refine: true, diarize: true, autoMinutes: true, refineMaxMinutes: 30, translateTo: ['zh', 'ja'] })
       const [highlight, setHighlight] = React.useState(null)
       const [showRefined, setShowRefined] = React.useState(false)
@@ -696,8 +700,10 @@ window.__ModuleLoader__.load({
           const response = await fetch(`http://127.0.0.1:${PORT}/minutes`, { cache: 'no-store' })
           const value = await response.json()
           setMinutes(value.minutes || '')
+          return value.minutes || ''
         } catch {
           setMinutes('')
+          return ''
         }
       }, [])
 
@@ -784,14 +790,39 @@ window.__ModuleLoader__.load({
       }
 
       const requestMinutes = async () => {
+        setMinutesHint('')
+        const targetId = viewing ? viewing.id : null
+        const before = viewing ? viewing.minutes : minutes
+        let response
         try {
-          await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
+          response = await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+            body: JSON.stringify(targetId ? { id: targetId } : {}),
           })
-        } catch {}
-        setTimeout(() => { if (viewing) void openMeeting(viewing.id); else void loadMinutes() }, 4000)
+        } catch (error) {
+          setMinutesHint(String((error && error.message) || error))
+          return
+        }
+        if (!response.ok && response.status !== 409) {
+          let detail = ''
+          try { detail = (await response.json()).error || '' } catch {}
+          setMinutesHint(detail || ('HTTP ' + response.status))
+          return
+        }
+        let seenGenerating = false
+        for (let attempt = 0; attempt < 60; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 2000))
+          let snapshot = null
+          try { snapshot = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json() } catch {}
+          if (snapshot && snapshot.minutesGenerating) seenGenerating = true
+          const latest = targetId ? await refreshViewing(targetId) : await loadMinutes()
+          if (snapshot && !snapshot.minutesGenerating) {
+            if (seenGenerating) return
+            if (latest !== null && latest !== before) return
+          }
+        }
+        setMinutesHint(t('minutesFailed'))
       }
 
       const commitRename = async () => {
@@ -821,6 +852,28 @@ window.__ModuleLoader__.load({
           setHistory([])
         }
       }
+
+      const refreshViewing = async id => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          if (!response.ok) return null
+          const value = await response.json()
+          const next = { id, captions: value.captions ?? [], minutes: value.minutes ?? '' }
+          setViewing(next)
+          return next.minutes
+        } catch {
+          return null
+        }
+      }
+
+      // While a viewed meeting generates minutes, keep refreshing until it finishes.
+      React.useEffect(() => {
+        if (tab !== 'minutes' || !viewing) return undefined
+        void refreshViewing(viewing.id)
+        if (!state.minutesGenerating) return undefined
+        const id = setInterval(() => { void refreshViewing(viewing.id) }, 2000)
+        return () => clearInterval(id)
+      }, [tab, viewing && viewing.id, state.minutesGenerating])
 
       const openMeeting = async id => {
         try {
@@ -1180,6 +1233,7 @@ window.__ModuleLoader__.load({
                 disabled: !!state.minutesGenerating,
                 onClick: requestMinutes,
               }, state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes')),
+              minutesHint ? h('span', { style: { fontSize: 11, color: '#f87171', maxWidth: 260 } }, minutesHint) : null,
               h('button', { type: 'button', style: buttonStyle, onClick: loadMinutes }, t('refresh')),
             )
             : null,
@@ -1339,7 +1393,11 @@ window.__ModuleLoader__.load({
               onClick: () => openMeeting(item.id),
               style: { border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', font: 'inherit', flex: 1, padding: 0 },
             },
-              h('div', { style: { fontSize: 13 } }, item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')),
+              h('div', { style: { fontSize: 13 } }, (() => {
+                const when = item.startedAt ? new Date(item.startedAt) : null
+                if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
+                return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
+              })()),
               h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
                 t('segments', { n: item.captions })
                 + (item.durationSeconds ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}` : '')),
@@ -1377,7 +1435,7 @@ window.__ModuleLoader__.load({
           table = null
         }
         for (const raw of lines) {
-          const line = raw.trimEnd()
+          const line = raw.replace(/<a\s+id="[^"]*"><\/a>/gi, '').replace(/^\s+/, '').trimEnd()
           if (line.startsWith('|')) { table = table || []; table.push(line.trim()); continue }
           flushTable()
           if (!line.trim()) { out.push(h('div', { key: key++, style: { height: 6 } })); continue }
@@ -1394,6 +1452,7 @@ window.__ModuleLoader__.load({
       }
 
       function inline(text) {
+        text = String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
         const parts = []
         const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
         let last = 0
