@@ -174,6 +174,20 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 `tools/test-client.cjs` fails when the dictionaries drift apart.
 
+## Release (maintainers)
+
+Run the two scripts in order:
+
+```powershell
+pwsh tools/release.ps1 -Version 0.1.12 -Notes "what changed"
+pwsh tools/publish-awesome.ps1 -Version 0.1.12
+```
+
+- `release.ps1` rebuilds the overlay, bumps `package.json`, commits and pushes, runs `pnpm pack`, creates the GitHub release and verifies the asset URL. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps.
+- `publish-awesome.ps1` branches from `upstream/main`, updates the tarball link, regenerates the README, pushes and opens or updates the PR. `-DryRun` changes nothing.
+
+Requires Node (the DSH runtime node is used by default), pnpm and a logged-in `gh`.
+
 ## License
 
 MIT. Downloaded models keep their own licenses: SenseVoice, Silero VAD, pyannote segmentation, 3D-Speaker CAM++, Whisper.

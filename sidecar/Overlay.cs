@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
+using System.IO;
 using System.Net.Http;
+using System.Net.WebSockets;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -25,6 +28,22 @@ public class Caption
     public string lang { get; set; }
     public string translation { get; set; }
     public Dictionary<string, string> translations { get; set; }
+}
+
+/// <summary>A frame pushed over the engine WebSocket.</summary>
+public class WsMessage
+{
+    public string type { get; set; }
+    public Caption caption { get; set; }
+    public List<TranslationItem> items { get; set; }
+    public string status { get; set; }
+}
+
+public class TranslationItem
+{
+    public string id { get; set; }
+    public string lang { get; set; }
+    public string text { get; set; }
 }
 
 /// <summary>Polling response from /captions.</summary>
@@ -69,10 +88,11 @@ public class OverlayWindow : Window
     private readonly DispatcherTimer timer = new DispatcherTimer();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private static readonly HttpClient http = new HttpClient();
-    private bool polling;
+    private readonly ClientWebSocket socket = new ClientWebSocket();
+    private readonly CancellationTokenSource closing = new CancellationTokenSource();
+    private DateTime lastMessage = DateTime.UtcNow;
     private int lastSeq = 0;
     private int lastRev = 0;
-    private int emptyTicks = 0;
     private readonly Caption[] shown;
 
     public OverlayWindow(int port, string token, double scale, bool drag, int lines)
@@ -165,10 +185,18 @@ public class OverlayWindow : Window
             }
         };
 
-        timer.Interval = TimeSpan.FromMilliseconds(280);
-        timer.Tick += delegate { Poll(); };
-        Loaded += delegate { timer.Start(); };
-        Closed += delegate { timer.Stop(); };
+        timer.Interval = TimeSpan.FromSeconds(1);
+        timer.Tick += delegate { IdleTick(); };
+        Loaded += delegate
+        {
+            timer.Start();
+            Task.Run(() => ListenAsync());
+        };
+        Closed += delegate
+        {
+            timer.Stop();
+            try { closing.Cancel(); } catch {}
+        };
     }
 
     /// <summary>Only the top grip accepts the mouse; everything else stays click-through.</summary>
@@ -184,84 +212,153 @@ public class OverlayWindow : Window
         return new IntPtr(HTTRANSPARENT);
     }
 
-    private async void Poll()
+    /// <summary>Clear the band after a long idle stretch; the WebSocket carries the content.</summary>
+    private void IdleTick()
     {
-        if (polling) return;
-        polling = true;
-        // Keep the band above other topmost windows (PowerPoint, Zoom fullscreen).
         Topmost = false;
         Topmost = true;
+        if ((DateTime.UtcNow - lastMessage).TotalSeconds < 8) return;
+        for (int i = 0; i < lines; i++)
+        {
+            texts[i].Text = "";
+            trans[i].Text = "";
+            shown[i] = null;
+        }
+    }
+
+    private async Task ListenAsync()
+    {
+        while (!closing.IsCancellationRequested)
+        {
+            using (var ws = new ClientWebSocket())
+            {
+                try
+                {
+                    string url = "ws://127.0.0.1:" + port + "/ingest";
+                    if (token.Length > 0) url += "?token=" + Uri.EscapeDataString(token);
+                    await ws.ConnectAsync(new Uri(url), closing.Token).ConfigureAwait(false);
+                    await SyncSnapshot().ConfigureAwait(false);
+                    var buffer = new byte[64 * 1024];
+                    var frame = new MemoryStream();
+                    while (ws.State == WebSocketState.Open && !closing.IsCancellationRequested)
+                    {
+                        var result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), closing.Token).ConfigureAwait(false);
+                        if (result.MessageType == WebSocketMessageType.Close) break;
+                        frame.Write(buffer, 0, result.Count);
+                        if (!result.EndOfMessage) continue;
+                        string text = Encoding.UTF8.GetString(frame.ToArray());
+                        frame.SetLength(0);
+                        HandleMessage(text);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Engine down or restarting: retry below.
+                }
+            }
+            if (closing.IsCancellationRequested) break;
+            try { await Task.Delay(1500, closing.Token).ConfigureAwait(false); } catch { break; }
+        }
+    }
+
+    private async Task SyncSnapshot()
+    {
         try
         {
             string url = "http://127.0.0.1:" + port + "/captions?since=" + lastSeq + "&rev=" + lastRev;
             if (token.Length > 0) url += "&token=" + Uri.EscapeDataString(token);
-            string body;
+            using (var request = new HttpRequestMessage(HttpMethod.Get, url))
             using (var cancel = new CancellationTokenSource(2000))
+            using (var response = await http.SendAsync(request, cancel.Token).ConfigureAwait(false))
             {
-                using (var request = new HttpRequestMessage(HttpMethod.Get, url))
-                using (var httpResponse = await http.SendAsync(request, cancel.Token).ConfigureAwait(true))
-                {
-                    httpResponse.EnsureSuccessStatusCode();
-                    body = await httpResponse.Content.ReadAsStringAsync().ConfigureAwait(true);
-                }
+                response.EnsureSuccessStatusCode();
+                string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var parsed = json.Deserialize<CaptionResponse>(body);
+                if (parsed != null) Dispatcher.BeginInvoke(new Action(() => ApplyResponse(parsed)));
             }
-            var response = json.Deserialize<CaptionResponse>(body);
-            if (response == null || response.captions == null) return;
-            foreach (var caption in response.captions)
-            {
-                if (caption.seq > lastSeq)
-                {
-                    lastSeq = caption.seq;
-                    for (int i = 0; i < lines - 1; i++)
-                    {
-                        texts[i].Text = texts[i + 1].Text;
-                        trans[i].Text = trans[i + 1].Text;
-                        shown[i] = shown[i + 1];
-                    }
-                    texts[lines - 1].Text = caption.text;
-                    trans[lines - 1].Text = FormatTranslations(caption);
-                    shown[lines - 1] = caption;
-                    emptyTicks = 0;
-                }
-                else if (caption.seq == lastSeq)
-                {
-                    string formatted = FormatTranslations(caption);
-                    if (formatted.Length > 0 && formatted != trans[lines - 1].Text) trans[lines - 1].Text = formatted;
-                }
-            }
-            if (response.updated != null)
-            {
-                foreach (var update in response.updated)
-                {
-                    for (int i = 0; i < lines; i++)
-                    {
-                        if (shown[i] != null && shown[i].id == update.id)
-                        {
-                            shown[i].translations = update.translations;
-                            trans[i].Text = FormatTranslations(shown[i]);
-                        }
-                    }
-                }
-            }
-            if (response.rev > lastRev) lastRev = response.rev;
-            if (response.status == "idle" && emptyTicks > 24)
-            {
-                for (int i = 0; i < lines; i++)
-                {
-                    texts[i].Text = "";
-                    trans[i].Text = "";
-                }
-            }
-            emptyTicks++;
         }
         catch (Exception)
         {
-            // Engine not up yet, or restarting: keep the last captions.
+            // The WebSocket events will fill in once the engine answers.
         }
-        finally
+    }
+
+    private void HandleMessage(string text)
+    {
+        WsMessage message;
+        try { message = json.Deserialize<WsMessage>(text); } catch { return; }
+        if (message == null || string.IsNullOrEmpty(message.type)) return;
+        if (message.type == "caption" && message.caption != null)
         {
-            polling = false;
+            var caption = message.caption;
+            Dispatcher.BeginInvoke(new Action(() => ApplyCaption(caption)));
         }
+        else if (message.type == "translations" && message.items != null)
+        {
+            var items = message.items;
+            Dispatcher.BeginInvoke(new Action(() => ApplyTranslations(items)));
+        }
+    }
+
+    private void ApplyCaption(Caption caption)
+    {
+        lastMessage = DateTime.UtcNow;
+        if (caption.seq > lastSeq)
+        {
+            lastSeq = caption.seq;
+            for (int i = 0; i < lines - 1; i++)
+            {
+                texts[i].Text = texts[i + 1].Text;
+                trans[i].Text = trans[i + 1].Text;
+                shown[i] = shown[i + 1];
+            }
+            texts[lines - 1].Text = caption.text;
+            trans[lines - 1].Text = FormatTranslations(caption);
+            shown[lines - 1] = caption;
+        }
+        else if (caption.seq == lastSeq)
+        {
+            shown[lines - 1] = caption;
+            string formatted = FormatTranslations(caption);
+            if (formatted.Length > 0) trans[lines - 1].Text = formatted;
+        }
+    }
+
+    private void ApplyTranslations(List<TranslationItem> items)
+    {
+        lastMessage = DateTime.UtcNow;
+        foreach (var item in items)
+        {
+            for (int i = 0; i < lines; i++)
+            {
+                if (shown[i] == null || shown[i].id != item.id) continue;
+                if (shown[i].translations == null) shown[i].translations = new Dictionary<string, string>();
+                shown[i].translations[item.lang] = item.text;
+                trans[i].Text = FormatTranslations(shown[i]);
+            }
+        }
+    }
+
+    private void ApplyResponse(CaptionResponse response)
+    {
+        if (response == null || response.captions == null) return;
+        lastMessage = DateTime.UtcNow;
+        foreach (var caption in response.captions) ApplyCaption(caption);
+        if (response.updated != null)
+        {
+            foreach (var update in response.updated)
+            {
+                for (int i = 0; i < lines; i++)
+                {
+                    if (shown[i] != null && shown[i].id == update.id)
+                    {
+                        shown[i].translations = update.translations;
+                        trans[i].Text = FormatTranslations(shown[i]);
+                    }
+                }
+            }
+        }
+        if (response.rev > lastRev) lastRev = response.rev;
     }
 
     /// <summary>One line per target language, tagged so readers know which is which.</summary>

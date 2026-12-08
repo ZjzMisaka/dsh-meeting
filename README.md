@@ -174,6 +174,20 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 `tools/test-client.cjs` 会校验各语言字典的键是否一致。
 
+## 发布（维护者）
+
+两个脚本按顺序执行：
+
+```powershell
+pwsh tools/release.ps1 -Version 0.1.12 -Notes "本次改动"
+pwsh tools/publish-awesome.ps1 -Version 0.1.12
+```
+
+- `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 创建 GitHub Release → 校验资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
+- `publish-awesome.ps1`：从 `upstream/main` 建分支 → 更新 tarball 链接 → 重新生成 README → 提交推送 → 新建或更新 PR。`-DryRun` 不修改仓库。
+
+依赖 Node（默认使用 DSH 运行时里的 node）、pnpm 和已登录的 `gh`。
+
 ## 许可
 
 MIT。随项目下载的模型各自遵循其原始许可：SenseVoice、Silero VAD、pyannote segmentation、3D-Speaker CAM++、Whisper。

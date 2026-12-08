@@ -1,0 +1,102 @@
+<#
+.SYNOPSIS
+  Point the awesome-dsh-plugin entry at a released tarball and open/refresh the PR.
+
+.EXAMPLE
+  pwsh tools/publish-awesome.ps1 -Version 0.1.12
+  pwsh tools/publish-awesome.ps1 -Version 0.1.12 -DryRun
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$Repo = 'F:\_programming\deepseek\awesome-dsh-plugin',
+  [string]$Branch,
+  [string]$ForkOwner = 'ZjzMisaka',
+  [string]$Upstream = 'awesome-dsh-plugin/awesome-dsh-plugin',
+  [string]$Node = $env:DSH_NODE_EXECUTABLE,
+  [string]$Gh,
+  [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+function Info($message) { Write-Host "[awesome] $message" }
+function Resolve-Gh($candidate) {
+  if ($candidate -and (Test-Path $candidate)) { return $candidate }
+  $found = Get-Command gh -ErrorAction SilentlyContinue
+  if ($found) { return $found.Source }
+  if (Test-Path 'D:\GitHub CLI\gh.exe') { return 'D:\GitHub CLI\gh.exe' }
+  throw 'Cannot find gh; pass -Gh.'
+}
+$Gh = Resolve-Gh $Gh
+if (-not $Node) {
+  $found = Get-Command node -ErrorAction SilentlyContinue
+  if ($found) { $Node = $found.Source }
+}
+if (-not $Node) { throw 'Cannot find node; pass -Node.' }
+
+if (-not (Test-Path (Join-Path $Repo '.git'))) { throw "Not a git repository: $Repo" }
+$yml = Join-Path $Repo 'data\plugins\ZjzMisaka__dsh-meeting.yml'
+if (-not (Test-Path $yml)) { throw "Entry not found: $yml" }
+if (-not $Branch) {
+  $digits = ($Version -replace '[^0-9]', '')
+  $Branch = "update-dsh-meeting-$digits"
+}
+$tag = "v$Version"
+$tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
+
+if ($DryRun) { Info "dry run: would update $yml to $tarball on branch $Branch and open/update the PR"; return }
+Set-Location $Repo
+$proxy = if ($env:HTTPS_PROXY) { @('-c', "http.proxy=$env:HTTPS_PROXY") } else { @() }
+Info "fetching upstream"
+& git @proxy fetch upstream main
+if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
+
+Info "branch $Branch from upstream/main"
+& git checkout -B $Branch upstream/main | Out-Null
+$text = [System.IO.File]::ReadAllText($yml)
+$updated = [regex]::Replace($text, 'releases/download/v[^/]+/dsh-meeting-[^/]+\.tgz', "releases/download/$tag/dsh-meeting-$Version.tgz")
+if ($updated -eq $text -and $text -notmatch [regex]::Escape($tarball)) {
+  throw 'Could not find the tarball line to update.'
+}
+[System.IO.File]::WriteAllText($yml, $updated, (New-Object System.Text.UTF8Encoding($false)))
+
+Info "regenerating README"
+& $Node (Join-Path $Repo 'scripts\generate-readme.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'README generation failed.' }
+
+& git add data/plugins/ZjzMisaka__dsh-meeting.yml
+& git commit -m "Point ZjzMisaka/dsh-meeting at the $tag tarball" | Out-Null
+
+
+
+$token = & $Gh auth token
+$remote = "https://x-access-token:$token@github.com/$ForkOwner/awesome-dsh-plugin.git"
+$pushed = $false
+for ($i = 1; $i -le 5; $i++) {
+  & git @proxy push $remote "${Branch}:${Branch}"
+  if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+  Start-Sleep -Seconds 8
+}
+if (-not $pushed) { throw 'git push failed.' }
+
+$open = & $Gh api "repos/$Upstream/pulls?state=open&per_page=100" --jq ".[] | select(.head.ref == \"$Branch\") | .number"
+$title = "Update ZjzMisaka/dsh-meeting tarball to $tag"
+$body = "Bumps the prebuilt tarball to $tag. Entry, icon and description are unchanged."
+if ($open) {
+  $number = ($open | Select-Object -First 1)
+  Info "updating PR #$number"
+  $payload = @{ title = $title; body = $body } | ConvertTo-Json
+  $file = Join-Path $env:TEMP "awesome-pr-$number.json"
+  [System.IO.File]::WriteAllText($file, $payload, (New-Object System.Text.UTF8Encoding($false)))
+  & $Gh api "repos/$Upstream/pulls/$number" -X PATCH --input $file | Out-Null
+  Remove-Item $file -Force
+  Info "https://github.com/$Upstream/pull/$number"
+} else {
+  Info 'opening a new PR'
+  $payload = @{ title = $title; head = "${ForkOwner}:$Branch"; base = 'main'; body = $body } | ConvertTo-Json
+  $file = Join-Path $env:TEMP "awesome-pr-new.json"
+  [System.IO.File]::WriteAllText($file, $payload, (New-Object System.Text.UTF8Encoding($false)))
+  $result = & $Gh api "repos/$Upstream/pulls" -X POST --input $file | ConvertFrom-Json
+  Remove-Item $file -Force
+  Info $result.html_url
+}
