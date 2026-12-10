@@ -19,7 +19,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
-| Automatic minutes | A short brief, then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
+| Automatic minutes | A brief (a paragraph, plus a short topic outline for long meetings), then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
@@ -85,7 +85,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 ### The page
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
-- **Minutes**: brief, summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
+- **Minutes**: brief (one paragraph; long meetings add a short per-topic outline), summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
 - **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); the second row holds only that tab's actions: the search box plus separate / delete speakers, refine now and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 

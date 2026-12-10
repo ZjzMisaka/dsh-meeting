@@ -750,6 +750,7 @@ const hostModules = (() => {
     const counts = {}
     for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
     const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
+    const lengthMinutes = captions.length > 0 ? Math.max(1, Math.round(captions[captions.length - 1].t1 / 60)) : 0
     const extraPrompt = String(settings.minutesPrompt ?? '').trim()
     const configured = String(settings.minutesLanguage ?? 'auto')
     const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
@@ -758,14 +759,18 @@ const hostModules = (() => {
     const prompt = [
       'You write meeting minutes from a transcript.',
       'Transcript lines look like: [s0001 00:12] 发言人1: text',
+      `The meeting lasted about ${lengthMinutes} minutes.`,
       `Write the minutes in ${languageName}, as Markdown with exactly these sections, in this order:`,
       '# <short descriptive title>',
-      '## <Brief> — one short paragraph (2–4 sentences) saying what the meeting was about, who took part and the context',
+      '## <Brief> — what the meeting was about, who took part and the context',
+      '   Start with one paragraph of 2–4 sentences. For a long or multi-topic meeting, follow it with a',
+      '   short bullet list grouping the discussion by topic — as many bullets as the meeting needs, no padding.',
       '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
       '## <Decisions> — a Markdown table with the decision and its citation links',
       '## <Action items> — a Markdown table: task | owner | due | citation links',
       '## <Open questions> — bullets with citation links',
-      'Rules: the brief is plain prose, not bullets; cite only segment ids that appear in the transcript; never invent ids or names;',
+      'Rules: the brief starts as prose; its topic bullets, when present, are short and add no headings of their own;',
+      'cite only segment ids that appear in the transcript; never invent ids or names;',
       'use "—" when an owner or due date was not stated; no sections other than the five above;',
       `write the five section headings in ${languageName} too`,
       'Do not append the transcript itself: the file is the minutes only.',
