@@ -1650,6 +1650,7 @@ window.__ModuleLoader__.load({
       }
 
       const actionButton = (label, onClick, options = {}) => h('button', {
+        key: options.key,
         type: 'button',
         onClick,
         disabled: options.disabled === true,
@@ -1666,10 +1667,6 @@ window.__ModuleLoader__.load({
         else void loadMinutes()
       }
 
-      /**
-       * Actions and status for the meeting on screen. The header keeps only the
-       * app-wide controls, so this panel is where “this meeting” lives.
-       */
       /** Buttons that act on the meeting on screen; empty on the history tab. */
       function renderMeetingButtons() {
         if (tab === 'history' || captions.length === 0) return null
@@ -1677,27 +1674,30 @@ window.__ModuleLoader__.load({
         const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
         const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
         const minutesTab = tab === 'minutes'
-        return h(React.Fragment, null,
-          divider(),
-          canDiarize ? actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow) : null,
-          (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing)
-            ? (confirmDiarizeDelete
-              ? h(React.Fragment, null,
-                h('span', { style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')),
-                actionButton(t('confirm'), deleteDiarization),
-                actionButton(t('cancel'), () => setConfirmDiarizeDelete(false)))
-              : actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true)))
-            : null,
-          canRefine ? actionButton(t('refineNow'), refineNow) : null,
-          minutesTab
-            ? actionButton(
-              state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'),
-              requestMinutes,
-              { disabled: !!state.minutesGenerating },
-            )
-            : null,
-          minutesTab ? actionButton(t('refresh'), refreshMinutes) : null,
-        )
+        const buttons = []
+        if (canDiarize) {
+          buttons.push(actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }))
+        }
+        if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
+          if (confirmDiarizeDelete) {
+            buttons.push(h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')))
+            buttons.push(actionButton(t('confirm'), deleteDiarization, { key: 'confirm' }))
+            buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
+          } else {
+            buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
+          }
+        }
+        if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
+        if (minutesTab) {
+          buttons.push(actionButton(
+            state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'),
+            requestMinutes,
+            { key: 'generate', disabled: !!state.minutesGenerating },
+          ))
+          buttons.push(actionButton(t('refresh'), refreshMinutes, { key: 'refresh' }))
+        }
+        if (buttons.length === 0) return null
+        return h(React.Fragment, null, ...buttons)
       }
 
       /** Progress, warnings and errors: one slim line, only when there is something to say. */
@@ -1752,6 +1752,9 @@ window.__ModuleLoader__.load({
         style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
       })
 
+      const showSearch = tab === 'transcript' && captions.length > 0
+      const meetingButtons = renderMeetingButtons()
+
       return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
         // One toolbar: identity · tabs · this meeting · global.
         h('div', {
@@ -1773,7 +1776,6 @@ window.__ModuleLoader__.load({
           tabButton(t('transcript'), 'transcript'),
           tabButton(t('minutes'), 'minutes'),
           tabButton(t('history'), 'history'),
-          renderMeetingButtons(),
           h('span', { style: { flex: 1 } }),
           h('label', {
             style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
@@ -1792,6 +1794,46 @@ window.__ModuleLoader__.load({
             onClick: () => setShowSettings(true),
           }, '\u2699 ' + t('settings')),
         ),
+        // Second row: what you can do with the meeting on screen (search + actions).
+        (showSearch || (meetingButtons && captions.length > 0))
+          ? h('div', {
+            style: {
+              display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+              padding: '8px 20px', borderBottom: '1px solid rgba(127,127,127,.12)',
+            },
+          },
+            showSearch
+              ? h(React.Fragment, null,
+                h('input', {
+                  type: 'text',
+                  value: search,
+                  placeholder: t('searchPlaceholder'),
+                  onChange: event => updateSearch(event.target.value),
+                  onKeyDown: event => {
+                    if (event.nativeEvent && event.nativeEvent.isComposing) return
+                    if (event.key === 'Enter') { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1) }
+                    if (event.key === 'Escape') updateSearch('')
+                  },
+                  style: {
+                    width: 240, height: 26, borderRadius: 7, fontSize: 12, padding: '0 8px',
+                    background: 'rgba(127,127,127,.10)', color: 'inherit',
+                    border: '1px solid rgba(127,127,127,.3)',
+                  },
+                }),
+                query
+                  ? h('span', { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
+                    occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'))
+                  : null,
+                query ? actionButton('\u25c0', () => stepMatch(-1), { key: 'prev', title: t('searchPrev') }) : null,
+                query ? actionButton('\u25b6', () => stepMatch(1), { key: 'next', title: t('searchNext') }) : null,
+                query ? actionButton('\u00d7', () => updateSearch(''), { key: 'clear', title: t('searchClear') }) : null,
+              )
+              : null,
+            showSearch && meetingButtons ? divider() : null,
+            meetingButtons,
+            h('span', { style: { flex: 1 } }),
+          )
+          : null,
         renderStatusStrip(),
         state.models && !state.models.core
           ? h('div', {
@@ -1808,38 +1850,6 @@ window.__ModuleLoader__.load({
         h('datalist', { id: 'speaker-names' },
           nameBook.map(name => h('option', { key: name, value: name })),
         ),
-        tab === 'transcript' && captions.length > 0
-          ? h('div', {
-            style: {
-              display: 'flex', alignItems: 'center', gap: 8, padding: '8px 20px',
-              borderBottom: '1px solid rgba(127,127,127,.12)',
-            },
-          },
-            h('input', {
-              type: 'text',
-              value: search,
-              placeholder: t('searchPlaceholder'),
-              onChange: event => updateSearch(event.target.value),
-              onKeyDown: event => {
-                if (event.nativeEvent && event.nativeEvent.isComposing) return
-                if (event.key === 'Enter') { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1) }
-                if (event.key === 'Escape') updateSearch('')
-              },
-              style: {
-                width: 260, height: 26, borderRadius: 7, fontSize: 12, padding: '0 8px',
-                background: 'rgba(127,127,127,.10)', color: 'inherit',
-                border: '1px solid rgba(127,127,127,.3)',
-              },
-            }),
-            query
-              ? h('span', { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
-                occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'))
-              : null,
-            query ? actionButton('\u25c0', () => stepMatch(-1), { title: t('searchPrev') }) : null,
-            query ? actionButton('\u25b6', () => stepMatch(1), { title: t('searchNext') }) : null,
-            query ? actionButton('\u00d7', () => updateSearch(''), { title: t('searchClear') }) : null,
-          )
-          : null,
         h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
           tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
         ),
