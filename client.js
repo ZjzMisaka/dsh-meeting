@@ -45,9 +45,7 @@ window.__ModuleLoader__.load({
         removeName: '移除',
         speakerPlaceholder: '输入姓名',
         expectedSpeakers: '预计人数',
-        expectedHint: '0 为自动识别',
-        thresholdLabel: '说话人阈值',
-        thresholdHint: '越小越容易分出更多发言人',
+        expectedHint: '0 为自动估计；填了就按这个人数分',
         autoLanguage: '自动（会议主导语言）',
         minutesModel: '纪要模型',
         minutesEffort: '纪要思考',
@@ -73,6 +71,21 @@ window.__ModuleLoader__.load({
         badgeMinutes: '纪要',
         badgeRefined: '精修',
         badgeSpeaker: '分离',
+        diarizeNow: '区分离说话人',
+        diarizeAgain: '重新区分',
+        diarizeDelete: '删除区分',
+        diarizeDeleteConfirm: '确认删除区分结果？',
+        diarizingProgress: '区分中 {n}%',
+        diarizeRejected: '区分可信度低，已忽略结果。可调整「预计人数」后重试。',
+        diarizeFailed: '区分失败，请重试',
+        diarizeNoModel: '未安装说话人模型',
+        speakerUnknown: '未确定',
+        speakerEmpty: '还没有区分结果。停止会议后点标题栏的「区分离说话人」。',
+        speakerAssign: '这句改为',
+        speakerMerge: '把「{name}」合并到',
+        speakerNew: '新建',
+        speakerClear: '未确定',
+        speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
         settings: '设置',
         tabModels: '模型',
         tabMinutes: '纪要',
@@ -96,7 +109,6 @@ window.__ModuleLoader__.load({
         downloading: '下载中',
         translateTargets: '翻译目标',
         behavior: '行为',
-        diarizeLabel: '会后区分说话人',
         remoteMeetingLabel: '远程会议（采集电脑内部声音）',
         remoteMeetingHint: '开启后把系统输出混入会议；建议戴耳机，下一场会议生效。',
         remoteMeetingOn: '远程会议 · 系统声音',
@@ -161,9 +173,7 @@ window.__ModuleLoader__.load({
         removeName: 'Remove',
         speakerPlaceholder: 'Name',
         expectedSpeakers: 'Expected speakers',
-        expectedHint: '0 = automatic',
-        thresholdLabel: 'Speaker threshold',
-        thresholdHint: 'Lower splits more speakers',
+        expectedHint: '0 = automatic; a value is used as the exact count',
         autoLanguage: 'Auto (meeting language)',
         minutesModel: 'Minutes model',
         minutesEffort: 'Minutes reasoning',
@@ -189,6 +199,21 @@ window.__ModuleLoader__.load({
         badgeMinutes: 'minutes',
         badgeRefined: 'refined',
         badgeSpeaker: 'speakers',
+        diarizeNow: 'Separate speakers',
+        diarizeAgain: 'Separate again',
+        diarizeDelete: 'Delete speakers',
+        diarizeDeleteConfirm: 'Delete the speaker labels?',
+        diarizingProgress: 'Separating {n}%',
+        diarizeRejected: 'The split was not trustworthy, so nothing was stored. Adjust "Expected speakers" and try again.',
+        diarizeFailed: 'Speaker separation failed; try again',
+        diarizeNoModel: 'Speaker model is not installed',
+        speakerUnknown: 'Unknown',
+        speakerEmpty: 'No speaker labels yet. Stop the meeting, then press “Separate speakers” in the header.',
+        speakerAssign: 'This caption',
+        speakerMerge: 'Merge “{name}” into',
+        speakerNew: 'New',
+        speakerClear: 'Unknown',
+        speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
         settings: 'Settings',
         tabModels: 'Models',
         tabMinutes: 'Minutes',
@@ -212,7 +237,6 @@ window.__ModuleLoader__.load({
         downloading: 'Downloading',
         translateTargets: 'Translation targets',
         behavior: 'Behavior',
-        diarizeLabel: 'Separate speakers after the meeting',
         remoteMeetingLabel: 'Remote meeting (capture system audio)',
         remoteMeetingHint: 'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
         remoteMeetingOn: 'Remote meeting · system audio',
@@ -277,9 +301,7 @@ window.__ModuleLoader__.load({
         removeName: '削除',
         speakerPlaceholder: '名前',
         expectedSpeakers: '想定人数',
-        expectedHint: '0 は自動',
-        thresholdLabel: '話者の閾値',
-        thresholdHint: '小さいほど話者が増えます',
+        expectedHint: '0 は自動。値を入れるとその人数で分けます',
         autoLanguage: '自動（会議の言語）',
         minutesModel: '議事録モデル',
         minutesEffort: '議事録の思考',
@@ -305,6 +327,21 @@ window.__ModuleLoader__.load({
         badgeMinutes: '議事録',
         badgeRefined: '精修',
         badgeSpeaker: '話者',
+        diarizeNow: '話者を分ける',
+        diarizeAgain: 'もう一度分ける',
+        diarizeDelete: '話者を削除',
+        diarizeDeleteConfirm: '話者の区別を削除しますか？',
+        diarizingProgress: '分離中 {n}%',
+        diarizeRejected: '分離の信頼度が低いため保存しませんでした。「想定人数」を調整して再試行してください。',
+        diarizeFailed: '話者分離に失敗しました。再試行してください',
+        diarizeNoModel: '話者モデルが未導入です',
+        speakerUnknown: '未定',
+        speakerEmpty: 'まだ話者の区別がありません。会議を停止し、ヘッダーの「話者を分ける」を押してください。',
+        speakerAssign: 'この行を',
+        speakerMerge: '「{name}」を統合',
+        speakerNew: '新規',
+        speakerClear: '未定',
+        speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
         settings: '設定',
         tabModels: 'モデル',
         tabMinutes: '議事録',
@@ -328,7 +365,6 @@ window.__ModuleLoader__.load({
         downloading: 'ダウンロード中',
         translateTargets: '翻訳先',
         behavior: '動作',
-        diarizeLabel: '会議後に話者を分ける',
         remoteMeetingLabel: 'リモート会議（システム音声を取得）',
         remoteMeetingHint: 'PC の出力音声を会議に混ぜます。ヘッドホン推奨。次回の会議から有効です。',
         remoteMeetingOn: 'リモート会議 · システム音声',
@@ -410,6 +446,11 @@ window.__ModuleLoader__.load({
       engineStore.inFlight = true
       try {
         const value = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
+        // Speaker labels live in the saved transcript, so a new revision invalidates the cache.
+        if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
+          engineStore.fullDir = null
+          engineStore.fullCaptions = []
+        }
         if (engineStore.fullDir && value.dir !== engineStore.fullDir) {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
@@ -468,7 +509,8 @@ window.__ModuleLoader__.load({
       socket.addEventListener('message', event => {
         try {
           const message = JSON.parse(String(event.data))
-          if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations')) {
+          if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations'
+            || message.type === 'speakers' || message.type === 'diarization')) {
             engineRefreshSoon()
           }
         } catch {}
@@ -803,12 +845,18 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = React.useState({})
       const [viewing, setViewing] = React.useState(null)
       const [confirming, setConfirming] = React.useState(false)
+      const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+      const [speakerNote, setSpeakerNote] = React.useState('')
+      const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [nameBook, setNameBook] = React.useState([])
       const [openRefined, setOpenRefined] = React.useState({})
       const listRef = React.useRef(null)
       const recording = state.status === 'recording'
       const captions = viewing ? viewing.captions : (state.captions || [])
+      const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
+      // An engine from before the manual-separation change has no /diarize route.
+      const supportsDiarize = state.diarizationRev !== undefined
       const targets = Array.isArray(settings.translateTo)
         ? settings.translateTo
         : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
@@ -991,6 +1039,75 @@ window.__ModuleLoader__.load({
         if (viewing) void openMeeting(viewing.id)
       }
 
+      /** Speaker separation is explicit: run it, re-run it, or delete the result. */
+      const diarizeNow = async () => {
+        setConfirmDiarizeDelete(false)
+        setSpeakerMenu(null)
+        setSpeakerNote('')
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/diarize`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+          })
+          if (!response.ok) {
+            let code = ''
+            try { code = (await response.json()).error || '' } catch {}
+            if (code === 'diarization-model-missing') setSpeakerNote(t('diarizeNoModel'))
+            else if (code === 'stop the meeting first') setSpeakerNote(t('stop'))
+            else setSpeakerNote(t('diarizeFailed'))
+          }
+        } catch {
+          setSpeakerNote(t('diarizeFailed'))
+        }
+      }
+
+      const deleteDiarization = async () => {
+        setConfirmDiarizeDelete(false)
+        setSpeakerMenu(null)
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/diarize/delete`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+          })
+        } catch {}
+        if (viewing) void refreshViewing(viewing.id)
+      }
+
+      const assignSpeaker = async (captionId, speaker) => {
+        setSpeakerMenu(null)
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/speakers/assign`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...(viewing ? { id: viewing.id } : {}), captionId, speaker }),
+          })
+        } catch {}
+        if (viewing) void refreshViewing(viewing.id)
+      }
+
+      const mergeSpeaker = async (from, to) => {
+        setSpeakerMenu(null)
+        try {
+          await fetch(`http://127.0.0.1:${PORT}/speakers/merge`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...(viewing ? { id: viewing.id } : {}), from, to }),
+          })
+        } catch {}
+        if (viewing) void refreshViewing(viewing.id)
+      }
+
+      const speakerName = speaker => {
+        const found = captions.find(caption => caption.speaker === speaker && caption.speakerName)
+        return found ? found.speakerName : ''
+      }
+
+      const speakerCountText = speaker => t('segments', {
+        n: captions.filter(caption => caption.speaker === speaker).length,
+      })
+
       const loadHistory = async () => {
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/meetings`, { cache: 'no-store' })
@@ -1006,13 +1123,23 @@ window.__ModuleLoader__.load({
           const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
           if (!response.ok) return null
           const value = await response.json()
-          const next = { id, captions: value.captions ?? [], minutes: value.minutes ?? '' }
+          const next = {
+            id,
+            captions: value.captions ?? [],
+            minutes: value.minutes ?? '',
+            speakers: value.speakers ?? null,
+          }
           setViewing(next)
           return next.minutes
         } catch {
           return null
         }
       }
+
+      // A finished separation or a manual speaker edit changes the saved meeting too.
+      React.useEffect(() => {
+        if (viewing) void refreshViewing(viewing.id)
+      }, [state.diarizationRev])
 
       // While a viewed meeting generates minutes, keep refreshing until it finishes.
       React.useEffect(() => {
@@ -1028,7 +1155,12 @@ window.__ModuleLoader__.load({
           const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
           if (!response.ok) return
           const value = await response.json()
-          setViewing({ id, captions: value.captions ?? [], minutes: value.minutes ?? '' })
+          setViewing({
+            id,
+            captions: value.captions ?? [],
+            minutes: value.minutes ?? '',
+            speakers: value.speakers ?? null,
+          })
           setTab('transcript')
         } catch {}
       }
@@ -1252,20 +1384,41 @@ window.__ModuleLoader__.load({
 
               settingsTab === 'speakers'
                 ? h(React.Fragment, null,
-                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
-                    h('input', { type: 'checkbox', checked: settings.diarize !== false, onChange: event => void patchSettings({ diarize: event.target.checked }) }),
-                    t('diarizeLabel'),
-                  ),
+                  h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
                     h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
                     numberInput(settings.expectedSpeakers ?? 0, 1, 0, 20, value => void patchSettings({ expectedSpeakers: value })),
                     h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
                   ),
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-                    h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('thresholdLabel')),
-                    numberInput(settings.diarizationThreshold ?? 0.5, 0.05, 0.3, 0.9, value => void patchSettings({ diarizationThreshold: value })),
-                    h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('thresholdHint')),
-                  ),
+                  section(t('tabSpeakers')),
+                  speakerIds.length === 0
+                    ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
+                    : speakerIds.map(speaker => h('div', {
+                      key: 'sp-' + speaker,
+                      style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12.5 },
+                    },
+                      h('span', { style: { minWidth: 96 } }, speakerName(speaker) || t('speaker', { n: speaker })),
+                      h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
+                      h('span', { style: { flex: 1 } }),
+                      speakerIds.length > 1
+                        ? h('select', {
+                          value: '',
+                          onChange: event => {
+                            const target = Number(event.target.value)
+                            if (target > 0) void mergeSpeaker(speaker, target)
+                          },
+                          style: {
+                            height: 24, borderRadius: 7, fontSize: 11, colorScheme: 'dark',
+                            background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
+                          },
+                        },
+                          h('option', { value: '', style: { background: '#1e222c' } }, t('speakerMerge', { name: speakerName(speaker) || speaker })),
+                          speakerIds.filter(other => other !== speaker).map(other => h('option', {
+                            key: other, value: String(other), style: { background: '#1e222c' },
+                          }, t('speaker', { n: other }))),
+                        )
+                        : null,
+                    )),
                   section(t('nameBook')),
                   h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
                     nameBook.length === 0
@@ -1384,7 +1537,18 @@ window.__ModuleLoader__.load({
           h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
           h('span', { style: { fontSize: 12, opacity: 0.6 } },
             t('segments', { n: captions.length }) + (state.dir ? ' · ' + String(state.dir).split(/[\\/]/).pop() : '')),
-          state.diarizing ? h('span', { style: { fontSize: 12, color: '#f59e0b' } }, t('diarizing')) : null,
+          state.diarizing
+            ? h('span', { style: { fontSize: 12, color: '#f59e0b' } },
+              state.diarizeProgress && state.diarizeProgress.total > 0
+                ? t('diarizingProgress', { n: Math.min(99, Math.round(state.diarizeProgress.done / state.diarizeProgress.total * 100)) })
+                : t('diarizing'))
+            : null,
+          !state.diarizing && state.speakerQuality && state.speakerQuality.rejected
+            ? h('span', { style: { fontSize: 12, color: '#f87171' } }, t('diarizeRejected'))
+            : null,
+          speakerNote
+            ? h('span', { style: { fontSize: 12, color: '#f87171' } }, speakerNote)
+            : null,
           state.refining ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })) : null,
           !state.diarizing && !state.refining && state.skipped
             ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
@@ -1419,6 +1583,19 @@ window.__ModuleLoader__.load({
           ),
           !viewing && !recording && captions.length > 0 && !state.refining && state.whisper !== false
             ? h('button', { type: 'button', style: buttonStyle, onClick: refineNow }, t('refineNow'))
+            : null,
+          !recording && supportsDiarize && captions.length > 0 && !state.diarizing && !state.refining && state.diarization !== false
+            ? h('button', { type: 'button', style: buttonStyle, onClick: diarizeNow },
+              speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'))
+            : null,
+          !recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing
+            ? (confirmDiarizeDelete
+              ? h(React.Fragment, null,
+                h('span', { style: { fontSize: 12, color: '#f87171' } }, t('diarizeDeleteConfirm')),
+                h('button', { type: 'button', style: buttonStyle, onClick: deleteDiarization }, t('confirm')),
+                h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirmDiarizeDelete(false) }, t('cancel')),
+              )
+              : h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirmDiarizeDelete(true) }, t('diarizeDelete')))
             : null,
           viewing
             ? null
@@ -1468,6 +1645,7 @@ window.__ModuleLoader__.load({
           tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
         ),
         showSettings ? renderSettings() : null,
+        renderSpeakerMenu(),
         h('div', { style: { padding: '6px 20px', borderTop: '1px solid rgba(127,127,127,.2)', fontSize: 11, opacity: 0.55, display: 'flex', gap: 14 } },
           h('span', null, t('engineLabel', { port: PORT })),
           h('span', null, t('overlayOn')),
@@ -1505,7 +1683,7 @@ window.__ModuleLoader__.load({
         },
           h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55, fontVariantNumeric: 'tabular-nums' } }, fmtTime(caption.t0)),
           h('span', { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } }, caption.id),
-          caption.speaker
+          (caption.speaker != null || caption.speakerConfidence === 0)
             ? (renaming && renaming.id === caption.id
               ? h('input', {
                 autoFocus: true,
@@ -1525,13 +1703,24 @@ window.__ModuleLoader__.load({
               })
               : h('button', {
                 type: 'button',
-                title: t('renameSpeaker'),
-                onClick: () => setRenaming({ id: caption.id, speaker: caption.speaker, value: caption.speakerName || '' }),
+                title: t('speakerHint'),
+                onClick: event => {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setSpeakerMenu({
+                    id: caption.id,
+                    speaker: caption.speaker ?? null,
+                    x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - 280)),
+                    y: rect.bottom + 4,
+                  })
+                },
                 style: {
                   flex: '0 0 auto', fontSize: 11, padding: '0 7px', borderRadius: 9, cursor: 'pointer',
-                  background: 'rgba(127,127,127,.18)', opacity: 0.85, border: 'none', color: 'inherit', font: 'inherit',
+                  background: 'rgba(127,127,127,.18)', border: 'none', color: 'inherit', font: 'inherit',
+                  opacity: caption.speaker == null ? 0.55 : 0.85,
                 },
-              }, caption.speakerName || t('speaker', { n: caption.speaker })))
+              }, caption.speaker == null
+                ? t('speakerUnknown')
+                : (caption.speakerName || t('speaker', { n: caption.speaker }))))
             : null,
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', null, caption.text),
@@ -1554,6 +1743,66 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ))
+      }
+
+      function renderSpeakerMenu() {
+        if (!speakerMenu) return null
+        const current = speakerMenu.speaker
+        const close = () => setSpeakerMenu(null)
+        const small = (label, onClick, key) => h('button', {
+          key: key ?? label, type: 'button', onClick,
+          style: {
+            height: 22, padding: '0 8px', borderRadius: 7, cursor: 'pointer', fontSize: 11,
+            border: '1px solid rgba(255,255,255,.22)', background: 'transparent', color: 'inherit',
+          },
+        }, label)
+        const row = (label, children) => h('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 },
+        }, h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label), ...children)
+        const chips = speakerIds.map(id => small(
+          id === current ? `[${id}]` : String(id),
+          () => void assignSpeaker(speakerMenu.id, id),
+          'assign-' + id,
+        ))
+        return h(React.Fragment, null,
+          h('div', { style: { position: 'fixed', inset: 0, zIndex: 30 }, onMouseDown: close }),
+          h('div', {
+            style: {
+              position: 'fixed', left: speakerMenu.x, top: speakerMenu.y, zIndex: 31, width: 250,
+              padding: '8px 10px 10px', borderRadius: 10, fontSize: 12, color: '#f2f3f5',
+              background: '#1e222c', border: '1px solid rgba(255,255,255,.16)', boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+            },
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 12, fontWeight: 600 } },
+                current == null ? t('speakerUnknown') : (speakerName(current) || t('speaker', { n: current }))),
+              h('span', { style: { flex: 1 } }),
+              h('button', {
+                type: 'button', onClick: close,
+                style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 14, padding: 0, lineHeight: 1 },
+              }, '\u00d7'),
+            ),
+            current != null
+              ? h('div', { style: { marginTop: 6 } }, small(t('renameSpeaker'), () => {
+                setSpeakerMenu(null)
+                setRenaming({ id: speakerMenu.id, speaker: current, value: speakerName(current) })
+              }, 'rename'))
+              : null,
+            row(t('speakerAssign'), [
+              ...chips,
+              small(t('speakerNew'), () => void assignSpeaker(speakerMenu.id, 'new'), 'new'),
+              current != null ? small(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear') : null,
+            ]),
+            current != null && speakerIds.filter(id => id !== current).length > 0
+              ? row(t('speakerMerge', { name: speakerName(current) || t('speaker', { n: current }) }),
+                speakerIds.filter(id => id !== current).map(id => small(
+                  t('speaker', { n: id }),
+                  () => void mergeSpeaker(current, id),
+                  'merge-' + id,
+                )))
+              : null,
+          ),
+        )
       }
 
       function renderMinutes() {

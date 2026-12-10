@@ -17,7 +17,7 @@ import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, rea
 import { join, dirname } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
 import { readWav, WavWriter } from './lib/wav.js'
-import { diarizationAvailable, speakerAt } from './lib/diarize.js'
+import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
 import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
@@ -55,14 +55,12 @@ function ensureSpeech() {
 /** Post-meeting switches; editable from the panel and persisted next to the models. */
 const SETTINGS_PATH = join(dirname(MODELS), 'settings.json')
 const DEFAULT_SETTINGS = {
-  diarize: true,
   refine: false,
   refineMaxMinutes: 30,
   threads: 14,
   translateTo: [],
   autoMinutes: true,
   minRms: 0.002,
-  diarizationThreshold: 0.5,
   expectedSpeakers: 0,
   overlayScale: 1,
   overlayDrag: false,
@@ -106,6 +104,7 @@ function loadSettings() {
   merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
   merged.translateContext = normalizeContext(merged.translateContext, 2)
   merged.remoteMeeting = merged.remoteMeeting === true
+  merged.expectedSpeakers = Math.max(0, Math.min(20, Math.trunc(Number(merged.expectedSpeakers) || 0)))
   return merged
 }
 
@@ -118,7 +117,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -246,6 +245,9 @@ function startMeeting() {
   state.refining = false
   state.refineSkipped = null
   state.speakerCount = 0
+  state.speakerQuality = null
+  state.diarizationRev = 0
+  state.diarizeProgress = null
   state.translationRev = 0
   state.translateProgress = null
   state.progress = null
@@ -290,12 +292,11 @@ function stopMeeting() {
   console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
   ensureOverlay(false)
   ensureSystemAudio(false)
-  if ((diarizationAvailable(MODELS) || whisperAvailable(MODELS)) && state.captions.length > 0) {
-    state.diarizing = settings.diarize !== false && diarizationAvailable(MODELS)
+  if (state.captions.length > 0) {
     state.refining = false
     const dir = state.dir
     const captions = state.captions.slice()
-    broadcast({ type: 'status', status: 'idle', dir, diarizing: state.diarizing })
+    // Speaker separation is a manual action now; only the optional Whisper pass runs here.
     setTimeout(() => void finalize(dir, captions), 50)
   }
 }
@@ -338,28 +339,75 @@ async function runWhisperRefine(dir, captions) {
 function writeFinalTranscript(dir, captions) {
   const lines = captions.map(caption => JSON.stringify({
     id: caption.id, t0: caption.t0, t1: caption.t1, text: caption.text, lang: caption.lang,
-    speaker: caption.speaker, refined: caption.refined,
+    speaker: caption.speaker ?? null, speakerConfidence: caption.speakerConfidence ?? null,
+    refined: caption.refined,
   }))
   writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
 }
 
-/** Run the blocking diarizer on a worker so /state keeps answering. */
-function runDiarizationWorker(wavPath) {
+/** Speech seconds per speaker, for the speaker panel and the saved report. */
+function speakerGroups(captions) {
+  const totals = new Map()
+  for (const caption of captions) {
+    if (caption.speaker == null) continue
+    const bucket = totals.get(caption.speaker) ?? { speaker: caption.speaker, captions: 0, seconds: 0 }
+    bucket.captions += 1
+    bucket.seconds += Math.max(0, (caption.t1 ?? 0) - (caption.t0 ?? 0))
+    totals.set(caption.speaker, bucket)
+  }
+  return [...totals.values()]
+    .sort((a, b) => a.speaker - b.speaker)
+    .map(item => ({ ...item, seconds: Number(item.seconds.toFixed(1)) }))
+}
+
+function meetingCaptions(dir) {
+  return dir === state.dir ? state.captions : readMeetingCaptions(dir)
+}
+
+/** Persist the speaker labels of a meeting and tell the page about it. */
+function saveSpeakerResult(dir, captions, quality, groups) {
+  const count = groups.length
+  writeFileSync(join(dir, 'speakers.json'), JSON.stringify({
+    version: 2,
+    count,
+    quality,
+    groups,
+    generatedAt: new Date().toISOString(),
+  }, null, 2))
+  writeFinalTranscript(dir, captions)
+  if (dir === state.dir) {
+    state.speakerCount = count
+    state.speakerQuality = quality
+  }
+  state.diarizationRev = (state.diarizationRev ?? 0) + 1
+  applySpeakerNames(dir, captions)
+  broadcast({ type: 'speakers', dir, count, quality, rev: state.diarizationRev })
+}
+
+/** Run the embedding + clustering pass on a worker so /state keeps answering. */
+function runDiarizationWorker(dir, captions) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
       workerData: {
         models: MODELS,
-        wavPath,
-        threshold: Number(settings.diarizationThreshold ?? 0.5),
-        numClusters: Number(settings.expectedSpeakers ?? 0),
+        wavPath: join(dir, 'audio.wav'),
+        captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
+        maxSpeakers: DIARIZE_DEFAULTS.maxSpeakers,
+        forceSpeakers: Number(settings.expectedSpeakers ?? 0),
+        minShare: DIARIZE_DEFAULTS.minShare,
         hostModules: hostModulesDir(),
       },
     })
     const cleanup = () => worker.terminate()
     worker.on('message', message => {
+      if (message.type === 'progress') {
+        state.diarizeProgress = { done: message.done, total: message.total }
+        broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress: state.diarizeProgress })
+        return
+      }
       if (message.type === 'done') {
         cleanup()
-        resolve(message.turns)
+        resolve(message)
         return
       }
       if (message.type === 'error') {
@@ -374,32 +422,111 @@ function runDiarizationWorker(wavPath) {
   })
 }
 
-/** Offline diarization + optional Whisper final pass, run after the meeting stops. */
+/**
+ * Manual speaker separation: embed every caption, cluster them, and either store
+ * the labels or refuse to store a result the quality report calls unreliable.
+ */
+async function startDiarization(dir) {
+  if (state.diarizing) return { error: 'busy' }
+  if (!diarizationAvailable(MODELS)) return { error: 'models-missing' }
+  const captions = meetingCaptions(dir)
+  if (!captions.length) return { error: 'no-captions' }
+  if (!existsSync(join(dir, 'audio.wav'))) return { error: 'no-audio' }
+  const started = Date.now()
+  state.diarizing = true
+  state.speakerQuality = null
+  state.diarizeProgress = { done: 0, total: captions.length }
+  broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress: state.diarizeProgress })
+  try {
+    const result = await runDiarizationWorker(dir, captions)
+    const forced = Number(settings.expectedSpeakers ?? 0) > 1
+    if (result.quality.lowConfidence && !forced) {
+      // Better to show nothing than to show a confident-looking wrong split.
+      state.speakerQuality = { ...result.quality, rejected: true }
+      console.log(`[engine] diarization rejected: ${JSON.stringify(result.quality)}`)
+      broadcast({ type: 'diarization', dir, rejected: true, quality: state.speakerQuality })
+      return { ok: false, rejected: true, quality: state.speakerQuality }
+    }
+    const byId = new Map(result.assignments.map(item => [item.id, item]))
+    for (const caption of captions) {
+      const assignment = byId.get(caption.id)
+      if (!assignment) continue
+      if (assignment.speaker == null) {
+        delete caption.speaker
+        delete caption.speakerConfidence
+      } else {
+        caption.speaker = assignment.speaker
+        caption.speakerConfidence = Number(assignment.confidence.toFixed(2))
+      }
+    }
+    saveSpeakerResult(dir, captions, result.quality, result.groups)
+    console.log(`[engine] diarized ${result.quality.units} captions / ${result.quality.speakers} speakers`
+      + ` (silhouette ${result.quality.silhouette}, max share ${result.quality.maxShare})`
+      + ` in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+    return { ok: true, quality: result.quality, groups: result.groups }
+  } catch (error) {
+    console.error('[engine] diarization failed:', error.message)
+    state.speakerQuality = { failed: true }
+    broadcast({ type: 'diarization', dir, failed: true })
+    return { error: 'failed' }
+  } finally {
+    state.diarizing = false
+    state.diarizeProgress = null
+    broadcast({ type: 'status', status: state.status, dir, diarizing: false })
+  }
+}
+
+/** Drop the speaker labels of a meeting (files and in-memory captions). */
+function clearDiarization(dir) {
+  const captions = meetingCaptions(dir)
+  for (const caption of captions) {
+    delete caption.speaker
+    delete caption.speakerConfidence
+    delete caption.speakerName
+  }
+  rmSync(join(dir, 'speakers.json'), { force: true })
+  rmSync(join(dir, 'speaker-names.json'), { force: true })
+  writeFinalTranscript(dir, captions)
+  if (dir === state.dir) {
+    state.speakerCount = 0
+    state.speakerQuality = null
+  }
+  state.diarizationRev = (state.diarizationRev ?? 0) + 1
+  broadcast({ type: 'speakers', dir, count: 0, quality: null, rev: state.diarizationRev })
+}
+
+/** Renumber 1..N in speaking order and carry the saved names along. */
+function renumberSpeakers(dir, captions) {
+  const order = []
+  for (const caption of captions) {
+    if (caption.speaker == null) continue
+    if (!order.includes(caption.speaker)) order.push(caption.speaker)
+  }
+  const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
+  for (const caption of captions) {
+    if (caption.speaker == null) continue
+    caption.speaker = mapping.get(caption.speaker)
+  }
+  const names = loadSpeakerNames(dir)
+  const next = {}
+  for (const [speaker, name] of Object.entries(names)) {
+    const mapped = mapping.get(Number(speaker))
+    if (mapped) next[String(mapped)] = name
+  }
+  saveSpeakerNames(dir, next)
+  for (const caption of captions) {
+    const name = next[String(caption.speaker)]
+    if (name) caption.speakerName = name
+    else delete caption.speakerName
+  }
+  return mapping
+}
+
+/** Optional Whisper final pass, run after the meeting stops. */
 async function finalize(dir, captions) {
   const started = Date.now()
   state.refineSkipped = null
   try {
-    if (settings.diarize !== false && diarizationAvailable(MODELS)) {
-      state.diarizing = true
-      broadcast({ type: 'status', status: 'idle', dir, diarizing: true })
-      const turns = await runDiarizationWorker(join(dir, 'audio.wav'))
-      const order = []
-      for (const turn of turns) if (!order.includes(turn.speaker)) order.push(turn.speaker)
-      const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
-      let previous = 1
-      for (const caption of captions) {
-        const matched = mapping.get(speakerAt(turns, caption.t0, caption.t1))
-        caption.speaker = matched ?? previous
-        previous = caption.speaker
-      }
-      writeFileSync(join(dir, 'speakers.json'), JSON.stringify({ count: order.length, turns }, null, 2))
-      state.speakerCount = order.length
-      applySpeakerNames(dir, captions)
-      state.diarizing = false
-      broadcast({ type: 'status', status: 'idle', dir, diarizing: false, speakers: order.length })
-      writeFinalTranscript(dir, captions)
-      console.log(`[engine] diarized ${turns.length} turns / ${order.length} speakers in ${((Date.now() - started) / 1000).toFixed(1)}s`)
-    }
     const duration = captions.length ? captions[captions.length - 1].t1 : 0
     const maxSeconds = Number(settings.refineMaxMinutes ?? 30) * 60
     if (settings.refine === false) state.refineSkipped = { code: 'off' }
@@ -416,9 +543,8 @@ async function finalize(dir, captions) {
   } catch (error) {
     console.error('[engine] finalize failed:', error.message)
   } finally {
-    state.diarizing = false
     state.refining = false
-    broadcast({ type: 'status', status: 'idle', dir, diarizing: false, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount })
+    broadcast({ type: 'status', status: 'idle', dir, refining: false, skipped: state.refineSkipped, speakers: state.speakerCount })
     console.log(`[engine] finalized in ${((Date.now() - started) / 1000).toFixed(1)}s`)
   }
 }
@@ -547,6 +673,11 @@ function meetingSummary(id) {
   }
 }
 
+/** The saved speaker report (quality + per-speaker totals), when there is one. */
+function readSpeakerReport(dir) {
+  try { return JSON.parse(readFileSync(join(dir, 'speakers.json'), 'utf8')) } catch { return null }
+}
+
 /** Meeting ids are directory names; reject anything that could escape ROOT. */
 function meetingDir(id) {
   if (typeof id !== 'string' || !/^[0-9]{8}-[0-9]{6}$/.test(id)) return null
@@ -590,6 +721,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       startedAt: state.startedAt,
       count: state.captions.length,
       diarizing: state.diarizing,
+      diarizeProgress: state.diarizeProgress ?? null,
+      speakerQuality: state.speakerQuality,
+      diarizationRev: state.diarizationRev ?? 0,
       refining: state.refining,
       progress: state.progress ?? null,
       skipped: state.refineSkipped,
@@ -602,7 +736,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       minutesModel: settings.minutesModel ?? 'auto',
       minutesLanguage: settings.minutesLanguage ?? 'auto',
       minutesEffort: settings.minutesEffort ?? 'auto',
-      diarizationThreshold: Number(settings.diarizationThreshold ?? 0.5),
+      expectedSpeakers: Number(settings.expectedSpeakers ?? 0),
       minutesRequest: state.minutesRequest ?? 0,
       minutesGenerating: state.minutesGenerating === true,
       minutesRequestDir: state.minutesRequestDir ?? null,
@@ -781,7 +915,13 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     const captions = readMeetingCaptions(dir)
     applySpeakerNames(dir, captions)
     applyTranslations(dir, captions)
-    return send(200, { meeting: meetingSummary(id), captions, minutes })
+    const report = readSpeakerReport(dir)
+    return send(200, {
+      meeting: meetingSummary(id),
+      captions,
+      minutes,
+      speakers: report ? { count: report.count ?? 0, quality: report.quality ?? null, groups: report.groups ?? [] } : null,
+    })
   }
   if (url.pathname === '/speakers/registry' && req.method === 'GET') {
     return send(200, { names: loadNameBook() })
@@ -953,6 +1093,107 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     void runWhisperRefine(state.dir, state.captions)
     return send(202, { started: true })
   }
+  if (url.pathname === '/diarize' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      if (state.diarizing) return send(409, { error: 'already diarizing' })
+      if (state.refining) return send(409, { error: 'refining' })
+      if (state.status === 'recording') return send(409, { error: 'stop the meeting first' })
+      if (!diarizationAvailable(MODELS)) return send(400, { error: 'diarization-model-missing' })
+      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no such meeting' })
+      if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'no audio' })
+      void startDiarization(dir)
+      return send(202, { started: true })
+    })
+    return
+  }
+  if (url.pathname === '/diarize/delete' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      if (state.diarizing) return send(409, { error: 'already diarizing' })
+      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no such meeting' })
+      clearDiarization(dir)
+      return send(200, { ok: true })
+    })
+    return
+  }
+  if ((url.pathname === '/speakers/assign' || url.pathname === '/speakers/merge') && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no such meeting' })
+      const captions = meetingCaptions(dir)
+      const report = readSpeakerReport(dir)
+
+      if (url.pathname === '/speakers/merge') {
+        const from = Number(payload.from)
+        const to = Number(payload.to)
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from <= 0 || to <= 0 || from === to) {
+          return send(400, { error: 'bad speakers' })
+        }
+        let touched = 0
+        for (const caption of captions) {
+          if (caption.speaker !== from) continue
+          caption.speaker = to
+          caption.speakerConfidence = 1
+          touched += 1
+        }
+        if (touched === 0) return send(400, { error: 'nothing to merge' })
+        renumberSpeakers(dir, captions)
+        const groups = speakerGroups(captions)
+        writeFileSync(join(dir, 'speakers.json'), JSON.stringify({
+          version: 2, count: groups.length, quality: report?.quality ?? null, groups,
+          generatedAt: new Date().toISOString(), manual: true,
+        }, null, 2))
+        writeFinalTranscript(dir, captions)
+        if (dir === state.dir) state.speakerCount = groups.length
+        state.diarizationRev = (state.diarizationRev ?? 0) + 1
+        broadcast({ type: 'speakers', dir, count: groups.length, quality: report?.quality ?? null, rev: state.diarizationRev })
+        return send(200, { ok: true, count: groups.length, groups })
+      }
+
+      const caption = captions.find(item => item.id === payload.captionId)
+      if (!caption) return send(404, { error: 'no such caption' })
+      const target = payload.speaker
+      if (target === 'none') {
+        delete caption.speaker
+        delete caption.speakerConfidence
+      } else {
+        let number = null
+        if (target === 'new') {
+          const used = captions.map(item => Number(item.speaker) || 0)
+          number = Math.max(0, ...used) + 1
+        } else {
+          number = Number(target)
+        }
+        if (!Number.isInteger(number) || number <= 0 || number > 99) return send(400, { error: 'bad speaker' })
+        caption.speaker = number
+        caption.speakerConfidence = 1
+      }
+      const groups = speakerGroups(captions)
+      writeFileSync(join(dir, 'speakers.json'), JSON.stringify({
+        version: 2, count: groups.length, quality: report?.quality ?? null, groups,
+        generatedAt: new Date().toISOString(), manual: true,
+      }, null, 2))
+      writeFinalTranscript(dir, captions)
+      if (dir === state.dir) state.speakerCount = groups.length
+      state.diarizationRev = (state.diarizationRev ?? 0) + 1
+      broadcast({ type: 'speakers', dir, count: groups.length, rev: state.diarizationRev })
+      return send(200, { ok: true, count: groups.length, groups })
+    })
+    return
+  }
   if (url.pathname === '/start' || url.pathname === '/stop') {
     if (TOKEN && url.searchParams.get('token') !== TOKEN) return send(403, { error: 'bad token' })
     if (url.pathname === '/start') {
@@ -1026,21 +1267,25 @@ function loadLatestMeeting() {
     state.captions = captions
     state.seq = captions.length ? captions[captions.length - 1].seq : 0
     state.dir = dir
+    state.speakerQuality = readSpeakerReport(dir)?.quality ?? null
     applySpeakerNames(dir, captions)
     try {
       const finalLines = readFileSync(join(dir, 'transcript.final.jsonl'), 'utf8').split('\n').filter(Boolean)
       const speakers = new Map()
       const refined = new Map()
+      const confidences = new Map()
       for (const line of finalLines) {
         try {
           const item = JSON.parse(line)
           if (item.speaker) speakers.set(item.id, item.speaker)
           if (item.refined) refined.set(item.id, item.refined)
+          if (item.speakerConfidence != null) confidences.set(item.id, item.speakerConfidence)
         } catch {}
       }
       for (const caption of captions) {
         if (speakers.has(caption.id)) caption.speaker = speakers.get(caption.id)
         if (refined.has(caption.id)) caption.refined = refined.get(caption.id)
+        if (confidences.has(caption.id)) caption.speakerConfidence = confidences.get(caption.id)
       }
       state.speakerCount = speakers.size ? new Set(speakers.values()).size : 0
     } catch { /* no final transcript yet */ }

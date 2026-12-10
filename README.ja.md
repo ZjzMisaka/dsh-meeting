@@ -15,7 +15,7 @@
 | リアルタイム字幕 | Silero VAD + SenseVoice-Small。中 / 日 / 英 / 広東語 / 韓国語、CPU で遅延 0.8–1.5 秒ほど |
 | フローティング字幕 | 独立ウィンドウ。透明・最前面・クリック透過で直近 3 行を表示し、訳文を言語ごとに並べる |
 | 翻訳 | 字幕 1 件につき 1 回のモデル呼び出し。中 / 日 / EN を複数選択でき、訳文には言語タグが付く。補完に失敗した字幕は通知され、再試行できる |
-| 話者分離 | 会議後に声紋をクラスタリングし、各行に「話者 1/2/3」を付与 |
+| 話者分離 | 会議後に **話者を分ける** を押すと、行ごとの声紋をクラスタリングして人数を自動推定し、各行に「話者 1/2/3」を付与。再実行も削除もできます |
 | 精修 | 任意の Whisper パス。同一言語の区間ごとに実行するため、中日混在でも言語を取り違えない |
 | 自動議事録 | 要約・決定・アクション・未確認事項と全文を生成。各項目は元の行へリンク |
 | 閲覧ページ | 左サイドバーの「会議」から開く。文字起こしと議事録の 2 タブ、原文優先で精修は必要なときだけ表示 |
@@ -47,7 +47,7 @@
 | 構成 | サイズ | 必須 |
 |---|---|---|
 | 音声認識（SenseVoice + Silero VAD） | 約 232 MB | 必須 |
-| 話者分離（pyannote + CAM++） | 約 34 MB | 任意 |
+| 話者分離（3D-Speaker CAM++） | 約 27 MB | 任意 |
 | Whisper 精修（whisper.cpp + large-v3-turbo） | 約 570 MB | 任意 |
 
 各行の **ダウンロード** を押すと MB 単位で進捗が表示されます。ダウンロードはエンジン内で動くため、ページを閉じても中断しません。音声認識モデルが無い場合はページ上部に設定からのダウンロードを促す表示が出て、任意モデルが無い場合はその機能だけが隠れます。
@@ -58,7 +58,7 @@
 # コアのみ（約 232 MB、必須）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 
-# 話者分離を追加（約 34 MB）
+# 話者分離を追加（約 27 MB）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
 
 # Whisper 精修を追加（約 570 MB）
@@ -75,15 +75,17 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 1. サイドバーの **会議 → 新しい会議** を押す（初回はマイク許可）；
 2. 話すとフローティング字幕が流れ、訳文が下に並ぶ；
 3. **⚙ 設定 → 翻訳先** で複数選択；
-4. **停止** を押すと、話者分離のあと議事録が自動生成される；
-5. **議事録** タブで確認。時刻を押すと文字起こしの該当行へジャンプ。自動議事録がオフの場合は **議事録を生成** で作成・再生成できます。生成中はボタンが **生成中…** になり押せなくなります。話者名を変更してから再生成すると名前が反映されます；
-6. 精度を上げたいときは **今回を精修**。精修結果は各行の「精」ボタンの後ろにあり、「精修を表示」で全文表示できます。
+4. **停止** を押すと、任意の Whisper 精修のあと議事録が生成されます（話者分離は自動ではなくなりました）；
+5. 話者を分けたいときはヘッダーの **話者を分ける** を押します。自動モードで信頼度が低い場合は保存されずにその旨が表示されます。「想定人数」に実際の人数を入れるとその人数で分けます。結果が不満なら **話者を削除** で消すか、**もう一度分ける** で再実行；
+6. **議事録** タブで確認。時刻を押すと文字起こしの該当行へジャンプ。自動議事録がオフの場合は **議事録を生成** で作成・再生成できます。生成中はボタンが **生成中…** になり押せなくなります；
+7. 精度を上げたいときは **今回を精修**。精修結果は各行の「精」ボタンの後ろにあり、「精修を表示」で全文表示できます。
 
 ### ページの見方
 
 - **文字起こし**：時刻・ID・話者・原文・訳文。精修がある行には「精」トグルが付く。
 - **議事録**：要約・決定・アクション・未確認事項 + 全文。アンカーでページ内ジャンプ。
-- **ヘッダー**：状態、件数、精修を表示、今回を精修、開始 / 停止、コピー、設定。翻訳先とモデルは設定ダイアログで選択します。
+- **ヘッダー**：状態、件数、精修を表示、今回を精修、話者を分ける / もう一度分ける / 話者を削除、開始 / 停止、コピー、設定。翻訳先とモデルは設定ダイアログで選択します。
+- **話者バッジ**：クリックで改名、この行を別の話者へ、新しい話者の作成（分割）、未定にする、話者ごと統合ができます。
 
 ## 設定
 
@@ -91,7 +93,6 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 | キー | 既定 | 意味 |
 |---|---|---|
-| `diarize` | `true` | 会議後に話者分離を行う |
 | `refine` | `false` | 精修を許可する。ページの「今回を精修」で実行 |
 | `refineMaxMinutes` | `30` | 自動精修を行う長さの上限 |
 | `threads` | `14` | Whisper の CPU スレッド数 |
@@ -106,8 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `minutesLanguage` | `auto` | 議事録の言語：`auto`（会議の主導言語）、`zh`、`ja`、`en` |
 | `minutesPrompt` | 空 | 議事録の追加指示。プロンプトにそのまま追加され、別名や用語の修正に使える |
 | `minRms` | `0.002` | この RMS より静かな区間は破棄（約 -54 dBFS、上げると厳しくなる） |
-| `diarizationThreshold` | `0.5` | 話者のクラスタ阏値（0.3–0.9）。**小さいほど話者が増え**、大きいと合併されやすい |
-| `expectedSpeakers` | `0` | 想定の発言者数。3 で 3 クラスタに強制、0 は自動 |
+| `expectedSpeakers` | `0` | 想定の発言者数。`0` は自動推定、値を入れるとその人数で分ける |
 | `meetingLanguage` | `auto` | 会議の言語。`auto` は多言語会議（行ごとに判定）、`zh` / `ja` / `en` で単一言語に固定 |
 | `overlayScale` | `1` | オーバーレイの拡縮（0.6–1.5）。低解像度では小さく |
 | `overlayDrag` | `false` | オーバーレイをドラッグ可能にする（クリックスルーは無効） |
@@ -122,7 +122,7 @@ meetings/<タイムスタンプ>/
   audio.wav              16 kHz モノラル、連続録音
   transcript.jsonl       リアルタイム字幕 {seq,id,t0,t1,text,lang}
   transcript.final.jsonl 最終版：原文 + speaker + refined
-  speakers.json          話者ターンと人数
+  speakers.json          話者結果：人数・信頼度（silhouette / 最大クラスタ比）・話者ごとの件数と秒数
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              開始時刻・長さ・件数
   minutes.md             議事録 + 全文（#sNNNN アンカー付き）
@@ -150,8 +150,12 @@ $node = '<node.exe のパス>'
 # オフライン認識
 & $node engine\test-wav.js samples\test-zh.wav models zh
 
-# 話者分離
+# 話者分離（第 3 引数に会議ディレクトリを渡すとその字幕区間を再利用）
 & $node tools\test-diarize.js samples\mixed.wav models
+& $node tools\test-diarize.js meetings\20261208-144441\audio.wav models meetings\20261208-144441
+
+# クラスタリング単体テスト（モデル不要）
+& $node tools\test-cluster.js
 
 # クライアント構成（i18n 辞書・slot 登録）
 & $node tools\test-client.cjs
@@ -181,4 +185,4 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 ## ライセンス
 
-MIT。ダウンロードするモデルはそれぞれのライセンスに従います：SenseVoice、Silero VAD、pyannote segmentation、3D-Speaker CAM++、Whisper。
+MIT。ダウンロードするモデルはそれぞれのライセンスに従います：SenseVoice、Silero VAD、3D-Speaker CAM++、Whisper。

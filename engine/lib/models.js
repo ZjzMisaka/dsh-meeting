@@ -1,4 +1,4 @@
-﻿/** Model files: availability checks and downloads that go through the system proxy. */
+/** Model files: availability checks and downloads that go through the system proxy. */
 import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -7,7 +7,6 @@ import { dirname, join } from 'node:path'
 
 const SENSE_VOICE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
 const VAD = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx'
-const SEGMENTATION = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
 const EMBEDDING = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 const WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 const WHISPER_MODEL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
@@ -18,7 +17,6 @@ export function modelStatus(models) {
     && existsSync(join(models, 'sensevoice', 'tokens.txt'))
     && existsSync(join(models, 'vad', 'silero_vad.onnx'))
   const diarization = existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
-    && existsSync(join(models, 'diarization', 'sherpa-onnx-pyannote-segmentation-3-0', 'model.onnx'))
   const whisper = existsSync(join(models, 'whisper', 'Release', 'whisper-cli.exe'))
     && existsSync(join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin'))
   return { core, diarization, whisper }
@@ -37,7 +35,6 @@ export async function downloadModels({ models, want, onProgress = () => {} }) {
     files.push([VAD, join(models, 'vad', 'silero_vad.onnx')])
   }
   if (want.diarization) {
-    files.push([SEGMENTATION, join(models, 'diarization', 'segmentation.tar.bz2')])
     files.push([EMBEDDING, join(models, 'diarization', '3dspeaker_campplus.onnx')])
   }
   if (want.whisper) {
@@ -50,13 +47,6 @@ export async function downloadModels({ models, want, onProgress = () => {} }) {
     await downloadFile(url, target, onProgress)
   }
 
-  if (want.diarization) {
-    const tar = join(models, 'diarization', 'segmentation.tar.bz2')
-    if (existsSync(tar)) {
-      await run('tar.exe', ['-xjf', tar, '-C', join(models, 'diarization')], '解压分割模型')
-      rmSync(tar, { force: true })
-    }
-  }
   if (want.whisper) {
     const zip = join(models, 'whisper', 'whisper-blas.zip')
     if (existsSync(zip)) {

@@ -15,13 +15,13 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; a caption that keeps failing is reported and can be retried |
-| Speaker separation | After the meeting, voice embeddings are clustered and every line gets “Speaker 1/2/3” |
+| Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
 | Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
-| Speaker names | Rename a speaker from its badge after the meeting; regenerated minutes use the new name |
+| Speaker names | Click a speaker chip to rename it, move that caption to another speaker, or merge a speaker into another; the result is saved with the meeting |
 | Name book | Remembers the names you assign and suggests them next time; removable in Settings; no voiceprints are stored |
 
 | Meeting page | Minutes |
@@ -47,7 +47,7 @@ Click **Meeting** in the sidebar, then open **⚙ Settings** at the top right an
 | Part | Size | Required |
 |---|---|---|
 | Speech recognition (SenseVoice + Silero VAD) | about 232 MB | required |
-| Speaker separation (pyannote + CAM++) | about 34 MB | optional |
+| Speaker separation (3D-Speaker CAM++) | about 27 MB | optional |
 | Whisper refinement (whisper.cpp + large-v3-turbo) | about 570 MB | optional |
 
 Press **Download** on a row; progress is shown in MB and the download runs inside the engine, so closing the page does not interrupt it. Without the recognition model the page tells you to download it in Settings; a missing optional part simply hides that feature.
@@ -58,7 +58,7 @@ Press **Download** on a row; progress is shown in MB and the download runs insid
 # Core only (about 232 MB, required)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 
-# Add speaker separation (about 34 MB)
+# Add speaker separation (about 27 MB)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
 
 # Add Whisper refinement (about 570 MB)
@@ -75,15 +75,17 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed).
-4. Press **Stop**: the engine separates speakers, then writes the minutes.
-5. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
-6. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
+4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is no longer automatic.
+5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
+6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
+7. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
 
 ### The page
 
 - **Transcript**: time, segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists.
 - **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
-- **Header**: status, caption count, show refined, refine now, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
+- **Header**: status, caption count, show refined, refine now, separate/re-separate/delete speakers, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
+- **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
 
@@ -91,7 +93,6 @@ Stored in `settings.json` next to the models; the page controls write to it.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `diarize` | `true` | Separate speakers after the meeting |
 | `refine` | `false` | Allow the Whisper pass; the page triggers it with “Refine now” |
 | `refineMaxMinutes` | `30` | Length limit for automatic refinement |
 | `threads` | `14` | CPU threads for Whisper |
@@ -106,8 +107,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `minutesLanguage` | `auto` | Language of the minutes: `auto` (meeting language), `zh`, `ja` or `en` |
 | `minutesPrompt` | empty | Extra minutes instructions appended to the prompt; use it for aliases, terms and corrections |
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
-| `diarizationThreshold` | `0.5` | Speaker clustering threshold (0.3-0.9): **lower splits into more speakers**, higher merges them |
-| `expectedSpeakers` | `0` | Expected number of speakers; 3 forces three clusters, 0 keeps it automatic |
+| `expectedSpeakers` | `0` | Expected speaker count; `0` estimates it, a value is used as the exact number of speakers |
 | `meetingLanguage` | `auto` | Meeting language: `auto` for multilingual meetings (detected per line), `zh` / `ja` / `en` lock it to one language |
 | `overlayScale` | `1` | Overlay scale (0.6-1.5); lower it on small screens |
 | `overlayDrag` | `false` | Make the overlay draggable; this turns off click-through |
@@ -122,7 +122,7 @@ meetings/<timestamp>/
   audio.wav              16 kHz mono, continuous
   transcript.jsonl       live captions {seq,id,t0,t1,text,lang}
   transcript.final.jsonl final captions: text + speaker + refined
-  speakers.json          diarization turns and speaker count
+  speakers.json          speaker result: count, quality (silhouette, largest share), per-speaker totals
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              start time, duration, caption count
   minutes.md             minutes + transcript, with #sNNNN anchors
@@ -150,8 +150,12 @@ $node = '<path to node.exe>'
 # Offline recognition
 & $node engine\test-wav.js samples\test-zh.wav models zh
 
-# Speaker separation
+# Speaker separation (optional third argument: a meeting dir to reuse its captions)
 & $node tools\test-diarize.js samples\mixed.wav models
+& $node tools\test-diarize.js meetings\20261208-144441\audio.wav models meetings\20261208-144441
+
+# Clustering unit test (no model needed)
+& $node tools\test-cluster.js
 
 # Client structure (i18n dictionaries, slot registrations)
 & $node tools\test-client.cjs
@@ -195,4 +199,4 @@ Requires Node (the DSH runtime node is used by default), pnpm and a logged-in `g
 
 ## License
 
-MIT. Downloaded models keep their own licenses: SenseVoice, Silero VAD, pyannote segmentation, 3D-Speaker CAM++, Whisper.
+MIT. Downloaded models keep their own licenses: SenseVoice, Silero VAD, 3D-Speaker CAM++, Whisper.

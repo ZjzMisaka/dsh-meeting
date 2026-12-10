@@ -5,7 +5,7 @@ param(
 )
 # Download the local models used by dsh-meeting.
 #   scripts\download-models.ps1                  core only (recognition + VAD, ~232 MB)
-#   scripts\download-models.ps1 -WithDiarization add speaker separation (~34 MB)
+#   scripts\download-models.ps1 -WithDiarization add speaker separation (~27 MB)
 #   scripts\download-models.ps1 -WithWhisper     add Whisper refinement (~570 MB)
 #   scripts\download-models.ps1 -All             everything
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,6 @@ if ($WithWhisper) { New-Item -ItemType Directory -Force -Path (Join-Path $Models
 
 $SenseVoice = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
 $SileroVad = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx'
-$Segmentation = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
 $Embedding = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 $WhisperBin = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 $WhisperModel = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
@@ -45,12 +44,6 @@ Get-File $SileroVad (Join-Path $Models 'vad\silero_vad.onnx') 'Silero VAD'
 
 # --- optional: speaker separation ---
 if ($WithDiarization) {
-  $segTar = Join-Path $Models 'diarization\segmentation.tar.bz2'
-  Get-File $Segmentation $segTar 'pyannote segmentation'
-  if (-not (Test-Path (Join-Path $Models 'diarization\sherpa-onnx-pyannote-segmentation-3-0\model.onnx'))) {
-    tar.exe -xjf $segTar -C (Join-Path $Models 'diarization')
-  }
-  Remove-Item $segTar -Force -ErrorAction SilentlyContinue
   Get-File $Embedding (Join-Path $Models 'diarization\3dspeaker_campplus.onnx') 'CAM++ speaker embedding'
 }
 
