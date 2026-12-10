@@ -142,6 +142,7 @@ meetings/<timestamp>/
 - **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check `engine.log` in the plugin folder. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
 - **Downloading the tarball from GitHub times out**: pnpm inherits the DSH process environment; if the machine needs a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` before starting DSH, or configure `https-proxy` in `.npmrc`.
 - **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `engine.log`.
+- **Minutes time out on a long meeting**: minutes are one model call carrying the whole transcript; the budget is 300 s and can be raised with `DSH_MEETING_MINUTES_TIMEOUT_MS`. The page reports a timeout instead of spinning forever. If it happens often, lower "Minutes reasoning" from high to auto/off.
 
 ## Development
 

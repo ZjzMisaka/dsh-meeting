@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
         generateMinutes: '生成纪要',
         minutesGenerating: '生成中…',
         minutesFailed: '生成纪要失败，请稍后重试',
+        minutesTimeout: '生成超时，请稍后重试（长会议需要更久）',
         renameSpeaker: '修改姓名',
         nameBook: '名字簿',
         nameBookEmpty: '还没有保存的名字',
@@ -169,6 +170,7 @@ window.__ModuleLoader__.load({
         generateMinutes: 'Generate minutes',
         minutesGenerating: 'Generating…',
         minutesFailed: 'Could not generate minutes; try again later.',
+        minutesTimeout: 'Generation timed out; try again later (long meetings take longer).',
         renameSpeaker: 'Rename',
         nameBook: 'Name book',
         nameBookEmpty: 'No saved names yet',
@@ -299,6 +301,7 @@ window.__ModuleLoader__.load({
         generateMinutes: '議事録を生成',
         minutesGenerating: '生成中…',
         minutesFailed: '議事録の生成に失敗しました。後でもう一度お試しください。',
+        minutesTimeout: '生成がタイムアウトしました。後でもう一度お試しください（長い会議ほど時間がかかります）。',
         renameSpeaker: '名前を変更',
         nameBook: '名前帳',
         nameBookEmpty: '保存された名前はまだありません',
@@ -1045,6 +1048,7 @@ window.__ModuleLoader__.load({
         setMinutesHint('')
         const targetId = viewing ? viewing.id : null
         const before = viewing ? viewing.minutes : minutes
+        const requestedAt = Date.now()
         let response
         try {
           response = await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
@@ -1063,15 +1067,23 @@ window.__ModuleLoader__.load({
           return
         }
         let seenGenerating = false
-        for (let attempt = 0; attempt < 60; attempt++) {
+        // Minutes are one big model call; a long meeting can take a few minutes.
+        for (let attempt = 0; attempt < 450; attempt++) {
           await new Promise(resolve => setTimeout(resolve, 2000))
           let snapshot = null
           try { snapshot = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json() } catch {}
+          if (snapshot && snapshot.minutesError && (snapshot.minutesError.at ?? 0) >= requestedAt) {
+            const message = String(snapshot.minutesError.message || '')
+            setMinutesHint(/timeout/i.test(message) ? t('minutesTimeout') : t('minutesFailed'))
+            return
+          }
           if (snapshot && snapshot.minutesGenerating) seenGenerating = true
           const latest = targetId ? await refreshViewing(targetId) : await loadMinutes()
           if (snapshot && !snapshot.minutesGenerating) {
             if (seenGenerating) return
             if (latest !== null && latest !== before) return
+            // Nothing started and nothing changed: give up instead of spinning.
+            if (!seenGenerating && Date.now() - requestedAt > 30000) break
           }
         }
         setMinutesHint(t('minutesFailed'))

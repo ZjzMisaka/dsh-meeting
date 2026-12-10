@@ -143,6 +143,7 @@ meetings/<时间戳>/
 - **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：这是引擎进程没起来，浏览器连不上 `127.0.0.1:41871`，不是模型源的问题。先看插件目录下的 `engine.log`。最常见的原因是**源码目录安装（`link:`）但没有安装依赖**，日志里会出现 `Cannot find package 'ws'`；在该目录执行一次 `pnpm install --prod` 再重启插件即可。从 Release 的 tarball 安装不会遇到这个问题。
 - **从 GitHub 下载 tarball 超时**：pnpm 继承的是 DSH 进程的环境；本机需要代理时，在启动 DSH 前设置 `HTTPS_PROXY` / `HTTP_PROXY`，或在 `.npmrc` 里配置 `https-proxy`。
 - **模型下载失败或停滞**：模型由引擎里的 PowerShell 下载（走系统代理），与浏览器无关；进度显示在设置里，失败原因写入 `engine.log`。
+- **长会议生成纪要超时**：纪要是一次性的模型调用，整场转写都塞进提示词，默认预算 300 秒，可用环境变量 `DSH_MEETING_MINUTES_TIMEOUT_MS` 调大；页面会显示「生成超时」而不是一直转圈。25 分钟以内的会议通常 1–2 分钟完成；如果经常接近上限，可以在设置里把「纪要思考」从「高」降到「自动」或「关闭」。
 
 ## 开发
 

@@ -707,12 +707,18 @@ const hostModules = (() => {
     en: '## Full transcript',
   }
 
-  const llmText = async (prompt, preferred, effortChoice = 'auto') => {
+  /**
+   * Minutes are one big call over the whole transcript, so they need a far
+   * longer budget than a single subtitle translation.
+   */
+  const MINUTES_TIMEOUT_MS = Math.max(30000, Number(process.env.DSH_MEETING_MINUTES_TIMEOUT_MS) || 300000)
+
+  const llmText = async (prompt, preferred, effortChoice = 'auto', timeoutMs = MINUTES_TIMEOUT_MS) => {
     const picked = await resolveRoute(preferred)
     if (!picked) return null
     const chosen = await effortFor(picked.provider, picked.model, effortChoice)
     let out = ''
-    const deadline = Date.now() + LLM_TIMEOUT_MS
+    const deadline = Date.now() + timeoutMs
     const iterator = openIterator(ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
@@ -722,9 +728,9 @@ const hostModules = (() => {
     try {
       while (true) {
         const remaining = deadline - Date.now()
-        if (remaining <= 0) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        if (remaining <= 0) throw new Error(`llm timeout after ${timeoutMs}ms`)
         const step = await withDeadline(iterator.next(), remaining)
-        if (step === TIMED_OUT) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        if (step === TIMED_OUT) throw new Error(`llm timeout after ${timeoutMs}ms`)
         if (step.done) break
         if (step.value && step.value.type === 'text-delta') out += step.value.text
       }
@@ -841,8 +847,12 @@ const hostModules = (() => {
       if (manual) { lastMinutesRequest = request; log(`manual minutes request for ${dir}`) }
       await api('/minutes/generating', { generating: true })
       let written = false
+      let failure = ''
       try {
         written = await generateMinutes(dir, captions, settings)
+        if (!written) failure = 'the model returned nothing'
+      } catch (error) {
+        failure = String(error && error.message ? error.message : error)
       } finally {
         await api('/minutes/generating', { generating: false })
       }
@@ -851,13 +861,14 @@ const hostModules = (() => {
         record.attempts = 0
         record.retryAt = 0
       } else if (manual) {
-        log('manual minutes request failed')
+        log(`manual minutes request failed: ${failure}`)
       } else {
         record.attempts += 1
         record.retryAt = Date.now() + Math.min(30 * 60 * 1000, 30000 * Math.pow(2, record.attempts - 1))
         log(`auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`)
       }
-      if (manual) await api('/minutes/generated', { dir })
+      // The page uses the failure message to stop waiting instead of spinning.
+      if (manual) await api('/minutes/generated', { dir, ...(failure ? { error: failure } : {}) })
     } catch (error) {
       log(`minutes tick failed: ${error.message}`)
     } finally {

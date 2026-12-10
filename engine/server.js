@@ -117,7 +117,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -740,6 +740,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       expectedSpeakers: Number(settings.expectedSpeakers ?? 0),
       minutesRequest: state.minutesRequest ?? 0,
       minutesGenerating: state.minutesGenerating === true,
+      minutesError: state.minutesError ?? null,
       minutesRequestDir: state.minutesRequestDir ?? null,
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
@@ -1016,6 +1017,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       if (!dir) return send(404, { error: 'no such meeting' })
       state.minutesRequest = (state.minutesRequest ?? 0) + 1
       state.minutesRequestDir = dir
+      state.minutesError = null
       return send(202, { requested: true, dir })
     })
     return
@@ -1027,6 +1029,11 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       try {
         const payload = JSON.parse(body || '{}')
         if (!payload.dir || payload.dir === state.minutesRequestDir) state.minutesRequestDir = null
+        if (typeof payload.error === 'string' && payload.error) {
+          state.minutesError = { dir: payload.dir ?? state.dir, message: payload.error.slice(0, 300), at: Date.now() }
+        } else if (!payload.dir || state.minutesError?.dir === payload.dir) {
+          state.minutesError = null
+        }
       } catch {}
       return send(200, { ok: true })
     })
