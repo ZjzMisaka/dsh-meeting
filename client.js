@@ -1013,9 +1013,16 @@ window.__ModuleLoader__.load({
         setTimeout(() => setHighlight(null), 2200)
       }
 
-      const copy = () => {
-        const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
+      const writeClipboard = text => {
+        if (!text) return
         if (navigator.clipboard) navigator.clipboard.writeText(text)
+      }
+
+      const copyTranscript = () => writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
+
+      const copyMinutes = () => {
+        const source = viewing ? viewing.minutes : minutes
+        writeClipboard(String(source || ''))
       }
 
       const stepMatch = delta => {
@@ -1688,6 +1695,7 @@ window.__ModuleLoader__.load({
             }
           }
           if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
+          buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
         } else if (tab === 'minutes') {
           buttons.push(actionButton(
             state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'),
@@ -1695,6 +1703,7 @@ window.__ModuleLoader__.load({
             { key: 'generate', disabled: !!state.minutesGenerating },
           ))
           buttons.push(actionButton(t('refresh'), refreshMinutes, { key: 'refresh' }))
+          buttons.push(actionButton(t('copy'), copyMinutes, { key: 'copy' }))
         }
         if (buttons.length === 0) return null
         return h(React.Fragment, null, ...buttons)
@@ -1788,7 +1797,6 @@ window.__ModuleLoader__.load({
             : recording
               ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
               : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
-          h('button', { type: 'button', style: buttonStyle, onClick: copy }, t('copy')),
           h('button', {
             type: 'button', style: buttonStyle, title: t('settings'),
             onClick: () => setShowSettings(true),

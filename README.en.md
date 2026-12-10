@@ -86,7 +86,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
-- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, copy, settings); the second row holds only that tab's actions: the search box plus separate / delete speakers and refine now on the transcript tab, generate / refresh on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
+- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); the second row holds only that tab's actions: the search box plus separate / delete speakers, refine now and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
