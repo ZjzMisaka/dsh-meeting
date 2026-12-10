@@ -917,8 +917,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     const t0 = Number(url.searchParams.get('t0') ?? 0)
     const t1 = Number(url.searchParams.get('t1') ?? t0)
     if (!Number.isFinite(t0) || !Number.isFinite(t1)) return send(400, { error: 'bad range' })
-    const start = Math.max(0, Math.min(t0, t1) - 0.15)
-    const end = Math.max(t0, t1) + 0.25
+    // Half a second of lead-in and tail so the line does not start or end clipped.
+    const start = Math.max(0, Math.min(t0, t1) - 0.5)
+    const end = Math.max(t0, t1) + 0.5
     try {
       const clip = readWavClip(audio, start, end)
       res.writeHead(200, {
