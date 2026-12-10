@@ -17,6 +17,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; a caption that keeps failing is reported and can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
+| Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
 | Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
@@ -83,7 +84,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 ### The page
 
-- **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists.
+- **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
 - **Header (global)**: status, caption count, show refined, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
 - **Action bar (this meeting)**: under the tabs, it shows separate / re-separate / delete speakers, refine now, and on the minutes tab generate / refresh minutes. Progress and failures for separation, refinement and translation appear here too.

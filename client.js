@@ -90,6 +90,11 @@ window.__ModuleLoader__.load({
         speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
         playClip: '播放这句',
         stopClip: '停止播放',
+        searchPlaceholder: '搜索转写…',
+        searchNoMatch: '无匹配',
+        searchPrev: '上一个',
+        searchNext: '下一个',
+        searchClear: '清除搜索',
         settings: '设置',
         tabModels: '模型',
         tabMinutes: '纪要',
@@ -222,6 +227,11 @@ window.__ModuleLoader__.load({
         speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
         playClip: 'Play this caption',
         stopClip: 'Stop playback',
+        searchPlaceholder: 'Search transcript…',
+        searchNoMatch: 'No match',
+        searchPrev: 'Previous',
+        searchNext: 'Next',
+        searchClear: 'Clear search',
         settings: 'Settings',
         tabModels: 'Models',
         tabMinutes: 'Minutes',
@@ -354,6 +364,11 @@ window.__ModuleLoader__.load({
         speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
         playClip: 'この行を再生',
         stopClip: '再生を止める',
+        searchPlaceholder: '文字起こしを検索…',
+        searchNoMatch: '該当なし',
+        searchPrev: '前へ',
+        searchNext: '次へ',
+        searchClear: '検索をクリア',
         settings: '設定',
         tabModels: 'モデル',
         tabMinutes: '議事録',
@@ -864,6 +879,8 @@ window.__ModuleLoader__.load({
       const [nameBook, setNameBook] = React.useState([])
       const [openRefined, setOpenRefined] = React.useState({})
       const [playingId, setPlayingId] = React.useState(null)
+      const [search, setSearch] = React.useState('')
+      const [matchIndex, setMatchIndex] = React.useState(0)
       const listRef = React.useRef(null)
       const audioRef = React.useRef(null)
       const recording = state.status === 'recording'
@@ -871,6 +888,21 @@ window.__ModuleLoader__.load({
       const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
       // An engine from before the manual-separation change has no /diarize route.
       const supportsDiarize = state.diarizationRev !== undefined
+      /** Transcript search: one entry per occurrence, in reading order. */
+      const query = search.trim().toLowerCase()
+      const occurrences = []
+      if (query) {
+        for (const caption of captions) {
+          const text = String(caption.text || '').toLowerCase()
+          let at = text.indexOf(query)
+          while (at >= 0) {
+            occurrences.push({ id: caption.id, at })
+            at = text.indexOf(query, at + query.length)
+          }
+        }
+      }
+      const safeMatchIndex = occurrences.length > 0 ? Math.min(matchIndex, occurrences.length - 1) : 0
+      const currentMatchId = occurrences.length > 0 ? occurrences[safeMatchIndex].id : null
       const targets = Array.isArray(settings.translateTo)
         ? settings.translateTo
         : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
@@ -936,8 +968,15 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         const node = listRef.current
-        if (node && tab === 'transcript') node.scrollTop = node.scrollHeight
+        // While a search is active the view follows the matches, not the tail.
+        if (node && tab === 'transcript' && !query) node.scrollTop = node.scrollHeight
       }, [captions.length, tab])
+
+      React.useEffect(() => {
+        if (!query || occurrences.length === 0) return
+        const node = document.getElementById('mtg-' + occurrences[safeMatchIndex].id)
+        if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }, [matchIndex, query])
 
       const patchSettings = async patch => {
         setSettings(previous => ({ ...previous, ...patch }))
@@ -977,6 +1016,16 @@ window.__ModuleLoader__.load({
       const copy = () => {
         const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
         if (navigator.clipboard) navigator.clipboard.writeText(text)
+      }
+
+      const stepMatch = delta => {
+        if (occurrences.length === 0) return
+        setMatchIndex((safeMatchIndex + delta + occurrences.length) % occurrences.length)
+      }
+
+      const updateSearch = value => {
+        setSearch(value)
+        setMatchIndex(0)
       }
 
       /** The meeting folder id: the one being viewed, or the current one. */
@@ -1742,6 +1791,38 @@ window.__ModuleLoader__.load({
           tabButton(t('history'), 'history'),
         ),
         renderMeetingActions(),
+        tab === 'transcript' && captions.length > 0
+          ? h('div', {
+            style: {
+              display: 'flex', alignItems: 'center', gap: 8, padding: '8px 20px',
+              borderBottom: '1px solid rgba(127,127,127,.12)',
+            },
+          },
+            h('input', {
+              type: 'text',
+              value: search,
+              placeholder: t('searchPlaceholder'),
+              onChange: event => updateSearch(event.target.value),
+              onKeyDown: event => {
+                if (event.nativeEvent && event.nativeEvent.isComposing) return
+                if (event.key === 'Enter') { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1) }
+                if (event.key === 'Escape') updateSearch('')
+              },
+              style: {
+                width: 260, height: 26, borderRadius: 7, fontSize: 12, padding: '0 8px',
+                background: 'rgba(127,127,127,.10)', color: 'inherit',
+                border: '1px solid rgba(127,127,127,.3)',
+              },
+            }),
+            query
+              ? h('span', { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
+                occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'))
+              : null,
+            query ? actionButton('\u25c0', () => stepMatch(-1), { title: t('searchPrev') }) : null,
+            query ? actionButton('\u25b6', () => stepMatch(1), { title: t('searchNext') }) : null,
+            query ? actionButton('\u00d7', () => updateSearch(''), { title: t('searchClear') }) : null,
+          )
+          : null,
         h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
           tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
         ),
@@ -1769,6 +1850,29 @@ window.__ModuleLoader__.load({
           ))
       }
 
+      /** Wrap every occurrence of the query in a highlight, keeping the text intact. */
+      function highlightMatches(text) {
+        const value = String(text || '')
+        if (!query) return value
+        const lower = value.toLowerCase()
+        const parts = []
+        let last = 0
+        let at = lower.indexOf(query)
+        let key = 0
+        while (at >= 0) {
+          if (at > last) parts.push(value.slice(last, at))
+          parts.push(h('mark', {
+            key: 'm-' + key++,
+            style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
+          }, value.slice(at, at + query.length)))
+          last = at + query.length
+          at = lower.indexOf(query, last)
+        }
+        if (parts.length === 0) return value
+        if (last < value.length) parts.push(value.slice(last))
+        return parts
+      }
+
       function renderTranscript() {
         if (captions.length === 0) {
           return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
@@ -1778,7 +1882,9 @@ window.__ModuleLoader__.load({
           key: caption.id, id: 'mtg-' + caption.id,
           style: {
             display: 'flex', gap: 10, padding: '3px 6px', borderRadius: 6, alignItems: 'baseline',
-            background: highlight === caption.id ? 'rgba(76,111,255,.22)' : 'transparent',
+            background: highlight === caption.id
+              ? 'rgba(76,111,255,.22)'
+              : (currentMatchId === caption.id ? 'rgba(250,204,21,.12)' : 'transparent'),
             transition: 'background .2s',
           },
         },
@@ -1837,7 +1943,7 @@ window.__ModuleLoader__.load({
                 : (caption.speakerName || t('speaker', { n: caption.speaker }))))
             : null,
           h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', null, caption.text),
+            h('div', null, highlightMatches(caption.text)),
             ...translationLines(caption),
             caption.refined
               ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
