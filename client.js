@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
         recording: '会议录音中',
         start: '开始新会议',
         stop: '停止',
-        copy: '复制转写',
+        copy: '复制',
         refineNow: '精修本次',
         transcript: '转写',
         minutes: '纪要',
@@ -151,7 +151,7 @@ window.__ModuleLoader__.load({
         recording: 'Recording',
         start: 'New meeting',
         stop: 'Stop',
-        copy: 'Copy transcript',
+        copy: 'Copy',
         refineNow: 'Refine now',
         transcript: 'Transcript',
         minutes: 'Minutes',
@@ -288,7 +288,7 @@ window.__ModuleLoader__.load({
         recording: '録音中',
         start: '新しい会議',
         stop: '停止',
-        copy: '文字起こしをコピー',
+        copy: 'コピー',
         refineNow: '今回を精修',
         transcript: '文字起こし',
         minutes: '議事録',
@@ -1670,24 +1670,20 @@ window.__ModuleLoader__.load({
        * Actions and status for the meeting on screen. The header keeps only the
        * app-wide controls, so this panel is where “this meeting” lives.
        */
-      function renderMeetingActions() {
+      /** Buttons that act on the meeting on screen; empty on the history tab. */
+      function renderMeetingButtons() {
         if (tab === 'history' || captions.length === 0) return null
         const busy = state.diarizing || state.refining
         const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
         const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
         const minutesTab = tab === 'minutes'
-        return h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-            padding: '8px 20px', borderBottom: '1px solid rgba(127,127,127,.15)',
-            background: 'rgba(127,127,127,.04)', fontSize: 12,
-          },
-        },
+        return h(React.Fragment, null,
+          divider(),
           canDiarize ? actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow) : null,
           (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing)
             ? (confirmDiarizeDelete
               ? h(React.Fragment, null,
-                h('span', { style: { color: '#f87171' } }, t('diarizeDeleteConfirm')),
+                h('span', { style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')),
                 actionButton(t('confirm'), deleteDiarization),
                 actionButton(t('cancel'), () => setConfirmDiarizeDelete(false)))
               : actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true)))
@@ -1701,57 +1697,83 @@ window.__ModuleLoader__.load({
             )
             : null,
           minutesTab ? actionButton(t('refresh'), refreshMinutes) : null,
-          h('span', { style: { flex: 1 } }),
-          state.diarizing
-            ? h('span', { style: { color: '#f59e0b' } },
-              state.diarizeProgress && state.diarizeProgress.total > 0
-                ? t('diarizingProgress', { n: Math.min(99, Math.round(state.diarizeProgress.done / state.diarizeProgress.total * 100)) })
-                : t('diarizing'))
-            : null,
-          !state.diarizing && state.speakerQuality && state.speakerQuality.rejected
-            ? h('span', { style: { color: '#f87171' } }, t('diarizeRejected'))
-            : null,
-          speakerNote ? h('span', { style: { color: '#f87171' } }, speakerNote) : null,
-          state.refining
-            ? h('span', { style: { color: '#38bdf8' } }, t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 }))
-            : null,
-          !busy && state.skipped
-            ? h('span', { style: { opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
-            : null,
-          !recording && failedTranslations > 0
-            ? h(React.Fragment, null,
-              h('span', {
-                style: { color: '#f87171' },
-                title: failedDetail.map(item => `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`).join('\n'),
-              }, t('translatingFailed', { n: failedTranslations })),
-              h('button', { type: 'button', style: buttonStyle, onClick: retryTranslations }, t('retryTranslate')))
-            : null,
-          !recording && pendingTranslations > 0
-            ? h('span', { style: { color: '#fbbf24' } }, t('translatingPending', { n: pendingTranslations }))
-            : null,
-          minutesTab && minutesHint
-            ? h('span', { style: { color: '#f87171', maxWidth: 320 } }, minutesHint)
-            : null,
         )
       }
 
+      /** Progress, warnings and errors: one slim line, only when there is something to say. */
+      function renderStatusStrip() {
+        const busy = state.diarizing || state.refining
+        const minutesTab = tab === 'minutes'
+        const items = []
+        if (state.diarizing) {
+          items.push(h('span', { key: 'diarizing', style: { color: '#f59e0b' } },
+            state.diarizeProgress && state.diarizeProgress.total > 0
+              ? t('diarizingProgress', { n: Math.min(99, Math.round(state.diarizeProgress.done / state.diarizeProgress.total * 100)) })
+              : t('diarizing')))
+        }
+        if (!state.diarizing && state.speakerQuality && state.speakerQuality.rejected) {
+          items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
+        }
+        if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
+        if (state.refining) {
+          items.push(h('span', { key: 'refining', style: { color: '#38bdf8' } },
+            t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })))
+        }
+        if (!busy && state.skipped && state.skipped.code !== 'off') {
+          items.push(h('span', { key: 'skipped', style: { opacity: 0.6 } },
+            t('skipped', { reason: reasonText(state.skipped) })))
+        }
+        if (!recording && failedTranslations > 0) {
+          items.push(h('span', {
+            key: 'failed',
+            style: { color: '#f87171' },
+            title: failedDetail.map(item => `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`).join('\n'),
+          }, t('translatingFailed', { n: failedTranslations })))
+          items.push(h('button', { key: 'retry', type: 'button', style: buttonStyle, onClick: retryTranslations }, t('retryTranslate')))
+        }
+        if (!recording && pendingTranslations > 0) {
+          items.push(h('span', { key: 'pending', style: { color: '#fbbf24' } },
+            t('translatingPending', { n: pendingTranslations })))
+        }
+        if (minutesTab && minutesHint) {
+          items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
+        }
+        if (items.length === 0) return null
+        return h('div', {
+          style: {
+            display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+            padding: '6px 20px', borderBottom: '1px solid rgba(127,127,127,.12)',
+            background: 'rgba(127,127,127,.04)', fontSize: 12,
+          },
+        }, ...items)
+      }
+
+      const divider = () => h('span', {
+        style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
+      })
+
       return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
+        // One toolbar: identity · tabs · this meeting · global.
         h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '14px 20px', borderBottom: '1px solid rgba(127,127,127,.2)', flexWrap: 'wrap' },
+          style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderBottom: '1px solid rgba(127,127,127,.2)', flexWrap: 'wrap' },
         },
           h('span', { style: { ...dotStyle, background: recording ? '#22c55e' : '#94a3b8' } }),
           h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
-          h('span', { style: { fontSize: 12, opacity: 0.6 } },
-            t('segments', { n: captions.length }) + (state.dir ? ' · ' + String(state.dir).split(/[\\/]/).pop() : '')),
-          recording && state.remoteAudioPort
-            ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
-            : null,
+          h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
           viewing
             ? h(React.Fragment, null,
               h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('viewingHistory') + ' ' + viewing.id),
               h('button', { type: 'button', style: buttonStyle, onClick: () => setViewing(null) }, t('backToCurrent')),
             )
             : null,
+          recording && state.remoteAudioPort
+            ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
+            : null,
+          divider(),
+          tabButton(t('transcript'), 'transcript'),
+          tabButton(t('minutes'), 'minutes'),
+          tabButton(t('history'), 'history'),
+          renderMeetingButtons(),
           h('span', { style: { flex: 1 } }),
           h('label', {
             style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
@@ -1770,6 +1792,7 @@ window.__ModuleLoader__.load({
             onClick: () => setShowSettings(true),
           }, '\u2699 ' + t('settings')),
         ),
+        renderStatusStrip(),
         state.models && !state.models.core
           ? h('div', {
             style: {
@@ -1785,12 +1808,6 @@ window.__ModuleLoader__.load({
         h('datalist', { id: 'speaker-names' },
           nameBook.map(name => h('option', { key: name, value: name })),
         ),
-        h('div', { style: { display: 'flex', gap: 4, padding: '10px 20px 0' } },
-          tabButton(t('transcript'), 'transcript'),
-          tabButton(t('minutes'), 'minutes'),
-          tabButton(t('history'), 'history'),
-        ),
-        renderMeetingActions(),
         tab === 'transcript' && captions.length > 0
           ? h('div', {
             style: {
@@ -1830,6 +1847,7 @@ window.__ModuleLoader__.load({
         renderSpeakerMenu(),
         h('div', { style: { padding: '6px 20px', borderTop: '1px solid rgba(127,127,127,.2)', fontSize: 11, opacity: 0.55, display: 'flex', gap: 14 } },
           h('span', null, t('engineLabel', { port: PORT })),
+          state.dir ? h('span', null, String(state.dir).split(/[\\/]/).pop()) : null,
           h('span', null, t('overlayOn')),
         ),
       )

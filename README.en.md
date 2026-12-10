@@ -86,8 +86,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
-- **Header (global)**: status, caption count, show refined, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
-- **Action bar (this meeting)**: under the tabs, it shows separate / re-separate / delete speakers, refine now, and on the minutes tab generate / refresh minutes. Progress and failures for separation, refinement and translation appear here too.
+- **Toolbar**: one row, grouped — status and caption count · tabs (transcript / minutes / history) · this meeting's actions (separate / delete speakers, refine now, and on the minutes tab generate / refresh) · global controls (show refined, start/stop, copy, settings). Progress and warnings appear in a thin status line below only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
