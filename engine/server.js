@@ -1329,7 +1329,46 @@ function loadLatestMeeting() {
   } catch { /* no previous meeting */ }
 }
 
+/**
+ * Older minutes ended with a transcript block the engine appended itself.
+ * New minutes are text only, so drop that block where it is provably ours:
+ * the legacy heading immediately followed by our `<a id="sNNNN">` lines.
+ */
+function stripLegacyTranscriptBlock(text) {
+  const headings = ['## 全文转写', '## 全文文字起こし', '## Full transcript']
+  for (const heading of headings) {
+    const marker = `\n${heading}\n`
+    const at = text.indexOf(marker)
+    if (at < 0) continue
+    const rest = text.slice(at + marker.length).replace(/^\s*\n/, '')
+    if (!/^<a id="s\d{4}"><\/a>/.test(rest)) continue
+    return `${text.slice(0, at).replace(/\s+$/, '')}\n`
+  }
+  return null
+}
+
+/** One-time cleanup of the minutes files written by older versions. */
+function migrateMinutes() {
+  let changed = 0
+  try {
+    for (const entry of readdirSync(ROOT, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[0-9]{8}-[0-9]{6}$/.test(entry.name)) continue
+      const file = join(ROOT, entry.name, 'minutes.md')
+      if (!existsSync(file)) continue
+      try {
+        const text = readFileSync(file, 'utf8')
+        const stripped = stripLegacyTranscriptBlock(text)
+        if (stripped === null) continue
+        writeFileSync(file, stripped)
+        changed += 1
+      } catch {}
+    }
+  } catch {}
+  if (changed > 0) console.log(`[engine] removed the legacy transcript block from ${changed} minutes file(s)`)
+}
+
 loadLatestMeeting()
+migrateMinutes()
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, host_modules=${hostModulesDir() || 'none'})`)

@@ -697,15 +697,10 @@ const hostModules = (() => {
   const minutesTimer = setInterval(() => { void minutesTick() }, 4000)
   ctx.effect(() => () => clearInterval(minutesTimer), 'meeting: minutes loop')
 
-  // —— Automatic minutes: once a meeting is finalized, summarize it and append the transcript. ——
+  // —— Automatic minutes: once a meeting is finalized, summarize it. ——
   // Per meeting: attempts, backoff timestamp and whether minutes exist.
   const minutesState = new Map()
   const LANGUAGE_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
-  const SECTION = {
-    zh: '## 全文转写',
-    ja: '## 全文文字起こし',
-    en: '## Full transcript',
-  }
 
   /**
    * Minutes are one big call over the whole transcript, so they need a far
@@ -763,15 +758,17 @@ const hostModules = (() => {
     const prompt = [
       'You write meeting minutes from a transcript.',
       'Transcript lines look like: [s0001 00:12] 发言人1: text',
-      `Write the minutes in ${languageName}, as Markdown with exactly these sections:`,
+      `Write the minutes in ${languageName}, as Markdown with exactly these sections, in this order:`,
       '# <short descriptive title>',
+      '## <Brief> — one short paragraph (2–4 sentences) saying what the meeting was about, who took part and the context',
       '## <Summary> — bullets, every bullet ends with one or more [mm:ss](#s0001) links',
       '## <Decisions> — a Markdown table with the decision and its citation links',
       '## <Action items> — a Markdown table: task | owner | due | citation links',
       '## <Open questions> — bullets with citation links',
-      'Rules: cite only segment ids that appear in the transcript; never invent ids or names;',
-      'use "—" when an owner or due date was not stated; no sections other than the four above;',
-      `write the four section headings in ${languageName} too`,
+      'Rules: the brief is plain prose, not bullets; cite only segment ids that appear in the transcript; never invent ids or names;',
+      'use "—" when an owner or due date was not stated; no sections other than the five above;',
+      `write the five section headings in ${languageName} too`,
+      'Do not append the transcript itself: the file is the minutes only.',
       'When a line names its speaker, keep that name; do not renumber speakers.',
       ...(extraPrompt
         ? [
@@ -791,14 +788,7 @@ const hostModules = (() => {
 
     const summary = await llmText(prompt, settings.minutesModel, settings.minutesEffort)
     if (!summary) return false
-    const heading = SECTION[language] ?? SECTION.zh
-    const transcript = captions.map(caption => {
-      const speaker = caption.speakerName
-        ? ` ${caption.speakerName}：`
-        : caption.speaker ? ` 发言人${caption.speaker}：` : ' '
-      return `<a id="${caption.id}"></a>[${fmt(caption.t0)}](#${caption.id})${speaker}${caption.text}`
-    }).join('\n')
-    writeFileSync(join(dir, 'minutes.md'), `${summary}\n\n${heading}\n\n${transcript}\n`)
+    writeFileSync(join(dir, 'minutes.md'), `${summary}\n`)
     log(`minutes written for ${dir}`)
     return true
   }
@@ -902,7 +892,7 @@ const hostModules = (() => {
 
   ctx.tools.register(defineTool({
     name: 'meeting_transcript',
-    description: 'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a summary section and a full transcript section, and link every summary bullet to its segment like [00:12:34](#s0012).',
+    description: 'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a short brief paragraph, then summary, decisions, action items and open questions, and link every bullet to its segment like [00:12:34](#s0012). Do not paste the transcript into minutes.md.',
     parameters: {
       limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
       id: { type: 'string', description: 'Meeting id (YYYYMMDD-HHMMSS). Omit to read the current meeting.' },

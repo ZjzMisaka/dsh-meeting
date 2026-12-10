@@ -19,7 +19,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
-| Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
+| Automatic minutes | A short brief, then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
@@ -28,7 +28,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 
 | Meeting page | Minutes |
 |---|---|
-| ![Meeting page: transcript, translation and speakers](docs/main.png) | ![Minutes: summary, decisions, actions and the full transcript](docs/minutes.png) |
+| ![Meeting page: transcript, translation and speakers](docs/main.png) | ![Minutes: brief, summary, decisions and actions](docs/minutes.png) |
 
 ## Install
 
@@ -85,7 +85,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 ### The page
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
-- **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
+- **Minutes**: brief, summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
 - **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); the second row holds only that tab's actions: the search box plus separate / delete speakers, refine now and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
@@ -127,7 +127,7 @@ meetings/<timestamp>/
   speakers.json          speaker result: count, quality (silhouette, largest share), per-speaker totals
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              start time, duration, caption count
-  minutes.md             minutes + transcript, with #sNNNN anchors
+  minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
 ```
 
 ## Accuracy and limits
