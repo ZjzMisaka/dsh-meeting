@@ -1667,28 +1667,28 @@ window.__ModuleLoader__.load({
         else void loadMinutes()
       }
 
-      /** Buttons that act on the meeting on screen; empty on the history tab. */
+      /** Only the actions that belong to the tab on screen. */
       function renderMeetingButtons() {
         if (tab === 'history' || captions.length === 0) return null
-        const busy = state.diarizing || state.refining
-        const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
-        const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
-        const minutesTab = tab === 'minutes'
         const buttons = []
-        if (canDiarize) {
-          buttons.push(actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }))
-        }
-        if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
-          if (confirmDiarizeDelete) {
-            buttons.push(h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')))
-            buttons.push(actionButton(t('confirm'), deleteDiarization, { key: 'confirm' }))
-            buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
-          } else {
-            buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
+        if (tab === 'transcript') {
+          const busy = state.diarizing || state.refining
+          const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
+          const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
+          if (canDiarize) {
+            buttons.push(actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }))
           }
-        }
-        if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
-        if (minutesTab) {
+          if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
+            if (confirmDiarizeDelete) {
+              buttons.push(h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')))
+              buttons.push(actionButton(t('confirm'), deleteDiarization, { key: 'confirm' }))
+              buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
+            } else {
+              buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
+            }
+          }
+          if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
+        } else if (tab === 'minutes') {
           buttons.push(actionButton(
             state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'),
             requestMinutes,
