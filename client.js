@@ -86,6 +86,8 @@ window.__ModuleLoader__.load({
         speakerNew: '新建',
         speakerClear: '未确定',
         speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
+        playClip: '播放这句',
+        stopClip: '停止播放',
         settings: '设置',
         tabModels: '模型',
         tabMinutes: '纪要',
@@ -214,6 +216,8 @@ window.__ModuleLoader__.load({
         speakerNew: 'New',
         speakerClear: 'Unknown',
         speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
+        playClip: 'Play this caption',
+        stopClip: 'Stop playback',
         settings: 'Settings',
         tabModels: 'Models',
         tabMinutes: 'Minutes',
@@ -342,6 +346,8 @@ window.__ModuleLoader__.load({
         speakerNew: '新規',
         speakerClear: '未定',
         speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
+        playClip: 'この行を再生',
+        stopClip: '再生を止める',
         settings: '設定',
         tabModels: 'モデル',
         tabMinutes: '議事録',
@@ -851,7 +857,9 @@ window.__ModuleLoader__.load({
       const [renaming, setRenaming] = React.useState(null)
       const [nameBook, setNameBook] = React.useState([])
       const [openRefined, setOpenRefined] = React.useState({})
+      const [playingId, setPlayingId] = React.useState(null)
       const listRef = React.useRef(null)
+      const audioRef = React.useRef(null)
       const recording = state.status === 'recording'
       const captions = viewing ? viewing.captions : (state.captions || [])
       const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
@@ -964,6 +972,54 @@ window.__ModuleLoader__.load({
         const text = captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n')
         if (navigator.clipboard) navigator.clipboard.writeText(text)
       }
+
+      /** The meeting folder id: the one being viewed, or the current one. */
+      const clipMeetingId = () => {
+        if (viewing) return viewing.id
+        if (!state.dir) return null
+        return String(state.dir).split(/[\\/]/).pop() || null
+      }
+
+      const stopPlayback = () => {
+        const audio = audioRef.current
+        if (audio) {
+          audio.onended = null
+          audio.onerror = null
+          try { audio.pause() } catch {}
+          audio.removeAttribute?.('src')
+          try { audio.load() } catch {}
+        }
+        audioRef.current = null
+        setPlayingId(null)
+      }
+
+      /** Play one caption; the engine slices the recording so the line ends by itself. */
+      const playCaption = caption => {
+        if (playingId === caption.id) { stopPlayback(); return }
+        const id = clipMeetingId()
+        if (!id) return
+        stopPlayback()
+        const url = `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip`
+          + `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
+        const audio = new Audio(url)
+        audioRef.current = audio
+        audio.onended = () => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } }
+        audio.onerror = () => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } }
+        setPlayingId(caption.id)
+        const started = audio.play()
+        if (started && typeof started.catch === 'function') {
+          started.catch(() => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } })
+        }
+      }
+
+      React.useEffect(() => {
+        stopPlayback()
+        return () => {
+          const audio = audioRef.current
+          if (audio) { try { audio.pause() } catch {} }
+          audioRef.current = null
+        }
+      }, [viewing && viewing.id, state.dir])
 
       const loadRegistry = async () => {
         try {
@@ -1681,9 +1737,22 @@ window.__ModuleLoader__.load({
             transition: 'background .2s',
           },
         },
-          h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55, fontVariantNumeric: 'tabular-nums' } }, fmtTime(caption.t0)),
+          h('button', {
+            type: 'button',
+            title: playingId === caption.id ? t('stopClip') : t('playClip'),
+            onClick: () => playCaption(caption),
+            style: {
+              flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 3,
+              border: 'none', background: 'transparent', color: 'inherit', font: 'inherit',
+              padding: 0, cursor: 'pointer', fontSize: 11, fontVariantNumeric: 'tabular-nums',
+              opacity: playingId === caption.id ? 0.95 : 0.55,
+            },
+          },
+            h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '\u25a0' : '\u25b6'),
+            fmtTime(caption.t0),
+          ),
           h('span', { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } }, caption.id),
-          (caption.speaker != null || caption.speakerConfidence === 0)
+          (caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0)
             ? (renaming && renaming.id === caption.id
               ? h('input', {
                 autoFocus: true,

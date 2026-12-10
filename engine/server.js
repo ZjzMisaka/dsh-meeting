@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
-import { readWav, WavWriter } from './lib/wav.js'
+import { readWav, readWavClip, WavWriter } from './lib/wav.js'
 import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
 import { transcribeWithWhisper, assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
@@ -453,7 +453,8 @@ async function startDiarization(dir) {
       if (!assignment) continue
       if (assignment.speaker == null) {
         delete caption.speaker
-        delete caption.speakerConfidence
+        // 0 means "we could not tell"; the page shows a faint “unknown” chip for it.
+        caption.speakerConfidence = 0
       } else {
         caption.speaker = assignment.speaker
         caption.speakerConfidence = Number(assignment.confidence.toFixed(2))
@@ -905,6 +906,32 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         .map(entry => entry.name)
     } catch {}
     return send(200, { meetings: ids.sort().reverse().map(meetingSummary) })
+  }
+  // Playback of one caption: only the requested span is read and returned.
+  if (url.pathname.startsWith('/meetings/') && url.pathname.endsWith('/clip') && req.method === 'GET') {
+    const id = decodeURIComponent(url.pathname.slice('/meetings/'.length, -'/clip'.length))
+    const dir = meetingDir(id)
+    if (!dir) return send(404, { error: 'no such meeting' })
+    const audio = join(dir, 'audio.wav')
+    if (!existsSync(audio)) return send(404, { error: 'no audio' })
+    const t0 = Number(url.searchParams.get('t0') ?? 0)
+    const t1 = Number(url.searchParams.get('t1') ?? t0)
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return send(400, { error: 'bad range' })
+    const start = Math.max(0, Math.min(t0, t1) - 0.15)
+    const end = Math.max(t0, t1) + 0.25
+    try {
+      const clip = readWavClip(audio, start, end)
+      res.writeHead(200, {
+        'content-type': 'audio/wav',
+        'content-length': clip.buffer.length,
+        'access-control-allow-origin': '*',
+        'cache-control': 'no-store',
+      })
+      return res.end(clip.buffer)
+    } catch (error) {
+      console.error('[engine] clip failed:', error.message)
+      return send(400, { error: 'cannot read audio' })
+    }
   }
   if (url.pathname.startsWith('/meetings/') && req.method === 'GET') {
     const id = decodeURIComponent(url.pathname.slice('/meetings/'.length))

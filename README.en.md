@@ -16,6 +16,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; a caption that keeps failing is reported and can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
+| Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
 | Automatic minutes | Summary, decisions, action items, open questions plus the full transcript; every bullet links back to its line |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
@@ -82,7 +83,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 ### The page
 
-- **Transcript**: time, segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists.
+- **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists.
 - **Minutes**: summary, decisions, action items, open questions, then the full transcript; anchors jump inside the page.
 - **Header**: status, caption count, show refined, refine now, separate/re-separate/delete speakers, start/stop, copy transcript, settings; translation targets and models live in the settings dialog.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
