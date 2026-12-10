@@ -55,6 +55,11 @@ for (const language of languages) {
   if (keys !== reference) throw new Error(`${language} keys differ from zh`)
 }
 
+// Every literal t('key') must exist; a typo otherwise renders the raw key.
+const used = new Set([...code.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map(match => match[1]))
+const missing = [...used].filter(key => !(key in dictionaries.zh))
+if (missing.length > 0) throw new Error(`missing dictionary keys: ${missing.join(', ')}`)
+
 const byName = (name) => registrations.find(r => r.options && r.options.name === name)
 const page = byName('main')
 if (!page || page.options.key !== 'meeting') throw new Error('missing main page registration')
