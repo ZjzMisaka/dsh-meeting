@@ -99,23 +99,87 @@ const hostModules = (() => {
     child = null
   }, 'meeting: engine lifecycle')
 
-  // —— Live translation: one caption per tick, every missing target in one call. ——
+  // —— Live translation ——
+  // The engine owns the queue: every caption of the meeting, the configured targets
+  // and the languages still missing. This half sends work to the model and reports
+  // the captions it stops retrying.
   let route = null
   let lastDir = null
+  let lastStatus = null
+  let lastTargets = ''
+  let lastRetry = 0
   let busy = false
+  let batchBusy = false
   const inFlight = new Set()
+  /** Attempts per caption, cleared when a new phase or a new target set starts. */
   const retries = new Map()
-  let lastMaxSeq = 0
+  /** Captions this half stopped retrying; reported to the engine for the page. */
+  const failed = new Map()
   let tickTimer = null
+  let progressTimer = null
+  let reportedProgress = ''
+  let lastTickError = ''
+  let lastTickErrorAt = 0
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
   /** Only slower-than-usual calls keep a timing line; the rest stay quiet. */
   const SLOW_LLM_MS = 1500
+  const TRANSLATE_CONCURRENCY = 4
+  const BACKFILL_BATCH = 4
+  const BACKFILL_CHARS = 700
+  const QUEUE_LIMIT = 64
+  const QUEUE_NEWEST = 8
+  /** Attempts allowed per caption before it is reported as failed. */
+  const MAX_ATTEMPTS = 3
+  /** Upper bound for one model call; `ctx.llm.stream` has no timeout of its own. */
+  const LLM_TIMEOUT_MS = Math.max(2000, Number(process.env.DSH_MEETING_TRANSLATE_TIMEOUT_MS) || 30000)
   const log = (message) => {
     console.log('[dsh-meeting] ' + message)
     try {
       appendFileSync(join(LOG_DIR, `translate-${dayStamp()}.log`), `${new Date().toISOString()} ${message}\n`)
     } catch {}
+  }
+
+  const timeoutSignal = ms => (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined)
+
+  /** POST a command to the engine. */
+  const api = async (path, body) => {
+    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+      method: 'POST',
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: timeoutSignal(15000),
+    })
+    if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
+    return response.json()
+  }
+
+  const status = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${PORT}/state`, { signal: timeoutSignal(10000) })
+      return await response.json()
+    } catch {
+      return { status: 'offline', captions: [], count: 0, dir: null }
+    }
+  }
+
+  /** Resolve after `ms`, or settle a sentinel so a stalled stream cannot hang a call. */
+  const TIMED_OUT = Symbol('timed-out')
+  const withDeadline = (value, ms) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(TIMED_OUT), ms)
+    Promise.resolve(value).then(
+      result => { clearTimeout(timer); resolve(result) },
+      error => { clearTimeout(timer); reject(error) },
+    )
+  })
+
+  /** Accepts the async iterable `ctx.llm.stream` returns, or a sync one. */
+  const openIterator = (source) => {
+    if (source && typeof source[Symbol.asyncIterator] === 'function') return source[Symbol.asyncIterator]()
+    if (source && typeof source[Symbol.iterator] === 'function') return source[Symbol.iterator]()
+    throw new Error('llm.stream did not return an iterable')
   }
 
   let routes = []
@@ -221,20 +285,37 @@ const hostModules = (() => {
     let firstTextAt = 0
     let usage = null
     const startedAt = Date.now()
-    for await (const chunk of ctx.llm.stream({
+    const deadline = startedAt + LLM_TIMEOUT_MS
+    const iterator = openIterator(ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
       ...(chosen ? { reasoningEffort: chosen } : {}),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    })) {
-      if (chunk.type === 'text-delta') {
-        if (firstTextAt === 0) firstTextAt = Date.now()
-        out += chunk.text
-      } else if (chunk.type === 'reasoning-delta') {
-        reasoningChars += chunk.text.length
-      } else if (chunk.type === 'usage') {
-        usage = chunk.usage
+    }))
+    try {
+      while (true) {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        const step = await withDeadline(iterator.next(), remaining)
+        if (step === TIMED_OUT) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        if (step.done) break
+        const chunk = step.value
+        if (!chunk) continue
+        if (chunk.type === 'text-delta') {
+          if (firstTextAt === 0) firstTextAt = Date.now()
+          out += chunk.text
+        } else if (chunk.type === 'reasoning-delta') {
+          reasoningChars += chunk.text.length
+        } else if (chunk.type === 'usage') {
+          usage = chunk.usage
+        }
       }
+    } finally {
+      // Let a timed-out provider stream stop; never await it, it may be the one stuck.
+      try {
+        const closing = iterator.return?.()
+        if (closing && typeof closing.catch === 'function') closing.catch(() => {})
+      } catch {}
     }
     const finishedAt = Date.now()
     const total = finishedAt - startedAt
@@ -263,7 +344,7 @@ const hostModules = (() => {
         ? [
           '',
           'Earlier subtitles from the same meeting are context only. Do not translate or repeat them; use them to resolve references and keep terminology consistent.',
-          ...context.map(item => `- ${item.text}`),
+          ...context.map(text => `- ${text}`),
           '',
           'Subtitle to translate:',
         ]
@@ -282,7 +363,7 @@ const hostModules = (() => {
 
   /** Backfill only: several subtitles in one request. */
   const translateBatch = async (group, preferred, effort = 'off') => {
-    const lines = group.map(item => `[${item.caption.id}] (targets: ${item.missing.join(', ')}) ${item.caption.text}`)
+    const lines = group.map(item => `[${item.id}] (targets: ${item.missing.join(', ')}) ${item.text}`)
     const prompt = [
       'Translate these meeting subtitles. Each line starts with the subtitle id and its target languages.',
       'Reply with ONLY a JSON object keyed by subtitle id; each value is an object with exactly those languages.',
@@ -292,53 +373,138 @@ const hostModules = (() => {
       '',
       ...lines,
     ].join('\n')
-    const parsed = await askJson(prompt, preferred, { effort, label: `batch:${group.map(item => item.caption.id).join(',')}` })
+    const parsed = await askJson(prompt, preferred, { effort, label: `batch:${group.map(item => item.id).join(',')}` })
     if (!parsed) return null
     const results = []
     for (const item of group) {
-      const entry = parsed[item.caption.id]
+      const entry = parsed[item.id]
       if (!entry || typeof entry !== 'object') continue
       const values = {}
       for (const lang of item.missing) {
         const value = entry[lang]
         if (typeof value === 'string' && value.trim()) values[lang] = value.trim()
       }
-      if (Object.keys(values).length > 0) results.push({ caption: item.caption, values })
+      if (Object.keys(values).length > 0) results.push({ id: item.id, values })
     }
     return results.length > 0 ? results : null
   }
 
   const postTranslations = async items => {
-    await fetch(`http://127.0.0.1:${PORT}/translations`, {
+    const response = await fetch(`http://127.0.0.1:${PORT}/translations`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ items }),
+      signal: timeoutSignal(15000),
     })
+    if (!response.ok) throw new Error(`engine rejected translations (${response.status})`)
+    const value = await response.json().catch(() => ({}))
+    const applied = Number(value.applied ?? 0)
+    const ids = Array.isArray(value.ids)
+      ? new Set(value.ids)
+      : (applied >= items.length ? new Set(items.map(item => item.id)) : new Set())
+    return { applied, ids }
   }
 
-  const scheduleRetry = (caption, attempts) => {
-    retries.set(caption.id, { attempts, nextAt: Date.now() + Math.min(30000, 2000 * Math.pow(2, attempts)) })
+  /** Push the current give-up list to the engine. */
+  const reportProgress = (delay = 150) => {
+    if (progressTimer) return
+    progressTimer = setTimeout(() => {
+      progressTimer = null
+      const payload = { dir: lastDir, failed: [...failed.values()] }
+      const signature = JSON.stringify(payload)
+      if (signature === reportedProgress) return
+      reportedProgress = signature
+      void api('/translate/progress', payload).catch(() => {})
+    }, delay)
   }
 
-  const translateOne = async (caption, missing, preferred, effort = 'off', context = []) => {
-    const previous = retries.get(caption.id)?.attempts ?? 0
+  /** Record one failed attempt; the last one moves the caption to the failed list. */
+  const noteFailure = (item, reason) => {
+    const attempts = (retries.get(item.id)?.attempts ?? 0) + 1
+    if (attempts < MAX_ATTEMPTS) {
+      retries.set(item.id, { attempts, nextAt: Date.now() + Math.min(30000, 2000 * Math.pow(2, attempts)) })
+      return
+    }
+    retries.delete(item.id)
+    failed.set(item.id, { id: item.id, langs: [...item.missing], reason: String(reason).slice(0, 120) })
+    log(`giving up on ${item.id} after ${attempts} attempts: ${reason}`)
+    reportProgress()
+  }
+
+  const noteSuccess = id => {
+    retries.delete(id)
+    if (failed.delete(id)) reportProgress()
+  }
+
+  const translateOne = async (item, preferred, effort = 'off') => {
     try {
-      const translated = await translateTargets(caption.text, missing, preferred, caption.id, effort, context)
-      if (!translated) { scheduleRetry(caption, previous + 1); return false }
-      retries.delete(caption.id)
-      await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: caption.id, lang, text })))
-      log(`translated ${caption.id} → ${Object.keys(translated).join(',')}`)
+      const translated = await translateTargets(item.text, item.missing, preferred, item.id, effort, item.context ?? [])
+      if (!translated) { noteFailure(item, 'no translation in the reply'); return false }
+      const stored = await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: item.id, lang, text })))
+      // Only count a translation the engine actually stored.
+      if (stored.applied === 0) { noteFailure(item, 'the engine did not store it'); return false }
+      noteSuccess(item.id)
+      log(`translated ${item.id} → ${Object.keys(translated).join(',')}`)
       return true
     } catch (error) {
-      scheduleRetry(caption, previous + 1)
-      log(`translation failed for ${caption.id}: ${error.message}`)
+      log(`translation failed for ${item.id}: ${error.message}`)
+      noteFailure(item, error.message)
       return false
     }
   }
 
-  const TRANSLATE_CONCURRENCY = 4
-  const BACKFILL_BATCH = 4
-  const BACKFILL_CHARS = 700
+  /** Enough of the old /state shape to build a queue for an engine without /translate/queue. */
+  const legacyQueue = async () => {
+    const value = await status()
+    const targets = Array.isArray(value.translateTo) ? value.translateTo : []
+    const captions = []
+    for (const caption of value.captions ?? []) {
+      if (!caption.text) continue
+      const existing = caption.translations ?? {}
+      const missing = targets.filter(lang => lang !== caption.lang && !existing[lang])
+      if (missing.length === 0) continue
+      captions.push({ id: caption.id, seq: caption.seq, lang: caption.lang, text: caption.text, missing, context: [] })
+    }
+    return {
+      dir: value.dir,
+      status: value.status,
+      maxSeq: (value.captions ?? []).reduce((max, caption) => Math.max(max, Number(caption.seq) || 0), 0),
+      targets,
+      translateModel: value.translateModel,
+      translateEffort: value.translateEffort,
+      overlayLines: value.overlayLines,
+      retry: value.translateRetry ?? 0,
+      captions,
+    }
+  }
+
+  let legacyQueueWarned = false
+
+  /** Reads the pending queue from the engine. */
+  const fetchQueue = async () => {
+    const response = await fetch(`http://127.0.0.1:${PORT}/translate/queue?limit=${QUEUE_LIMIT}&newest=${QUEUE_NEWEST}`, {
+      signal: timeoutSignal(10000),
+    })
+    if (response.ok) return response.json()
+    if (response.status !== 404) throw new Error(`queue ${response.status}`)
+    // Engine without /translate/queue: build the queue from the /state window.
+    if (!legacyQueueWarned) {
+      legacyQueueWarned = true
+      log('engine has no /translate/queue; falling back to the /state caption window')
+    }
+    return legacyQueue()
+  }
+
+  const attemptsOf = id => retries.get(id)?.attempts ?? 0
+
+  /** Clears the attempt budget for a new phase, a new target set or a manual retry. */
+  const resetAttempts = (why) => {
+    if (retries.size === 0 && failed.size === 0) return
+    retries.clear()
+    failed.clear()
+    log(`translation retry budget reset (${why})`)
+    reportProgress()
+  }
 
   const scheduleTick = (delay = 80) => {
     if (tickTimer) clearTimeout(tickTimer)
@@ -353,114 +519,133 @@ const hostModules = (() => {
     if (busy) return
     busy = true
     try {
-      const state = await (await fetch(`http://127.0.0.1:${PORT}/state`)).json()
+      const queue = await fetchQueue()
       const now = Date.now()
-      if (state.dir !== lastDir) {
-        lastDir = state.dir
+      const retry = Number(queue.retry ?? 0)
+      const targets = Array.isArray(queue.targets) ? queue.targets : []
+      const signature = targets.join(',')
+      if (queue.dir !== lastDir) {
+        lastDir = queue.dir ?? null
+        lastStatus = queue.status ?? null
+        lastTargets = signature
+        lastRetry = retry
         inFlight.clear()
         retries.clear()
-        lastMaxSeq = 0
+        failed.clear()
+        reportedProgress = ''
+        log(`translation attached to ${String(lastDir ?? '(no meeting)').split(/[\\/]/).pop()}`)
+        reportProgress()
       }
-      const targets = Array.isArray(state.translateTo) ? state.translateTo : []
+      if (retry !== lastRetry) {
+        lastRetry = retry
+        resetAttempts('manual retry')
+      }
+      if (signature !== lastTargets) {
+        lastTargets = signature
+        resetAttempts('targets changed')
+      }
+      const phase = queue.status ?? null
+      if (lastStatus === 'recording' && phase !== 'recording') resetAttempts('meeting ended')
+      lastStatus = phase
       if (targets.length === 0) return
-      const effort = state.translateEffort ?? 'off'
-      const captions = state.captions ?? []
-      const maxSeq = captions.length > 0 ? captions[captions.length - 1].seq : 0
-      if (maxSeq > lastMaxSeq) lastMaxSeq = maxSeq
-      // Context is a bounded slice of the captions still in /state: newest
-      // first, never the caption itself, capped by characters.
-      const contextCount = Math.max(0, Math.min(5, Number(state.translateContext ?? 0) || 0))
-      const contextFor = caption => {
-        if (contextCount === 0) return []
-        const picked = []
-        let chars = 0
-        for (let index = captions.length - 1; index >= 0 && picked.length < contextCount; index--) {
-          const item = captions[index]
-          if (!item.text || item.seq >= caption.seq) continue
-          if (picked.length > 0 && chars + item.text.length > 800) break
-          picked.unshift(item)
-          chars += item.text.length
-        }
-        return picked
-      }
 
+      const visibleRows = Math.max(2, Math.min(5, Number(queue.overlayLines) || 3))
+      const maxSeq = Number(queue.maxSeq ?? 0)
       const pending = []
-      for (const caption of captions) {
-        if (!caption.text || inFlight.has(caption.id)) continue
-        const existing = caption.translations ?? {}
-        const missing = targets.filter(lang => lang !== caption.lang && !existing[lang])
-        if (missing.length === 0) continue
-        const retry = retries.get(caption.id)
-        if (retry && retry.attempts >= 3) continue
-        if (retry && retry.nextAt > now) continue
-        pending.push({ caption, missing, attempts: retry ? retry.attempts : 0 })
+      for (const item of queue.captions ?? []) {
+        if (!item || typeof item.id !== 'string' || !item.text) continue
+        if (inFlight.has(item.id) || failed.has(item.id)) continue
+        const backoff = retries.get(item.id)
+        if (backoff && backoff.nextAt > now) continue
+        pending.push(item)
       }
       if (pending.length === 0) return
 
-      if (state.status === 'recording') {
+      if (phase === 'recording') {
         const dispatch = item => {
-          inFlight.add(item.caption.id)
-          void translateOne(item.caption, item.missing, state.translateModel, effort, contextFor(item.caption)).finally(() => {
-            inFlight.delete(item.caption.id)
+          inFlight.add(item.id)
+          void translateOne(item, queue.translateModel, queue.translateEffort).finally(() => {
+            inFlight.delete(item.id)
             scheduleTick(0)
           })
         }
         const free = TRANSLATE_CONCURRENCY - inFlight.size
-        const visibleRows = Math.max(2, Math.min(5, Number(state.overlayLines) || 3))
         const oldestVisible = maxSeq - visibleRows + 1
-        const visible = pending.filter(item => item.caption.seq >= oldestVisible)
+        const visible = pending.filter(item => item.seq >= oldestVisible)
         // Captions still on screen fill every free slot immediately.
         if (free > 0 && visible.length > 0) {
-          visible.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+          visible.sort((a, b) => (attemptsOf(a.id) - attemptsOf(b.id)) || (b.seq - a.seq))
           const take = Math.min(free, visible.length)
           for (let index = 0; index < take; index++) dispatch(visible[index])
           return
         }
         // Off-screen captions are deferred until the whole pool is idle, then one at a time.
-        if (inFlight.size === 0 && pending.length > 0) {
-          pending.sort((a, b) => (a.attempts - b.attempts) || (b.caption.seq - a.caption.seq))
+        if (inFlight.size === 0) {
+          pending.sort((a, b) => (attemptsOf(a.id) - attemptsOf(b.id)) || (b.seq - a.seq))
           dispatch(pending[0])
         }
         return
       }
 
-      if (inFlight.size > 0) return
+      if (batchBusy) return
       // Backfill: oldest first, a few subtitles per request.
-      pending.sort((a, b) => a.caption.seq - b.caption.seq)
+      pending.sort((a, b) => a.seq - b.seq)
       const group = []
       let chars = 0
       for (const item of pending) {
-        if (group.length >= BACKFILL_BATCH || chars + item.caption.text.length > BACKFILL_CHARS) break
+        if (group.length >= BACKFILL_BATCH) break
+        // A caption longer than the character budget is still sent on its own.
+        if (group.length > 0 && chars + item.text.length > BACKFILL_CHARS) break
         group.push(item)
-        chars += item.caption.text.length
+        chars += item.text.length
       }
       if (group.length === 0) return
       if (group.length === 1) {
-        inFlight.add(group[0].caption.id)
-        void translateOne(group[0].caption, group[0].missing, state.translateModel, effort, contextFor(group[0].caption)).finally(() => {
-          inFlight.delete(group[0].caption.id)
+        const item = group[0]
+        inFlight.add(item.id)
+        void translateOne(item, queue.translateModel, queue.translateEffort).finally(() => {
+          inFlight.delete(item.id)
           scheduleTick(0)
         })
         return
       }
-      for (const item of group) inFlight.add(item.caption.id)
+      batchBusy = true
+      for (const item of group) inFlight.add(item.id)
       void (async () => {
         try {
-          const results = await translateBatch(group, state.translateModel, effort)
-          if (results) {
-            for (const result of results) retries.delete(result.caption.id)
-            await postTranslations(results.flatMap(result => Object.entries(result.values).map(([lang, text]) => ({ id: result.caption.id, lang, text }))))
-            log(`translated ${results.map(result => result.caption.id).join(',')} (backfill)`)
-          } else {
-            for (const item of group) await translateOne(item.caption, item.missing, state.translateModel, effort, contextFor(item.caption))
+          const results = await translateBatch(group, queue.translateModel, queue.translateEffort)
+          if (!results) {
+            for (const item of group) await translateOne(item, queue.translateModel, queue.translateEffort)
+            return
           }
+          const items = results.flatMap(result => Object.entries(result.values).map(([lang, text]) => ({ id: result.id, lang, text })))
+          const stored = await postTranslations(items)
+          const byId = new Map(group.map(item => [item.id, item]))
+          const kept = results.filter(result => stored.ids.has(result.id))
+          if (kept.length === 0) throw new Error('the engine stored none of the batch')
+          for (const result of kept) noteSuccess(result.id)
+          for (const result of results) {
+            const item = byId.get(result.id)
+            if (!item || stored.ids.has(result.id)) continue
+            noteFailure(item, 'the engine did not store it')
+          }
+          log(`translated ${kept.map(result => result.id).join(',')} (backfill)`)
+        } catch (error) {
+          log(`translation batch failed: ${error.message}`)
+          for (const item of group) if (!failed.has(item.id)) noteFailure(item, error.message)
         } finally {
-          for (const item of group) inFlight.delete(item.caption.id)
+          for (const item of group) inFlight.delete(item.id)
+          batchBusy = false
           scheduleTick(0)
         }
       })()
     } catch (error) {
-      log(`translation tick failed: ${error.message}`)
+      // Log the same failure at most every 30 seconds.
+      if (error.message !== lastTickError || Date.now() - lastTickErrorAt > 30000) {
+        lastTickError = error.message
+        lastTickErrorAt = Date.now()
+        log(`translation tick failed: ${error.message}`)
+      }
     } finally {
       busy = false
     }
@@ -505,6 +690,7 @@ const hostModules = (() => {
   ctx.effect(() => () => {
     clearInterval(timer)
     if (tickTimer) clearTimeout(tickTimer)
+    if (progressTimer) clearTimeout(progressTimer)
   }, 'meeting: translation loop')
   const routesTimer = setInterval(() => { void publishRoutes() }, 5000)
   ctx.effect(() => () => clearInterval(routesTimer), 'meeting: model catalogue')
@@ -526,13 +712,27 @@ const hostModules = (() => {
     if (!picked) return null
     const chosen = await effortFor(picked.provider, picked.model, effortChoice)
     let out = ''
-    for await (const chunk of ctx.llm.stream({
+    const deadline = Date.now() + LLM_TIMEOUT_MS
+    const iterator = openIterator(ctx.llm.stream({
       provider: picked.provider,
       model: picked.model,
       ...(chosen ? { reasoningEffort: chosen } : {}),
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    })) {
-      if (chunk.type === 'text-delta') out += chunk.text
+    }))
+    try {
+      while (true) {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        const step = await withDeadline(iterator.next(), remaining)
+        if (step === TIMED_OUT) throw new Error(`llm timeout after ${LLM_TIMEOUT_MS}ms`)
+        if (step.done) break
+        if (step.value && step.value.type === 'text-delta') out += step.value.text
+      }
+    } finally {
+      try {
+        const closing = iterator.return?.()
+        if (closing && typeof closing.catch === 'function') closing.catch(() => {})
+      } catch {}
     }
     return out.trim() || null
   }
@@ -662,26 +862,6 @@ const hostModules = (() => {
       log(`minutes tick failed: ${error.message}`)
     } finally {
       minutesBusy = false
-    }
-  }
-
-  /** POST a lifecycle command to the engine. */
-  const api = async (path, body) => {
-    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
-      method: 'POST',
-      headers: body ? { 'content-type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    })
-    if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
-    return response.json()
-  }
-
-  const status = async () => {
-    try {
-      const response = await fetch(`http://127.0.0.1:${PORT}/state`)
-      return await response.json()
-    } catch {
-      return { status: 'offline', captions: [], count: 0, dir: null }
     }
   }
 

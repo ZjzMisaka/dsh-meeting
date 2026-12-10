@@ -118,7 +118,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -174,6 +174,62 @@ function saveSpeakerNames(dir, names) {
   writeFileSync(join(dir, 'speaker-names.json'), JSON.stringify(names, null, 2))
 }
 
+/** Targets one caption still needs; a caption without text is never translatable. */
+function missingTargets(caption, targets) {
+  if (!caption || !caption.text) return []
+  const existing = caption.translations ?? {}
+  return targets.filter(lang => lang !== caption.lang && !existing[lang])
+}
+
+/** The bounded slice of preceding captions the translator sends as context. */
+function translationContext(captions, caption, count) {
+  if (count <= 0) return []
+  const picked = []
+  let chars = 0
+  for (let index = captions.length - 1; index >= 0 && picked.length < count; index--) {
+    const item = captions[index]
+    if (!item.text || item.seq >= caption.seq) continue
+    if (picked.length > 0 && chars + item.text.length > 800) break
+    picked.unshift(item.text)
+    chars += item.text.length
+  }
+  return picked
+}
+
+/**
+ * Translation progress over the whole meeting: captions still missing a target,
+ * how many of those the host is still working on, and which ones it stopped
+ * retrying.
+ */
+function translationView() {
+  const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
+  const progress = state.translateProgress && state.translateProgress.dir === state.dir
+    ? state.translateProgress
+    : null
+  const failedById = new Map((progress?.failed ?? []).map(item => [item.id, item]))
+  let pending = 0
+  let waiting = 0
+  const failed = []
+  if (state.dir && targets.length > 0) {
+    for (const caption of state.captions) {
+      if (missingTargets(caption, targets).length === 0) continue
+      pending++
+      const entry = failedById.get(caption.id)
+      if (entry) failed.push(entry)
+      else waiting++
+    }
+  }
+  return {
+    dir: state.dir,
+    targets,
+    pending,
+    waiting,
+    failed: failed.length,
+    failedItems: failed.slice(0, 20),
+    retry: state.translateRetry ?? 0,
+  }
+}
+
 function startMeeting() {
   if (state.status === 'recording') return
   if (!modelStatus(MODELS).core) { state.modelError = '缺少语音识别模型'; return }
@@ -191,6 +247,7 @@ function startMeeting() {
   state.refineSkipped = null
   state.speakerCount = 0
   state.translationRev = 0
+  state.translateProgress = null
   state.progress = null
   state.receivedSamples = 0
   state.firstChunkLogged = false
@@ -552,6 +609,8 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
       translateContext: Number(settings.translateContext ?? 2),
+      translateRetry: state.translateRetry ?? 0,
+      translation: translationView(),
       remoteMeeting: settings.remoteMeeting === true,
       remoteAudioPort: state.remoteAudioPort ?? null,
       llmRoutes: state.llmRoutes,
@@ -587,6 +646,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         const items = Array.isArray(payload.items) ? payload.items : []
         const byId = new Map(state.captions.map(caption => [caption.id, caption]))
         const touched = new Set()
+        const ids = new Set()
         let applied = 0
         for (const item of items) {
           const caption = byId.get(item.id)
@@ -596,6 +656,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
           if (!lang) continue
           caption.translations = { ...(caption.translations ?? {}), [lang]: text }
           touched.add(caption)
+          ids.add(caption.id)
           applied++
         }
         if (applied > 0) {
@@ -604,9 +665,83 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         }
         if (state.dir && applied > 0) persistTranslations()
         broadcast({ type: 'translations', items })
-        send(200, { applied })
+        // Stored caption ids, alongside the count.
+        send(200, { applied, ids: [...ids] })
       } catch {
         send(400, { error: 'bad json' })
+      }
+    })
+    return
+  }
+  if (url.pathname === '/translate/queue') {
+    const limit = Math.max(1, Math.min(400, Number(url.searchParams.get('limit') ?? 64) || 64))
+    const newest = Math.max(1, Math.min(40, Number(url.searchParams.get('newest') ?? 8) || 8))
+    const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
+    const contextCount = Math.max(0, Math.min(5, Number(settings.translateContext ?? 0) || 0))
+    const captions = state.captions
+    const pending = []
+    for (const caption of captions) {
+      const missing = missingTargets(caption, targets)
+      if (missing.length > 0) pending.push({ caption, missing })
+    }
+    // Oldest first for the backfill, but always keep the newest ones: those are the
+    // captions the overlay is showing while the meeting is recorded.
+    const picked = new Map()
+    for (const item of pending.slice(0, limit)) picked.set(item.caption.id, item)
+    for (const item of pending.slice(-newest)) picked.set(item.caption.id, item)
+    const view = translationView()
+    return send(200, {
+      dir: state.dir,
+      status: state.status,
+      maxSeq: captions.length > 0 ? captions[captions.length - 1].seq : 0,
+      targets,
+      translateModel: settings.translateModel ?? 'auto',
+      translateEffort: settings.translateEffort ?? 'off',
+      overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
+      retry: state.translateRetry ?? 0,
+      counts: { pending: view.pending, waiting: view.waiting, failed: view.failed },
+      captions: [...picked.values()]
+        .sort((a, b) => a.caption.seq - b.caption.seq)
+        .map(item => ({
+          id: item.caption.id,
+          seq: item.caption.seq,
+          lang: item.caption.lang,
+          text: item.caption.text,
+          missing: item.missing,
+          context: translationContext(captions, item.caption, contextCount),
+        })),
+    })
+  }
+  if (url.pathname === '/translate/retry' && req.method === 'POST') {
+    // The host watches this token and clears its attempt bookkeeping on the next tick.
+    state.translateRetry = (state.translateRetry ?? 0) + 1
+    state.translateProgress = null
+    return send(200, { retry: state.translateRetry })
+  }
+  if (url.pathname === '/translate/progress' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      try {
+        const payload = JSON.parse(body || '{}')
+        const failed = Array.isArray(payload.failed)
+          ? payload.failed
+            .filter(item => item && typeof item.id === 'string')
+            .slice(0, 500)
+            .map(item => ({
+              id: item.id,
+              langs: Array.isArray(item.langs) ? item.langs.filter(lang => typeof lang === 'string') : [],
+              reason: String(item.reason ?? '').slice(0, 120),
+            }))
+          : []
+        state.translateProgress = {
+          dir: typeof payload.dir === 'string' ? payload.dir : state.dir,
+          failed,
+          at: Date.now(),
+        }
+        return send(200, { failed: failed.length })
+      } catch {
+        return send(400, { error: 'bad json' })
       }
     })
     return

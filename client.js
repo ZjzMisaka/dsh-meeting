@@ -113,6 +113,8 @@ window.__ModuleLoader__.load({
         idle: '会议未开始',
         engineDownPill: '会议引擎未启动',
         translatingPending: '翻译补全中 · 还剩 {n} 条',
+        translatingFailed: '翻译失败 {n} 条',
+        retryTranslate: '重试',
         engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
@@ -227,6 +229,8 @@ window.__ModuleLoader__.load({
         idle: 'No meeting yet',
         engineDownPill: 'Engine is not running',
         translatingPending: 'Translating · {n} left',
+        translatingFailed: '{n} translations failed',
+        retryTranslate: 'Retry',
         engineOfflineHint: 'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         translate: 'To',
         overlayOn: 'Floating captions on',
@@ -341,6 +345,8 @@ window.__ModuleLoader__.load({
         idle: '会議は未開始',
         engineDownPill: 'エンジンが起動していません',
         translatingPending: '翻訳を補完中 · 残り {n} 件',
+        translatingFailed: '翻訳に失敗 {n} 件',
+        retryTranslate: '再試行',
         engineOfflineHint: 'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         translate: '訳',
         overlayOn: 'フローティング字幕オン',
@@ -390,11 +396,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** The full meeting from disk, overlaid with the live `/state` entries. */
     const mergeCaptions = (fresh, full) => {
       if (!Array.isArray(full) || full.length === 0) return fresh
-      const last = full[full.length - 1].seq
-      const extra = (fresh || []).filter(caption => caption.seq > last)
-      return extra.length > 0 ? full.concat(extra) : full
+      if (!Array.isArray(fresh) || fresh.length === 0) return full
+      const merged = new Map(full.map(caption => [caption.id, caption]))
+      for (const caption of fresh) merged.set(caption.id, caption)
+      return [...merged.values()]
     }
 
     const engineFetch = async () => {
@@ -403,6 +411,11 @@ window.__ModuleLoader__.load({
       try {
         const value = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
         if (engineStore.fullDir && value.dir !== engineStore.fullDir) {
+          engineStore.fullDir = null
+          engineStore.fullCaptions = []
+        }
+        // Re-read the full meeting once the recording stops.
+        if (engineStore.state && engineStore.state.status === 'recording' && value.status !== 'recording') {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
@@ -780,7 +793,7 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('transcript')
       const [minutes, setMinutes] = React.useState(null)
       const [minutesHint, setMinutesHint] = React.useState('')
-      const [settings, setSettings] = React.useState({ refine: true, diarize: true, autoMinutes: true, refineMaxMinutes: 30, translateTo: ['zh', 'ja'] })
+      const [settings, setSettings] = React.useState({ refine: true, diarize: true, autoMinutes: true, refineMaxMinutes: 30, translateTo: [] })
       const [highlight, setHighlight] = React.useState(null)
       const [showRefined, setShowRefined] = React.useState(false)
       const [showSettings, setShowSettings] = React.useState(false)
@@ -800,12 +813,20 @@ window.__ModuleLoader__.load({
         ? settings.translateTo
         : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
 
-      const pendingTranslations = !recording && targets.length > 0
-        ? (state.captions || []).reduce((count, caption) => {
-          const map = caption.translations || {}
-          const missing = targets.some(lang => lang !== caption.lang && !map[lang])
-          return count + (missing ? 1 : 0)
-        }, 0)
+      // Translation progress over the whole meeting, as reported by the engine.
+      const translation = state.translation && typeof state.translation === 'object' ? state.translation : null
+      const failedTranslations = translation && typeof translation.failed === 'number' ? translation.failed : 0
+      const failedDetail = translation && Array.isArray(translation.failedItems) ? translation.failedItems : []
+      const statusTargets = Array.isArray(state.translateTo) ? state.translateTo : targets
+
+      const pendingTranslations = !recording && statusTargets.length > 0
+        ? (translation && typeof translation.waiting === 'number'
+          ? translation.waiting
+          : (state.captions || []).reduce((count, caption) => {
+            const map = caption.translations || {}
+            const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+            return count + (missing ? 1 : 0)
+          }, 0))
         : 0
 
       const reasonText = skipped => {
@@ -874,6 +895,12 @@ window.__ModuleLoader__.load({
       }
 
       const refineNow = () => fetch(`http://127.0.0.1:${PORT}/refine`, { method: 'POST' }).catch(() => {})
+      /** Clears the failure list and retries the captions it lists. */
+      const retryTranslations = () => {
+        void fetch(`http://127.0.0.1:${PORT}/translate/retry`, { method: 'POST' })
+          .then(() => engineRefreshSoon())
+          .catch(() => {})
+      }
 
       const jump = segmentId => {
         setTab('transcript')
@@ -1361,6 +1388,15 @@ window.__ModuleLoader__.load({
           state.refining ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })) : null,
           !state.diarizing && !state.refining && state.skipped
             ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) }))
+            : null,
+          !recording && failedTranslations > 0
+            ? h(React.Fragment, null,
+              h('span', {
+                style: { fontSize: 12, color: '#f87171' },
+                title: failedDetail.map(item => `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`).join('\n'),
+              }, t('translatingFailed', { n: failedTranslations })),
+              h('button', { type: 'button', style: buttonStyle, onClick: retryTranslations }, t('retryTranslate')),
+            )
             : null,
           !recording && pendingTranslations > 0
             ? h('span', { style: { fontSize: 12, color: '#fbbf24' } }, t('translatingPending', { n: pendingTranslations }))
