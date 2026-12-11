@@ -160,7 +160,11 @@ for ($i = 1; $i -le 5; $i++) {
 if (-not $pushed) { throw 'git push failed.' }
 
 $title = "Point ZjzMisaka/dsh-meeting at the stable release asset"
-$body = "Uses `releases/latest/download/dsh-meeting-plugin.tgz` instead of a version-pinned tarball, so future releases need no listing PR. Entry, icon and description are unchanged."
+# Single-quoted here-string: backticks are markdown code fences here, and a
+# double-quoted string would turn `r into a carriage return in the PR body.
+$body = @'
+Uses `releases/latest/download/dsh-meeting-plugin.tgz` instead of a version-pinned tarball, so future releases need no listing PR. Entry, icon and description are unchanged.
+'@
 if ($updating) {
   Info "updating PR #$number"
   $payload = @{ title = $title; body = $body } | ConvertTo-Json
