@@ -19,6 +19,7 @@ param(
   [string]$Version,
   [string]$Notes,
   [switch]$DryRun,
+  [switch]$SkipBump,
   [string]$Node,
   [string]$Pnpm,
   [string]$Gh
@@ -98,22 +99,32 @@ $gitProxy = if ($ProxyUrl) { @('-c', "http.proxy=$ProxyUrl", '-c', 'http.version
 
 $packagePath = Join-Path $root 'package.json'
 $package = Get-Content $packagePath -Raw | ConvertFrom-Json
-if (-not $Version) {
+if ($SkipBump) {
+  # Resume after a failed step: the version in package.json is already the one
+  # that was pushed and/or published, so reuse it instead of bumping again.
+  $Version = $package.version
+} elseif (-not $Version) {
   $parts = ([version]$package.version)
   $Version = '{0}.{1}.{2}' -f $parts.Major, $parts.Minor, ($parts.Build + 1)
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3 (got '$Version')." }
 $tag = "v$Version"
 $pkgName = $package.name
-Info "version $($package.version) -> $Version"
+if ($SkipBump) { Info "resuming $pkgName@$Version from package.json (no bump, no rebuild)" }
+else { Info "version $($package.version) -> $Version" }
 
-if ($DryRun) { Info "dry run: would bump to $Version, build the overlay, commit, push, pack, publish $pkgName@$Version to npm and release $tag"; return }
+if ($DryRun) {
+  if ($SkipBump) { Info "dry run: would pack, publish $pkgName@$Version to npm and release $tag" }
+  else { Info "dry run: would bump to $Version, build the overlay, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
+  return
+}
 $exists = $false
 try { & $Gh release view $tag *> $null; $exists = ($LASTEXITCODE -eq 0) } catch { $exists = $false }
 if ($exists) { throw "Release $tag already exists; bump the version." }
 $dirty = & git status --porcelain
 if ($dirty -and -not $DryRun) { throw "Working tree is dirty; commit or stash first." }
 
+if (-not $SkipBump) {
 # 1. Rebuild the overlay from source.
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
@@ -158,6 +169,7 @@ for ($i = 1; $i -le 3; $i++) {
   if ($i -eq 3) { throw "git push failed." }
   Start-Sleep -Seconds 6
 }
+}
 
 # 3. Pack the tarball.
 $packDir = Join-Path $env:TEMP "$pkgName-pack-$Version"
@@ -174,22 +186,50 @@ Copy-Item $tgz $stableTgz -Force
 
 # 4. Publish to npm. The market prefers the registry copy over the release
 #    asset, and npm installs skip the build-approval step a git source needs.
-$npmToken = $env:NPM_TOKEN
-if (-not $npmToken) { throw 'NPM_TOKEN is not set; export an npm publish token first.' }
-$npmrcDir = Join-Path $env:TEMP "$pkgName-npmrc"
-New-Item -ItemType Directory -Force -Path $npmrcDir | Out-Null
-$npmrc = Join-Path $npmrcDir '.npmrc'
-[System.IO.File]::WriteAllText($npmrc, "//registry.npmjs.org/:_authToken=$npmToken`n", (New-Object System.Text.UTF8Encoding($false)))
-$previousUserConfig = $env:npm_config_userconfig
-$env:npm_config_userconfig = $npmrc
+#    A retry must not silently republish a different tarball under a version
+#    that is already on the registry, so an existing version is only accepted
+#    when its shasum matches the tarball packed here.
+$registryUrl = "https://registry.npmjs.org/$([uri]::EscapeDataString($pkgName).ToLowerInvariant())"
+$published = $false
+$existingShasum = $null
 try {
-  Info "publishing $pkgName@$Version to npm"
-  & $Node $Pnpm publish --no-git-checks
-  if ($LASTEXITCODE -ne 0) { throw 'npm publish failed.' }
-} finally {
-  if ($previousUserConfig) { $env:npm_config_userconfig = $previousUserConfig }
-  else { Remove-Item Env:npm_config_userconfig -ErrorAction SilentlyContinue }
-  Remove-Item $npmrcDir -Recurse -Force -ErrorAction SilentlyContinue
+  $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+  if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
+  $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
+  if ($meta.versions.PSObject.Properties.Name -contains $Version) {
+    $existingShasum = [string]$meta.versions.$Version.dist.shasum
+  }
+} catch {
+  Info 'registry pre-check failed; will try to publish'
+}
+if ($existingShasum) {
+  $wantShasum = (Get-FileHash $tgz -Algorithm SHA1).Hash.ToLowerInvariant()
+  if ($wantShasum -eq $existingShasum.ToLowerInvariant()) {
+    $published = $true
+    Info "npm already has $pkgName@$Version with this exact tarball; skipping publish"
+  } else {
+    throw "npm already has $pkgName@$Version with a different tarball (registry $existingShasum, local $wantShasum); bump the version."
+  }
+}
+
+if (-not $published) {
+  $npmToken = $env:NPM_TOKEN
+  if (-not $npmToken) { throw 'NPM_TOKEN is not set; export an npm publish token first.' }
+  $npmrcDir = Join-Path $env:TEMP "$pkgName-npmrc"
+  New-Item -ItemType Directory -Force -Path $npmrcDir | Out-Null
+  $npmrc = Join-Path $npmrcDir '.npmrc'
+  [System.IO.File]::WriteAllText($npmrc, "//registry.npmjs.org/:_authToken=$npmToken`n", (New-Object System.Text.UTF8Encoding($false)))
+  $previousUserConfig = $env:npm_config_userconfig
+  $env:npm_config_userconfig = $npmrc
+  try {
+    Info "publishing $pkgName@$Version to npm"
+    & $Node $Pnpm publish --no-git-checks
+    if ($LASTEXITCODE -ne 0) { throw 'npm publish failed.' }
+  } finally {
+    if ($previousUserConfig) { $env:npm_config_userconfig = $previousUserConfig }
+    else { Remove-Item Env:npm_config_userconfig -ErrorAction SilentlyContinue }
+    Remove-Item $npmrcDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 # The registry can answer before the version's tarball exists, and a first
