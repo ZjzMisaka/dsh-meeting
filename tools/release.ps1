@@ -233,34 +233,45 @@ if (-not $published) {
 }
 
 # The registry can answer before the version's tarball exists, and a first
-# publish can leave a 0.0.0-stage placeholder as `latest`; judge by the
-# artifacts, not by the publish command's exit code.
-$registryUrl = "https://registry.npmjs.org/$([uri]::EscapeDataString($pkgName).ToLowerInvariant())"
+# publish of a brand-new name can register only a 0.0.0-stage placeholder
+# (measured: dist-tags.latest=0.0.0-stage, the real version absent) -- the
+# documented remedy is to publish the same version a second time. Judge by
+# the artifacts, not by the publish command's exit code, and give the
+# registry time to settle before calling it a failure.
 $registryOk = $false
-for ($i = 1; $i -le 8; $i++) {
+for ($i = 1; $i -le 12; $i++) {
   try {
     $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
     if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
     $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
-    $latest = $meta.'dist-tags'.latest
-    if ($latest -eq $Version) {
+    $latest = [string]$meta.'dist-tags'.latest
+    $registered = $meta.versions.PSObject.Properties.Name -contains $Version
+    if (-not $registered) {
+      if ($latest -eq '0.0.0-stage') {
+        Info "npm only has the 0.0.0-stage placeholder for $pkgName; publish $Version again to attach it"
+      } else {
+        Info "npm has not registered $Version yet (latest=$latest); retrying"
+      }
+    } else {
       $tarballUrl = $meta.versions.$Version.dist.tarball
       $headParams = @{ Uri = $tarballUrl; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }
       if ($ProxyUrl) { $headParams.Proxy = $ProxyUrl }
       $head = Invoke-WebRequest @headParams
       if ($head.StatusCode -eq 200) {
-        $registryOk = $true
-        Info "npm OK: $pkgName@$Version (latest, tarball reachable)"
-        break
+        if ($latest -eq $Version) {
+          $registryOk = $true
+          Info "npm OK: $pkgName@$Version (latest, tarball reachable)"
+          break
+        }
+        Info "npm has $Version but latest is $latest (a 0.0.0-stage placeholder blocks installs by name); publish again"
       }
     }
-    Info "npm not settled yet (latest=$latest); retrying"
   } catch {
     Info "npm registry not reachable yet; retrying"
   }
   Start-Sleep -Seconds 8
 }
-if (-not $registryOk) { throw "npm published but $registryUrl does not serve $Version with a reachable tarball." }
+if (-not $registryOk) { throw "npm did not publish $pkgName@$Version cleanly ($registryUrl). A brand-new name often needs the same version published twice; rerun with -SkipBump once the placeholder is replaced." }
 
 # 5. Create the release (retry through flaky proxies).
 if (-not $Notes) { $Notes = "Release $tag." }
