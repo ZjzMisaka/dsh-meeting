@@ -34,13 +34,21 @@
 
 ### 1. 安装插件
 
+插件已发布到 npm，一条命令装好（浮窗侧车、引擎与依赖一起装）：
+
+```powershell
+dsh plugin --profile web add dsh-meeting-plugin
+```
+
+也可以从源码目录安装：
+
 1. 把本目录放到任意位置；
 2. 在 DSH 中打开 **插件 → 添加插件**，选择本目录；
 3. 刷新 DSH 窗口。
 
 左侧栏出现「会议」入口，说明安装完成。引擎只监听 `127.0.0.1:41871`。
 
-如果直接用源码目录安装（`dsh plugin add <目录>`，pnpm 会记成 `link:`），依赖不会被安装。DSH 自带 `ws`、`sherpa-onnx-node`，引擎会自动回退到宿主那份，因此新版宿主上无需额外安装；只有不附带这些包的旧版宿主，才需要在目录里执行一次 `pnpm install --prod`。从 Release 的 tarball 安装始终会装好依赖。
+如果直接用源码目录安装（`dsh plugin add <目录>`，pnpm 会记成 `link:`），依赖不会被安装。DSH 自带 `ws`、`sherpa-onnx-node`，引擎会自动回退到宿主那份，因此新版宿主上无需额外安装；只有不附带这些包的旧版宿主，才需要在目录里执行一次 `pnpm install --prod`。从 npm 或 Release 的 tarball 安装始终会装好依赖。
 
 ### 2. 在设置里下载模型
 
@@ -189,17 +197,15 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 ## 发布（维护者）
 
-两个脚本按顺序执行：
-
 ```powershell
-pwsh tools/release.ps1 -Version 0.1.12 -Notes "本次改动"
-pwsh tools/publish-awesome.ps1 -Version 0.1.12
+$env:NPM_TOKEN = '<npm publish token>'
+pwsh tools/release.ps1 -Version 0.4.1 -Notes "本次改动"
 ```
 
-- `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 创建 GitHub Release → 校验资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
-- `publish-awesome.ps1`：先查找是否已有未合并的 dsh-meeting PR；有就复用它的分支（更新链接并强推），没有才新建分支和 PR。随后从 `upstream/main` 重建分支、更新 tarball 链接、重新生成 README、提交推送。`-DryRun` 不修改仓库。
+- `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
+- `publish-awesome.ps1`：只在要改商店条目时用一次。条目现在指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。
 
-依赖 Node（默认使用 DSH 运行时里的 node）、pnpm 和已登录的 `gh`。
+依赖 Node（默认使用 DSH 运行时里的 node）、pnpm、已登录的 `gh`，以及环境变量 `NPM_TOKEN`（npm 的 publish token）。
 
 ## 许可
 

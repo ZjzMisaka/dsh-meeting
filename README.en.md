@@ -34,6 +34,14 @@ English | [中文](README.md) | [日本語](README.ja.md)
 
 ### 1. Install the plugin
 
+The plugin is published on npm — one command installs it with the overlay sidecar, the engine and its dependencies:
+
+```powershell
+dsh plugin --profile web add dsh-meeting-plugin
+```
+
+Installing from a source directory works too:
+
 1. Put this folder anywhere;
 2. In DSH open **Plugins → Add plugin** and pick the folder;
 3. Refresh the DSH window.

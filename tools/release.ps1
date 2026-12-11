@@ -4,7 +4,10 @@
 
 .DESCRIPTION
   Rebuilds the overlay, bumps package.json, commits, pushes, packs the tarball,
-  creates the GitHub release and verifies the asset URL is reachable.
+  publishes the same version to npm, creates the GitHub release and verifies
+  both the registry tarball and the release asset are reachable.
+
+  Needs NPM_TOKEN in the environment: an npm publish token for `dsh-meeting-plugin`.
 
 .EXAMPLE
   pwsh tools/release.ps1 -Version 0.1.12 -Notes "Fixes ..."
@@ -101,9 +104,10 @@ if (-not $Version) {
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3 (got '$Version')." }
 $tag = "v$Version"
+$pkgName = $package.name
 Info "version $($package.version) -> $Version"
 
-if ($DryRun) { Info "dry run: would bump to $Version, build the overlay, commit, push, pack and release $tag"; return }
+if ($DryRun) { Info "dry run: would bump to $Version, build the overlay, commit, push, pack, publish $pkgName@$Version to npm and release $tag"; return }
 $exists = $false
 try { & $Gh release view $tag *> $null; $exists = ($LASTEXITCODE -eq 0) } catch { $exists = $false }
 if ($exists) { throw "Release $tag already exists; bump the version." }
@@ -156,29 +160,84 @@ for ($i = 1; $i -le 3; $i++) {
 }
 
 # 3. Pack the tarball.
-$packDir = Join-Path $env:TEMP "dsh-meeting-pack-$Version"
+$packDir = Join-Path $env:TEMP "$pkgName-pack-$Version"
 New-Item -ItemType Directory -Force -Path $packDir | Out-Null
 & $Node $Pnpm pack --pack-destination $packDir | Out-Null
-$tgz = Join-Path $packDir "dsh-meeting-$Version.tgz"
+$tgz = Join-Path $packDir "$pkgName-$Version.tgz"
 if (-not (Test-Path $tgz)) { throw "pnpm pack did not produce $tgz" }
 Info "packed $([math]::Round((Get-Item $tgz).Length / 1KB)) KB"
 
-# 4. Create the release (retry through flaky proxies).
+# A copy under a version-free name, so a storefront can point at
+# releases/latest/download/$pkgName.tgz and never follow a stale tag.
+$stableTgz = Join-Path $packDir "$pkgName.tgz"
+Copy-Item $tgz $stableTgz -Force
+
+# 4. Publish to npm. The market prefers the registry copy over the release
+#    asset, and npm installs skip the build-approval step a git source needs.
+$npmToken = $env:NPM_TOKEN
+if (-not $npmToken) { throw 'NPM_TOKEN is not set; export an npm publish token first.' }
+$npmrcDir = Join-Path $env:TEMP "$pkgName-npmrc"
+New-Item -ItemType Directory -Force -Path $npmrcDir | Out-Null
+$npmrc = Join-Path $npmrcDir '.npmrc'
+[System.IO.File]::WriteAllText($npmrc, "//registry.npmjs.org/:_authToken=$npmToken`n", (New-Object System.Text.UTF8Encoding($false)))
+$previousUserConfig = $env:npm_config_userconfig
+$env:npm_config_userconfig = $npmrc
+try {
+  Info "publishing $pkgName@$Version to npm"
+  & $Node $Pnpm publish --no-git-checks
+  if ($LASTEXITCODE -ne 0) { throw 'npm publish failed.' }
+} finally {
+  if ($previousUserConfig) { $env:npm_config_userconfig = $previousUserConfig }
+  else { Remove-Item Env:npm_config_userconfig -ErrorAction SilentlyContinue }
+  Remove-Item $npmrcDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# The registry can answer before the version's tarball exists, and a first
+# publish can leave a 0.0.0-stage placeholder as `latest`; judge by the
+# artifacts, not by the publish command's exit code.
+$registryUrl = "https://registry.npmjs.org/$([uri]::EscapeDataString($pkgName).ToLowerInvariant())"
+$registryOk = $false
+for ($i = 1; $i -le 8; $i++) {
+  try {
+    $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+    if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
+    $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
+    $latest = $meta.'dist-tags'.latest
+    if ($latest -eq $Version) {
+      $tarballUrl = $meta.versions.$Version.dist.tarball
+      $headParams = @{ Uri = $tarballUrl; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }
+      if ($ProxyUrl) { $headParams.Proxy = $ProxyUrl }
+      $head = Invoke-WebRequest @headParams
+      if ($head.StatusCode -eq 200) {
+        $registryOk = $true
+        Info "npm OK: $pkgName@$Version (latest, tarball reachable)"
+        break
+      }
+    }
+    Info "npm not settled yet (latest=$latest); retrying"
+  } catch {
+    Info "npm registry not reachable yet; retrying"
+  }
+  Start-Sleep -Seconds 8
+}
+if (-not $registryOk) { throw "npm published but $registryUrl does not serve $Version with a reachable tarball." }
+
+# 5. Create the release (retry through flaky proxies).
 if (-not $Notes) { $Notes = "Release $tag." }
 $created = $false
 for ($i = 1; $i -le 5; $i++) {
-  & $Gh release create $tag $tgz --title $tag --target main --notes $Notes
+  & $Gh release create $tag $tgz $stableTgz --title $tag --target main --notes $Notes
   if ($LASTEXITCODE -eq 0) { $created = $true; break }
   Start-Sleep -Seconds 8
 }
 if (-not $created) {
   Info "release create failed; trying to upload the asset to an existing release"
-  & $Gh release upload $tag $tgz --clobber
+  & $Gh release upload $tag $tgz $stableTgz --clobber
   if ($LASTEXITCODE -ne 0) { throw "Could not create the release or upload the asset." }
 }
 
-# 5. Verify the public asset URL.
-$url = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
+# 6. Verify the public asset URL.
+$url = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/$pkgName-$Version.tgz"
 for ($i = 1; $i -le 8; $i++) {
   try {
     $headParams = @{ Uri = $url; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }

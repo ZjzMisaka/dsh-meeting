@@ -72,7 +72,9 @@ if (-not (Test-Path (Join-Path $Repo '.git'))) { throw "Not a git repository: $R
 $yml = Join-Path $Repo 'data\plugins\ZjzMisaka__dsh-meeting.yml'
 if (-not (Test-Path $yml)) { throw "Entry not found: $yml" }
 $tag = "v$Version"
-$tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/dsh-meeting-$Version.tgz"
+# The entry follows releases/latest/download/<name>.tgz, an asset name that
+# carries no version, so every release refreshes it without another PR.
+$tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/latest/download/dsh-meeting-plugin.tgz"
 
 # Reuse an open dsh-meeting PR when there is one; only create a branch/PR
 # otherwise. The search is retried because a flaky proxy once turned a failed
@@ -128,7 +130,7 @@ if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
 Info "branch $Branch from upstream/main"
 & git checkout -B $Branch upstream/main | Out-Null
 $text = [System.IO.File]::ReadAllText($yml)
-$updated = [regex]::Replace($text, 'releases/download/v[^/]+/dsh-meeting-[^/]+\.tgz', "releases/download/$tag/dsh-meeting-$Version.tgz")
+$updated = [regex]::Replace($text, 'releases/(?:download/v[^/]+|latest/download)/[^/]+\.tgz', 'releases/latest/download/dsh-meeting-plugin.tgz')
 if ($updated -eq $text -and $text -notmatch [regex]::Escape($tarball)) {
   throw 'Could not find the tarball line to update.'
 }
@@ -139,7 +141,7 @@ Info "regenerating README"
 if ($LASTEXITCODE -ne 0) { throw 'README generation failed.' }
 
 & git add data/plugins/ZjzMisaka__dsh-meeting.yml
-& git commit -m "Point ZjzMisaka/dsh-meeting at the $tag tarball" | Out-Null
+& git commit -m "Point ZjzMisaka/dsh-meeting at the stable release asset" | Out-Null
 
 
 
@@ -157,8 +159,8 @@ for ($i = 1; $i -le 5; $i++) {
 }
 if (-not $pushed) { throw 'git push failed.' }
 
-$title = "Update ZjzMisaka/dsh-meeting tarball to $tag"
-$body = "Bumps the prebuilt tarball to $tag. Entry, icon and description are unchanged."
+$title = "Point ZjzMisaka/dsh-meeting at the stable release asset"
+$body = "Uses `releases/latest/download/dsh-meeting-plugin.tgz` instead of a version-pinned tarball, so future releases need no listing PR. Entry, icon and description are unchanged."
 if ($updating) {
   Info "updating PR #$number"
   $payload = @{ title = $title; body = $body } | ConvertTo-Json
