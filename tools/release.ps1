@@ -223,8 +223,21 @@ if (-not $published) {
   $env:npm_config_userconfig = $npmrc
   try {
     Info "publishing $pkgName@$Version to npm"
-    & $Node $Pnpm publish --no-git-checks
-    if ($LASTEXITCODE -ne 0) { throw 'npm publish failed.' }
+    # Keep pnpm's output: a bare throw hid the registry's own explanation
+    # (E403 2FA, E409 already staged) behind "npm publish failed."
+    $publishOutput = & $Node $Pnpm publish --no-git-checks 2>&1 | Out-String
+    $publishCode = $LASTEXITCODE
+    Write-Host $publishOutput.TrimEnd()
+    if ($publishCode -ne 0) {
+      if ($publishOutput -match 'previously staged version') {
+        # npm's staged publishing: the upload was accepted and is waiting for
+        # a maintainer's 2FA approval at the package page, so retrying only
+        # repeats this conflict. Verification below decides whether it is live.
+        Info 'version is already staged on npm; waiting for approval on the package page'
+      } else {
+        throw "npm publish failed (exit $publishCode); see the registry output above."
+      }
+    }
   } finally {
     if ($previousUserConfig) { $env:npm_config_userconfig = $previousUserConfig }
     else { Remove-Item Env:npm_config_userconfig -ErrorAction SilentlyContinue }
@@ -271,7 +284,7 @@ for ($i = 1; $i -le 12; $i++) {
   }
   Start-Sleep -Seconds 8
 }
-if (-not $registryOk) { throw "npm did not publish $pkgName@$Version cleanly ($registryUrl). A brand-new name often needs the same version published twice; rerun with -SkipBump once the placeholder is replaced." }
+if (-not $registryOk) { throw "npm has not made $pkgName@$Version public yet ($registryUrl). A brand-new name is staged for approval: open https://www.npmjs.com/package/$pkgName (Staged publishes -> Approve), then rerun with -SkipBump." }
 
 # 5. Create the release (retry through flaky proxies).
 if (-not $Notes) { $Notes = "Release $tag." }
