@@ -1,12 +1,89 @@
 /**
  * Diarization core: embed one vector per caption, cluster them, and hand every
- * caption its own label, confidence and (for the shortest lines) an inherited
- * neighbour label. Runs on a worker thread via diarize-worker.js.
+ * caption its own label, confidence and (for the shortest lines) a borrowed
+ * neighbour label, but only where the neighbours agree. Runs on a worker thread
+ * via diarize-worker.js.
  */
 import { join } from 'node:path'
 import { readWav } from './wav.js'
 import { loadPackage } from './deps.js'
 import { clusterEmbeddings, DIARIZE_DEFAULTS } from './diarize.js'
+
+/**
+ * Label the captions that were too short to embed, using the turns around them.
+ *
+ * A short line borrows a neighbour, as a human would — but only when the
+ * neighbours agree. Between two different speakers it is as likely to be the
+ * other person's interjection as a fragment of the previous sentence, and taking
+ * the nearer one is exactly how a two-word "是的" gets credited to whoever spoke
+ * before it. Those lines are left unlabelled so a human can place them.
+ *
+ * Pure and exported so the rule is testable without a model.
+ *
+ * @param {Array<{id: string, t0: number, t1: number}>} captions
+ * @param {Map<string, {speaker: number|null, confidence: number}>} labels
+ * @param {number} [reachSeconds] how far a short line may look for a neighbour
+ * @returns {{assignments: Array<{id: string, speaker: number|null, confidence: number}>, uncertain: number}}
+ */
+export function assignShortCaptions(captions, labels, reachSeconds = DIARIZE_DEFAULTS.inheritSeconds) {
+  const byId = new Map(captions.map(caption => [caption.id, caption]))
+  const labelled = [...labels.entries()]
+    .filter(([, item]) => item.speaker != null)
+    .map(([id, item]) => {
+      const caption = byId.get(id)
+      return caption ? { speaker: item.speaker, t0: caption.t0, t1: caption.t1 } : null
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.t0 - b.t0)
+
+  /** Label on each side of a span, with the gap to it. */
+  const neighboursOf = (t0, t1) => {
+    let before = null
+    let after = null
+    for (const item of labelled) {
+      if (item.t1 < t0) {
+        before = item
+        continue
+      }
+      if (item.t0 > t1) {
+        after = item
+        break
+      }
+      // Overlapping: this span sits inside a turn that already has a label.
+      return { before: item, after: item, gapBefore: 0, gapAfter: 0, overlapping: true }
+    }
+    return {
+      before,
+      after,
+      gapBefore: before ? t0 - before.t1 : Infinity,
+      gapAfter: after ? after.t0 - t1 : Infinity,
+      overlapping: false,
+    }
+  }
+
+  let uncertain = 0
+  const assignments = captions.map(caption => {
+    const direct = labels.get(caption.id)
+    if (direct) return { id: caption.id, speaker: direct.speaker, confidence: direct.confidence }
+    const { before, after, gapBefore, gapAfter, overlapping } = neighboursOf(caption.t0, caption.t1)
+    if (overlapping) return { id: caption.id, speaker: before.speaker, confidence: 0.2 }
+    const within = gap => gap <= reachSeconds
+    const fromBefore = before && within(gapBefore) ? before : null
+    const fromAfter = after && within(gapAfter) ? after : null
+    if (fromBefore && fromAfter) {
+      if (fromBefore.speaker === fromAfter.speaker) {
+        return { id: caption.id, speaker: fromBefore.speaker, confidence: 0.2 }
+      }
+      uncertain += 1
+      return { id: caption.id, speaker: null, confidence: 0 }
+    }
+    const only = fromBefore ?? fromAfter
+    if (only) return { id: caption.id, speaker: only.speaker, confidence: 0.2 }
+    return { id: caption.id, speaker: null, confidence: 0 }
+  })
+
+  return { assignments, uncertain }
+}
 
 /**
  * @param {{models: string, wavPath: string, captions: Array<{id:string,t0:number,t1:number}>,
@@ -82,40 +159,7 @@ export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSp
     })
   }
 
-  // Captions too short to embed borrow the closest labelled neighbour, as a human would.
-  const labelled = [...labels.values()]
-    .filter(item => item.speaker != null)
-    .sort((a, b) => a.t0 - b.t0)
-
-  /** Nearest labelled unit by time; `labelled` is sorted so a binary search is enough. */
-  const nearest = (t0, t1) => {
-    let low = 0
-    let high = labelled.length - 1
-    while (low <= high) {
-      const middle = (low + high) >> 1
-      if (labelled[middle].t1 < t0) low = middle + 1
-      else high = middle - 1
-    }
-    let best = null
-    let bestGap = Infinity
-    for (const index of [low - 1, low]) {
-      const item = labelled[index]
-      if (!item) continue
-      const gap = Math.min(Math.abs(item.t0 - t1), Math.abs(t0 - item.t1))
-      if (gap < bestGap) { bestGap = gap; best = item }
-    }
-    return { item: best, gap: bestGap }
-  }
-
-  const assignments = captions.map(caption => {
-    const direct = labels.get(caption.id)
-    if (direct) return { id: caption.id, speaker: direct.speaker, confidence: direct.confidence }
-    const found = nearest(caption.t0, caption.t1)
-    if (found.item && found.gap <= DIARIZE_DEFAULTS.inheritSeconds) {
-      return { id: caption.id, speaker: found.item.speaker, confidence: 0.2 }
-    }
-    return { id: caption.id, speaker: null, confidence: 0 }
-  })
+  const { assignments, uncertain } = assignShortCaptions(captions, labels)
 
   const durationsById = new Map(captions.map(caption => [caption.id, Math.max(0, (caption.t1 ?? 0) - (caption.t0 ?? 0))]))
   const totals = new Map()
@@ -130,5 +174,11 @@ export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSp
     .sort((a, b) => a.speaker - b.speaker)
     .map(item => ({ ...item, seconds: Number(item.seconds.toFixed(1)) }))
 
-  return { assignments, quality: result.quality, groups }
+  return {
+    assignments,
+    // `uncertain` counts the short lines left unlabelled because the two turns
+    // around them disagree; the panel can offer those for a one-click decision.
+    quality: { ...result.quality, uncertain },
+    groups,
+  }
 }

@@ -1,5 +1,6 @@
-/** Offline check: the clustering math alone, on synthetic embeddings (no model needed). */
+/** Offline check: the clustering and labelling rules alone, on synthetic data (no model needed). */
 import { clusterEmbeddings } from '../engine/lib/diarize.js'
+import { assignShortCaptions } from '../engine/lib/diarize-core.js'
 
 const DIM = 64
 
@@ -109,6 +110,35 @@ for (const item of cases) {
   const balanced = forced.quality.maxShare < 0.8
   if (!balanced) failed += 1
   console.log(`${balanced ? 'ok  ' : 'FAIL'} cap=2 on 4 people: speakers=${forced.quality.speakers} maxShare=${forced.quality.maxShare} low=${forced.quality.lowConfidence}`)
+}
+
+// Short lines borrow a neighbour, but only when the two turns around them agree.
+{
+  const line = (id, t0, t1) => ({ id, t0, t1 })
+  const labelsOf = entries => new Map(entries.map(([id, speaker]) => [id, { speaker, confidence: 0.8 }]))
+  const caseOf = (label, captions, labelled, id, expected, uncertainExpected) => {
+    const { assignments, uncertain } = assignShortCaptions(captions, labelsOf(labelled))
+    const found = assignments.find(item => item.id === id)
+    const ok = found && found.speaker === expected && (uncertainExpected === undefined || uncertain === uncertainExpected)
+    if (!ok) failed += 1
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: speaker=${found ? found.speaker : 'missing'} uncertain=${uncertain}`)
+  }
+
+  caseOf('short line inside one turn',
+    [line('a', 0, 4), line('short', 4.2, 4.6), line('b', 4.8, 9)],
+    [['a', 1], ['b', 1]], 'short', 1, 0)
+  caseOf('short line between two turns',
+    [line('a', 0, 4), line('interjection', 4.2, 4.6), line('b', 4.8, 9)],
+    [['a', 1], ['b', 2]], 'interjection', null, 1)
+  caseOf('short line with one neighbour',
+    [line('short', 4.2, 4.6), line('b', 4.8, 9)],
+    [['b', 2]], 'short', 2)
+  caseOf('short line with no neighbour in reach',
+    [line('a', 0, 4), line('lonely', 60, 60.4)],
+    [['a', 3]], 'lonely', null, 0)
+  caseOf('short line inside a labelled turn',
+    [line('a', 0, 4), line('inside', 1.5, 2)],
+    [['a', 2]], 'inside', 2)
 }
 
 if (failed > 0) {
