@@ -165,6 +165,9 @@ $node = '<node.exe のパス>'
 & $node tools\test-diarize.js samples\mixed.wav models
 & $node tools\test-diarize.js meetings\20261208-144441\audio.wav models meetings\20261208-144441
 
+# タイムライン単体テスト：各区間の t0/t1 が元音声とサンプル単位で一致すること（VAD モデルのみ）
+& $node tools\test-timeline.js samples\test-two-speakers.wav models
+
 # クラスタリング単体テスト（モデル不要）
 & $node tools\test-cluster.js
 

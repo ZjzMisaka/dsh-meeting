@@ -33,6 +33,52 @@ export function createRecognizer({ models, threads = 4, language = 'auto' }) {
   }
 }
 
+/** Reported once if the installed sherpa build does not expose the segment origin. */
+let warnedMissingOrigin = false
+
+/**
+ * Timestamp a segment from its own position in the stream.
+ *
+ * A closed segment carries the absolute sample index its audio begins at, and
+ * its samples begin exactly there. Deriving the time from how much audio has
+ * been fed instead is wrong in two different ways at once, because the detector
+ * emits a segment later than the audio it holds: a segment closed by silence is
+ * only released once `minSilenceDuration` more audio has passed, while one
+ * closed by the duration cap is released immediately. Measured on this build,
+ * those two cases drift by different amounts (0.45 s and 0.10 s), so no fixed
+ * correction covers both — anchoring on the segment's own origin does, whatever
+ * the detector's thresholds are set to.
+ *
+ * The origin is trusted only when it is a position the stream can actually have
+ * reached. A binding that reports a placeholder would otherwise stamp every
+ * caption at the same instant, which is worse than the drift being replaced.
+ *
+ * @param {{start?: number, samples: Float32Array}} segment
+ * @param {number} fed samples accepted so far
+ * @param {number} previousEnd end of the last segment handed out
+ * @returns {{samples: Float32Array, t0: number, t1: number}}
+ */
+function stampSegment(segment, fed, previousEnd) {
+  const samples = segment.samples
+  const origin = Number(segment.start)
+  const plausible = Number.isFinite(origin) && origin >= previousEnd && origin + samples.length <= fed
+  let from
+  if (plausible) {
+    from = origin
+  } else {
+    // Without a usable origin the only anchor left is the end of the stream,
+    // which leaves every silence-closed caption late by that wait. Stay usable,
+    // but make the degradation visible instead of silently drifting the timeline.
+    if (!warnedMissingOrigin) {
+      warnedMissingOrigin = true
+      console.warn('[asr] speech segment origin is missing or implausible; caption times will drift late by the VAD silence tail')
+    }
+    from = Math.max(0, fed - samples.length)
+  }
+  const t0 = from / SAMPLE_RATE
+  return { samples, t0, t1: (from + samples.length) / SAMPLE_RATE }
+}
+
 /**
  * Feed arbitrary PCM chunks; emit closed speech segments.
  * @param {{models: string, maxSegmentSeconds?: number, minSilenceSeconds?: number, threshold?: number}} options
@@ -54,7 +100,16 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
   }, maxSegmentSeconds + minSilenceSeconds + 2)
 
   let fed = 0
+  let emitted = 0
   let pending = new Float32Array(0)
+
+  /** Hand out the front segment, remembering where it ended. */
+  function take() {
+    const segment = stampSegment(vad.front(false), fed, emitted)
+    emitted = Math.round(segment.t1 * SAMPLE_RATE)
+    vad.pop()
+    return segment
+  }
 
   /** @param {Float32Array} chunk @returns {{samples: Float32Array, t0: number, t1: number}[]} */
   function feed(chunk) {
@@ -66,14 +121,7 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
     for (; offset + FRAME <= merged.length; offset += FRAME) {
       vad.acceptWaveform(merged.subarray(offset, offset + FRAME))
       fed += FRAME
-      while (!vad.isEmpty()) {
-        const segment = vad.front(false)
-        const samples = segment.samples
-        const t1 = fed / SAMPLE_RATE
-        const t0 = Math.max(0, t1 - samples.length / SAMPLE_RATE)
-        out.push({ samples, t0, t1 })
-        vad.pop()
-      }
+      while (!vad.isEmpty()) out.push(take())
     }
     pending = merged.slice(offset)
     return out
@@ -91,13 +139,7 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
     }
     vad.flush()
     const out = []
-    while (!vad.isEmpty()) {
-      const segment = vad.front(false)
-      const t1 = fed / SAMPLE_RATE
-      const t0 = Math.max(0, t1 - segment.samples.length / SAMPLE_RATE)
-      out.push({ samples: segment.samples, t0, t1 })
-      vad.pop()
-    }
+    while (!vad.isEmpty()) out.push(take())
     return out
   }
 

@@ -165,6 +165,9 @@ $node = '<path to node.exe>'
 & $node tools\test-diarize.js samples\mixed.wav models
 & $node tools\test-diarize.js meetings\20261208-144441\audio.wav models meetings\20261208-144441
 
+# Timeline test: every segment's t0/t1 must match the source audio sample for sample (VAD model only)
+& $node tools\test-timeline.js samples\test-two-speakers.wav models
+
 # Clustering unit test (no model needed)
 & $node tools\test-cluster.js
 

@@ -166,6 +166,9 @@ $node = '<node.exe 路径>'
 & $node tools\test-diarize.js samples\mixed.wav models
 & $node tools\test-diarize.js meetings\20261208-144441\audio.wav models meetings\20261208-144441
 
+# 时间轴单测：每段的 t0/t1 必须与源音频逐样本对应（只需要 VAD 模型）
+& $node tools\test-timeline.js samples\test-two-speakers.wav models
+
 # 聚类算法单测（不需要模型）
 & $node tools\test-cluster.js
 
