@@ -62,6 +62,20 @@ export function normalizeBudget(value, fallback) {
   return Number.isFinite(tokens) && tokens >= 500 && tokens <= 32000 ? tokens : fallback
 }
 
+/**
+ * The speaker hint is clamped to what the diarizer can honour (0 = no hint).
+ *
+ * Load and PATCH both call this: a PATCH used to store the raw value, so the
+ * clamp only took effect after a restart and `/settings` could echo a number the
+ * next boot would silently change.
+ *
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function normalizeExpectedSpeakers(value) {
+  return Math.max(0, Math.min(20, Math.trunc(Number(value) || 0)))
+}
+
 /** settings.json lives in the data directory (`--data`), beside nothing in particular. */
 export function settingsPath(dataRoot) {
   return join(dataRoot, 'settings.json')
@@ -88,7 +102,7 @@ export function loadSettings(path) {
   merged.translateContext = normalizeContext(merged.translateContext, 2)
   merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
   merged.remoteMeeting = merged.remoteMeeting === true
-  merged.expectedSpeakers = Math.max(0, Math.min(20, Math.trunc(Number(merged.expectedSpeakers) || 0)))
+  merged.expectedSpeakers = normalizeExpectedSpeakers(merged.expectedSpeakers)
   return merged
 }
 
@@ -112,6 +126,7 @@ export function applySettingsPatch(settings, patch) {
   settings.translateContext = normalizeContext(settings.translateContext, 2)
   settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
   settings.remoteMeeting = settings.remoteMeeting === true
+  settings.expectedSpeakers = normalizeExpectedSpeakers(settings.expectedSpeakers)
 }
 
 /**

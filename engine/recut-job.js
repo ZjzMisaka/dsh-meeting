@@ -125,10 +125,14 @@ export function createRecut(runtime) {
       )
       const audioTarget = join(outDir, MEETING_FILES.audio)
       if (!existsSync(audioTarget)) {
+        const source = join(dir, MEETING_FILES.audio)
         try {
-          linkSync(join(dir, MEETING_FILES.audio), audioTarget)
-        } catch {
-          copyFileSync(join(dir, MEETING_FILES.audio), audioTarget)
+          linkSync(source, audioTarget)
+          console.log(`[engine] re-cut reuses the recording by hard link: ${audioTarget}`)
+        } catch (error) {
+          // A different volume cannot hard-link; this copies the whole recording.
+          copyFileSync(source, audioTarget)
+          console.log(`[engine] re-cut copied the recording (${error.code ?? error.message}): ${audioTarget}`)
         }
       }
       writeFileSync(

@@ -53,6 +53,11 @@ let warnedMissingOrigin = false
  * reached. A binding that reports a placeholder would otherwise stamp every
  * caption at the same instant, which is worse than the drift being replaced.
  *
+ * The origin only has to be a position inside the stream, not one with room for
+ * the whole segment: the flush pads the last frame with zeros, so a segment that
+ * closes mid-speech is handed samples past the end of the recording. Those are
+ * dropped rather than allowed to stamp a window that holds no audio.
+ *
  * @param {{start?: number, samples: Float32Array}} segment
  * @param {number} fed samples accepted so far
  * @param {number} previousEnd end of the last segment handed out
@@ -61,10 +66,13 @@ let warnedMissingOrigin = false
 function stampSegment(segment, fed, previousEnd) {
   const samples = segment.samples
   const origin = Number(segment.start)
-  const plausible = Number.isFinite(origin) && origin >= previousEnd && origin + samples.length <= fed
+  const plausible = Number.isFinite(origin) && origin >= previousEnd && origin <= fed
   let from
+  let kept = samples
   if (plausible) {
     from = origin
+    const real = Math.max(0, Math.min(samples.length, fed - origin))
+    if (real < samples.length) kept = samples.subarray(0, real)
   } else {
     // Without a usable origin the only anchor left is the end of the stream,
     // which leaves every silence-closed caption late by that wait. Stay usable,
@@ -78,7 +86,7 @@ function stampSegment(segment, fed, previousEnd) {
     from = Math.max(0, fed - samples.length)
   }
   const t0 = from / SAMPLE_RATE
-  return { samples, t0, t1: (from + samples.length) / SAMPLE_RATE }
+  return { samples: kept, t0, t1: (from + kept.length) / SAMPLE_RATE }
 }
 
 /**
@@ -140,7 +148,10 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
       const padded = new Float32Array(FRAME)
       padded.set(chunk)
       vad.acceptWaveform(padded)
-      fed += FRAME
+      // The detector needs whole frames, but the zeros added to fill this one are
+      // not audio: they must not advance the stream clock, or every timestamp
+      // derived from `seconds` overruns the recording by up to one frame.
+      fed += chunk.length
     }
     vad.flush()
     const out = []

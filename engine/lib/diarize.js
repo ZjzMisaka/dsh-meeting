@@ -281,21 +281,33 @@ function assignToCentroids(vectors, labels, k) {
   })
 }
 
-/** Cluster normalized vectors; returns 0-based labels. */
+/**
+ * Cluster normalized vectors; returns 0-based labels.
+ *
+ * The cosine matrix is handed back alongside the labels when the candidate search
+ * had to build one, so a caller that wants to score these labels does not build
+ * the same O(n²) matrix twice. It is over `vectors` and nothing else: a caller
+ * that clustered a sample must not reuse it for the full set.
+ *
+ * @param {Float32Array[]} vectors
+ * @param {number[]} durations
+ * @param {{maxSpeakers?: number, forceSpeakers?: number, minUnits?: number}} options
+ * @returns {{labels: number[], dist: Float32Array|null}}
+ */
 function clusterUnits(vectors, durations, options) {
   const n = vectors.length
   const forced = Math.trunc(options.forceSpeakers) || 0
   if (forced > 1) {
     // The user knows the room; honour the count instead of estimating it.
     const k = Math.min(forced, n)
-    return Array.from(kmeans(vectors, k, DIARIZE_DEFAULTS.seed + k * 7919))
+    return { labels: Array.from(kmeans(vectors, k, DIARIZE_DEFAULTS.seed + k * 7919)), dist: null }
   }
   const minUnits = Math.max(2, options.minUnits || DIARIZE_DEFAULTS.minUnits)
   const cap = Math.max(
     1,
     Math.min(Math.trunc(options.maxSpeakers) || DIARIZE_DEFAULTS.maxSpeakers, n, Math.floor(n / minUnits)),
   )
-  if (n <= 2 || cap < 2) return new Array(n).fill(0)
+  if (n <= 2 || cap < 2) return { labels: new Array(n).fill(0), dist: null }
 
   const dist = distanceMatrix(vectors)
   let best = null
@@ -305,7 +317,7 @@ function clusterUnits(vectors, durations, options) {
     // A small margin keeps the simpler split when the scores are within noise.
     if (!best || score > best.score + 0.002) best = { labels: attempt, score }
   }
-  return best ? Array.from(best.labels) : new Array(n).fill(0)
+  return { labels: best ? Array.from(best.labels) : new Array(n).fill(0), dist }
 }
 
 /**
@@ -339,6 +351,7 @@ export function clusterEmbeddings({
   const normalized = vectors.map(l2normalize)
   const options = { maxSpeakers, forceSpeakers, minShare, minUnits }
   let labels
+  let scoredDist = null
   let qualitySilhouette = 0
 
   if (n > DIARIZE_DEFAULTS.maxUnits) {
@@ -348,11 +361,15 @@ export function clusterEmbeddings({
     for (let i = 0; i < n; i += stride) sample.push(i)
     const sampleVectors = sample.map(index => normalized[index])
     const sampleDurations = sample.map(index => durations[index])
-    const sampleLabels = clusterUnits(sampleVectors, sampleDurations, options)
-    const sampleK = Math.max(...sampleLabels) + 1
-    labels = assignToCentroids(normalized, sampleLabels, sampleK)
+    const sampled = clusterUnits(sampleVectors, sampleDurations, options)
+    const sampleK = Math.max(...sampled.labels) + 1
+    labels = assignToCentroids(normalized, sampled.labels, sampleK)
+    // `sampled.dist` is over the sample, not over these units: the quality score
+    // below has to build its own matrix for the full set.
   } else {
-    labels = clusterUnits(normalized, durations, options)
+    const clustered = clusterUnits(normalized, durations, options)
+    labels = clustered.labels
+    scoredDist = clustered.dist
   }
 
   // A user-specified count is kept as-is; automatic splits drop their fragments.
@@ -361,7 +378,8 @@ export function clusterEmbeddings({
   const k = Math.max(...labels)
 
   if (k > 1) {
-    const dist = distanceMatrix(normalized)
+    // Same units, same vectors: reuse the search matrix when there is one.
+    const dist = scoredDist ?? distanceMatrix(normalized)
     qualitySilhouette = silhouette(
       dist,
       labels.map(value => value - 1),

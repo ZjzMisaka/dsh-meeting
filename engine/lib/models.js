@@ -1,5 +1,16 @@
 /** Model files: availability checks and downloads that go through the system proxy. */
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import {
+  closeSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
@@ -62,7 +73,9 @@ export async function downloadModels({ models, want, onProgress = () => {} }) {
   }
 
   for (const [url, target] of files) {
-    if (existsSync(target) && statSync(target).size > 0) continue
+    // A file already in place is skipped only when it looks like a file: the old
+    // `size > 0` test kept a saved error page installed forever.
+    if (existsSync(target) && !downloadProblem(target, target.split(/[\\/]/).pop())) continue
     await downloadFile(url, target, onProgress)
   }
 
@@ -102,7 +115,48 @@ async function downloadFile(url, target, report) {
   } else {
     await downloadWithFetch(url, temp, name, report)
   }
+  // Validate before the rename: a file that lands in place is trusted by every
+  // later run, so a proxy's error page must never get that far.
+  const problem = downloadProblem(temp, name)
+  if (problem) throw new Error(problem)
   renameSync(temp, target)
+}
+
+/** How much of a downloaded file is read to recognise an error page. */
+const SNIFF_BYTES = 512
+
+/**
+ * Why this downloaded file is not the model, or null when it looks usable.
+ *
+ * A proxy, a captive portal or a redirect can answer 200 with an HTML page; the
+ * installer used to rename that into place and then count it as installed
+ * forever. Contents are not hashed — these URLs are not pinned — so the check is
+ * the size and the first bytes: an empty body, or one that opens like markup.
+ *
+ * @param {string} path
+ * @param {string} name
+ * @returns {string|null}
+ */
+function downloadProblem(path, name) {
+  let size
+  try {
+    size = statSync(path).size
+  } catch {
+    return `下载失败：${name} 写入了空文件`
+  }
+  if (size === 0) return `下载失败：${name} 写入了空文件`
+  const sniff = Buffer.alloc(Math.min(size, SNIFF_BYTES))
+  const fd = openSync(path, 'r')
+  try {
+    readSync(fd, sniff, 0, sniff.length, 0)
+  } finally {
+    closeSync(fd)
+  }
+  const head = sniff.toString('utf8').trimStart().toLowerCase()
+  if (head.startsWith('<!doctype') || head.startsWith('<html') || head.startsWith('<head')) {
+    return `下载失败：${name} 返回的是网页，不是模型文件`
+  }
+  return null
 }
 
 function downloadWithPowerShell(url, temp, name, report) {
