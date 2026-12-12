@@ -25,6 +25,10 @@ samples/*.wav
 Thumbs.db
 .DS_Store
 
+# Registry credentials never belong in the repository: publishing reads the
+# user-level ~/.npmrc, and this keeps a stray project-level one from being staged.
+.npmrc
+
 # Loopback spike build output
 tools/loopback-spike/*.exe
 loopback-spike-out/

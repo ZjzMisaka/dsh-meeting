@@ -257,7 +257,21 @@ if ($existingShasum) {
 
 if (-not $published) {
   $npmToken = $env:NPM_TOKEN
-  if (-not $npmToken) { throw 'NPM_TOKEN is not set; export an npm publish token first.' }
+  if (-not $npmToken) {
+    # Fall back to the user-level npmrc, so a session does not need the token in
+    # its environment. This script never writes that file and never reads it from
+    # the repository: the token is a machine credential, not part of the project.
+    $userNpmrc = Join-Path $homeDir '.npmrc'
+    if (Test-Path $userNpmrc) {
+      $authLine = Get-Content $userNpmrc |
+        Where-Object { $_ -match '^\s*//registry\.npmjs\.org/:_authToken\s*=' } |
+        Select-Object -First 1
+      if ($authLine) { $npmToken = ($authLine -split '=', 2)[1].Trim() }
+    }
+  }
+  if (-not $npmToken) {
+    throw 'no npm publish token: set NPM_TOKEN, or add //registry.npmjs.org/:_authToken=... to ~/.npmrc.'
+  }
   $npmrcDir = Join-Path $env:TEMP "$pkgName-npmrc"
   New-Item -ItemType Directory -Force -Path $npmrcDir | Out-Null
   $npmrc = Join-Path $npmrcDir '.npmrc'
