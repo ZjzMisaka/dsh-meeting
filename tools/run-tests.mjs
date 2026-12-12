@@ -1,0 +1,94 @@
+/**
+ * One entry point for the automated checks in tools/.
+ *
+ * Every test here *asserts*; it exits non-zero when the code is wrong. The two
+ * rehearsal scripts — test-diarize.js and test-refine.js — print what a model
+ * heard instead of asserting anything, and take a recording and a model
+ * directory, so they stay manual:
+ *
+ *   node tools/test-diarize.js samples/test-two-speakers.wav models
+ *   node tools/test-refine.js meetings/<id> models
+ *
+ *   node tools/run-tests.mjs                   # everything that needs no fixture
+ *   node tools/run-tests.mjs --models models    # plus the checks that need a model
+ *   node tools/run-tests.mjs --only cluster     # one test, while iterating
+ */
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const TOOLS = dirname(fileURLToPath(import.meta.url))
+
+/** @type {{name: string, file: string, needs?: string[], args?: (fixtures: object) => string[]}[]} */
+const TESTS = [
+  { name: 'filter', file: 'test-filter.js' },
+  { name: 'cluster', file: 'test-cluster.js' },
+  {
+    name: 'timeline',
+    file: 'test-timeline.js',
+    needs: ['models', 'samples'],
+    args: ({ models, samples }) => [samples, models],
+  },
+  { name: 'client', file: 'test-client.cjs' },
+  { name: 'client-render', file: 'test-client-render.js' },
+  { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
+  { name: 'translate-queue', file: 'test-translate-queue.js' },
+  { name: 'translate-loop', file: 'test-translate-loop.js' },
+  { name: 'engine-smoke', file: 'smoke-engine.mjs' },
+]
+
+const argv = process.argv.slice(2)
+const option = flag => {
+  const index = argv.indexOf(flag)
+  return index === -1 ? null : (argv[index + 1] ?? '')
+}
+const REPO = join(TOOLS, '..')
+const fixtures = {
+  models: option('--models') ?? join(REPO, 'models'),
+  samples: option('--samples') ?? join(REPO, 'samples', 'test-two-speakers.wav'),
+}
+const only = option('--only')
+
+/** The first fixture this test needs that is not on disk, if any. */
+const missingFor = test => (test.needs ?? []).find(need => !existsSync(fixtures[need] ?? ''))
+
+const selected = TESTS.filter(test => !only || test.name === only)
+const results = []
+
+for (const test of selected) {
+  const missing = missingFor(test)
+  if (missing) {
+    results.push({ ...test, status: 'skipped' })
+    console.log(`skip  ${test.name}  (needs ${missing})`)
+    continue
+  }
+  const started = Date.now()
+  const child = spawnSync(process.execPath, [join(TOOLS, test.file), ...(test.args?.(fixtures) ?? [])], {
+    cwd: join(TOOLS, '..'),
+    encoding: 'utf8',
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  })
+  const elapsed = Date.now() - started
+  const output = `${child.stdout ?? ''}${child.stderr ?? ''}`.trimEnd()
+  const ok = child.status === 0
+  results.push({ ...test, status: ok ? 'passed' : 'failed', detail: `${elapsed}ms` })
+  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${test.name}  (${elapsed}ms)`)
+  if (!ok)
+    console.log(
+      output
+        .split('\n')
+        .map(line => `      ${line}`)
+        .join('\n'),
+    )
+}
+
+const passed = results.filter(result => result.status === 'passed').length
+const failed = results.filter(result => result.status === 'failed')
+const skipped = results.filter(result => result.status === 'skipped').length
+
+console.log(`\n${passed} passed, ${failed.length} failed, ${skipped} skipped`)
+if (failed.length > 0) {
+  console.log('failed: ' + failed.map(test => test.name).join(', '))
+  process.exit(1)
+}

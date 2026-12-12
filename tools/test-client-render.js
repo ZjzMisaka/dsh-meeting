@@ -25,21 +25,32 @@ const React = {
   useState(initial) {
     const index = hooks.cursor++
     if (!(index in hooks.states)) hooks.states[index] = typeof initial === 'function' ? initial() : initial
-    return [hooks.states[index], next => {
-      hooks.states[index] = typeof next === 'function' ? next(hooks.states[index]) : next
-    }]
+    return [
+      hooks.states[index],
+      next => {
+        hooks.states[index] = typeof next === 'function' ? next(hooks.states[index]) : next
+      },
+    ]
   },
   useEffect(fn) {
     hooks.effects[hooks.cursor++] = fn
   },
-  useCallback: fn => { hooks.cursor++; return fn },
-  useMemo: fn => { hooks.cursor++; return fn() },
+  useCallback: fn => {
+    hooks.cursor++
+    return fn
+  },
+  useMemo: fn => {
+    hooks.cursor++
+    return fn()
+  },
   useRef(initial) {
     const index = hooks.cursor++
     if (!(index in hooks.refs)) hooks.refs[index] = { current: initial }
     return hooks.refs[index]
   },
-  useLayoutEffect: () => { hooks.cursor++ },
+  useLayoutEffect: () => {
+    hooks.cursor++
+  },
 }
 
 const engineState = {
@@ -60,8 +71,15 @@ const engineState = {
   retranslateBudget: 8000,
   translation: { targets: ['zh'], mode: 'off', pending: 0, waiting: 0, missing: 1, failed: 0, failedItems: [] },
   retranslate: {
-    active: false, dir: 'C:\\meetings\\20261210-130000', total: 3, done: 2, failed: 0,
-    failedItems: [], langs: ['zh'], budget: 8000, rev: 4,
+    active: false,
+    dir: 'C:\\meetings\\20261210-130000',
+    total: 3,
+    done: 2,
+    failed: 0,
+    failedItems: [],
+    langs: ['zh'],
+    budget: 8000,
+    rev: 4,
   },
   llmRoutes: [{ provider: 'fake', model: 'fake-model', name: 'Fake' }],
   diarizationRev: 0,
@@ -69,11 +87,25 @@ const engineState = {
 }
 
 const settingsPayload = {
-  translateTo: ['zh'], translateModel: 'auto', translateEffort: 'off', translateContext: 2,
-  retranslateModel: 'auto', retranslateEffort: 'auto', retranslateBudget: 8000,
-  minutesModel: 'auto', minutesEffort: 'auto', minutesLanguage: 'auto', autoMinutes: false,
-  refine: false, refineMaxMinutes: 30, threads: 14, meetingLanguage: 'auto',
-  overlayScale: 1, overlayDrag: false, overlayLines: 3, expectedSpeakers: 0,
+  translateTo: ['zh'],
+  translateModel: 'auto',
+  translateEffort: 'off',
+  translateContext: 2,
+  retranslateModel: 'auto',
+  retranslateEffort: 'auto',
+  retranslateBudget: 8000,
+  minutesModel: 'auto',
+  minutesEffort: 'auto',
+  minutesLanguage: 'auto',
+  autoMinutes: false,
+  refine: false,
+  refineMaxMinutes: 30,
+  threads: 14,
+  meetingLanguage: 'auto',
+  overlayScale: 1,
+  overlayDrag: false,
+  overlayLines: 3,
+  expectedSpeakers: 0,
 }
 
 const fetchCalls = []
@@ -93,7 +125,9 @@ globalThis.fetch = fakeFetch
 globalThis.WebSocket = undefined
 globalThis.window = {
   __ModuleLoader__: {
-    load({ factory }) { globalThis.__meetingModule = factory(name => (name === 'react' ? React : {})) },
+    load({ factory }) {
+      globalThis.__meetingModule = factory(name => (name === 'react' ? React : {}))
+    },
   },
   addEventListener() {},
   removeEventListener() {},
@@ -117,7 +151,11 @@ const ctx = {
     const dispose = fn()
     if (typeof dispose === 'function') disposers.push(dispose)
   },
-  slots: { register(spec, component) { registrations.push({ spec, component }) } },
+  slots: {
+    register(spec, component) {
+      registrations.push({ spec, component })
+    },
+  },
   locale: {
     register: () => () => {},
     bind: () => (key, params) => {
@@ -144,7 +182,10 @@ const render = () => {
 
 const walk = (node, visit) => {
   if (node === null || node === undefined || typeof node === 'boolean') return
-  if (Array.isArray(node)) { for (const child of node) walk(child, visit); return }
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, visit)
+    return
+  }
   if (typeof node !== 'object') return
   visit(node)
   for (const child of node.children ?? []) walk(child, visit)
@@ -153,7 +194,8 @@ const walk = (node, visit) => {
 const textOf = node => {
   const parts = []
   walk(node, item => {
-    for (const child of item.children ?? []) if (typeof child === 'string' || typeof child === 'number') parts.push(String(child))
+    for (const child of item.children ?? [])
+      if (typeof child === 'string' || typeof child === 'number') parts.push(String(child))
   })
   return parts.join(' ')
 }
@@ -169,9 +211,12 @@ const buttons = tree => {
 const click = (tree, label) => {
   const all = buttons(tree)
   // An exact match first: "retranslate" must not pick "retranslateCancel".
-  const button = all.find(item => textOf(item).trim() === label)
-    ?? all.find(item => textOf(item).trim().includes(label))
-  assert.ok(button, `expected a button labelled ${JSON.stringify(label)} (have: ${all.map(item => textOf(item).trim()).join(' | ')})`)
+  const button =
+    all.find(item => textOf(item).trim() === label) ?? all.find(item => textOf(item).trim().includes(label))
+  assert.ok(
+    button,
+    `expected a button labelled ${JSON.stringify(label)} (have: ${all.map(item => textOf(item).trim()).join(' | ')})`,
+  )
   assert.equal(typeof button.props.onClick, 'function', `the ${label} button is clickable`)
   button.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) }, target: {} })
   return button
@@ -244,8 +289,16 @@ try {
 } catch (error) {
   failure = error
 } finally {
-  for (const cleanup of hooks.cleanups) { try { cleanup() } catch {} }
-  for (const dispose of disposers) { try { dispose() } catch {} }
+  for (const cleanup of hooks.cleanups) {
+    try {
+      cleanup()
+    } catch {}
+  }
+  for (const dispose of disposers) {
+    try {
+      dispose()
+    } catch {}
+  }
 }
 if (failure) {
   console.error('client render: FAILED')

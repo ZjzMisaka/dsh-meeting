@@ -22,7 +22,9 @@ class MockProcessor {
 }
 global.AudioWorkletProcessor = MockProcessor
 let Registered = null
-global.registerProcessor = (name, processor) => { Registered = processor }
+global.registerProcessor = (name, processor) => {
+  Registered = processor
+}
 eval(match[1])
 if (!Registered) throw new Error('worklet processor was not registered')
 

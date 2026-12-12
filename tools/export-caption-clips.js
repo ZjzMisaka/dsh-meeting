@@ -17,18 +17,26 @@ if (!meetingDir || !outDir || ids.length === 0) {
 }
 const pad = Number(padArg)
 const captions = readFileSync(join(meetingDir, 'transcript.jsonl'), 'utf8')
-  .trim().split('\n').filter(Boolean).map(JSON.parse)
+  .trim()
+  .split('\n')
+  .filter(Boolean)
+  .map(JSON.parse)
 const byId = new Map(captions.map(caption => [caption.id, caption]))
 mkdirSync(outDir, { recursive: true })
 
 for (const [index, id] of ids.entries()) {
   const caption = byId.get(id)
-  if (!caption) { console.error(`no caption ${id}`); continue }
+  if (!caption) {
+    console.error(`no caption ${id}`)
+    continue
+  }
   const start = Math.max(0, caption.t0 - pad)
   const end = caption.t1 + pad
   const clip = readWavClip(join(meetingDir, 'audio.wav'), start, end)
   const name = `L${index + 1}-${id}.wav`
   const path = join(outDir, name)
   writeFileSync(path, clip.buffer)
-  console.log(`${name}  ${start.toFixed(2)}-${end.toFixed(2)}s (${clip.seconds.toFixed(1)}s)  ${JSON.stringify(caption.text.slice(0, 60))}`)
+  console.log(
+    `${name}  ${start.toFixed(2)}-${end.toFixed(2)}s (${clip.seconds.toFixed(1)}s)  ${JSON.stringify(caption.text.slice(0, 60))}`,
+  )
 }

@@ -85,14 +85,15 @@ export function readWavClip(path, start, end) {
   }
 }
 
-
 /** @param {string} path @returns {{samples: Float32Array, sampleRate: number}} */
 export function readWav(path) {
   const buf = readFileSync(path)
   if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
     throw new Error('not a RIFF/WAVE file')
   }
-  let offset = 12, fmt = null, data = null
+  let offset = 12,
+    fmt = null,
+    data = null
   while (offset + 8 <= buf.length) {
     const id = buf.toString('ascii', offset, offset + 4)
     const size = buf.readUInt32LE(offset + 4)

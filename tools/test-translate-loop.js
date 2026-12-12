@@ -87,18 +87,28 @@ const world = {
     const items = []
     for (const item of job.items.values()) {
       if (item.status !== 'open') continue
-      items.push({ id: item.id, seq: item.seq, lang: item.caption.lang, text: item.text, langs: [...item.pending], context: [] })
+      items.push({
+        id: item.id,
+        seq: item.seq,
+        lang: item.caption.lang,
+        text: item.text,
+        langs: [...item.pending],
+        context: [],
+      })
       if (items.length >= limit) break
     }
     return { ...this.jobView(), items }
   },
 }
 
-const readBody = req => new Promise(resolve => {
-  let body = ''
-  req.on('data', chunk => { body += chunk })
-  req.on('end', () => resolve(body))
-})
+const readBody = req =>
+  new Promise(resolve => {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk
+    })
+    req.on('end', () => resolve(body))
+  })
 
 const send = (res, code, value) => {
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' })
@@ -109,13 +119,25 @@ const engine = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   if (url.pathname === '/state') {
     return send(res, 200, {
-      status: world.status, dir: world.dir, count: world.captions.length, captions: [],
-      minutesRequest: 0, diarizing: false, refining: false, translateTo: ['zh'],
+      status: world.status,
+      dir: world.dir,
+      count: world.captions.length,
+      captions: [],
+      minutesRequest: 0,
+      diarizing: false,
+      refining: false,
+      translateTo: ['zh'],
       retranslate: world.jobView(),
     })
   }
   if (url.pathname === '/settings') {
-    return send(res, 200, { autoMinutes: false, translateTo: ['zh'], retranslateModel: THINK, retranslateEffort: 'off', retranslateBudget: 60 })
+    return send(res, 200, {
+      autoMinutes: false,
+      translateTo: ['zh'],
+      retranslateModel: THINK,
+      retranslateEffort: 'off',
+      retranslateBudget: 60,
+    })
   }
   if (url.pathname === '/health') return send(res, 200, { ok: true, status: world.status })
   if (url.pathname === '/minutes') return send(res, 200, { dir: world.dir, minutes: null })
@@ -148,12 +170,12 @@ const engine = createServer(async (req, res) => {
     return send(res, 200, { retry: world.retry })
   }
   if (url.pathname === '/translate/progress' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req) || '{}')
+    const body = JSON.parse((await readBody(req)) || '{}')
     world.progress = { dir: body.dir, failed: Array.isArray(body.failed) ? body.failed : [] }
     return send(res, 200, { failed: world.progress.failed.length })
   }
   if (url.pathname === '/translations' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req) || '{}')
+    const body = JSON.parse((await readBody(req)) || '{}')
     const ids = new Set()
     let applied = 0
     for (const item of Array.isArray(body.items) ? body.items : []) {
@@ -172,7 +194,7 @@ const engine = createServer(async (req, res) => {
   }
   // —— Retranslation job: the engine side of the contract, kept minimal. ——
   if (url.pathname === '/translate/retranslate/start' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req) || '{}')
+    const body = JSON.parse((await readBody(req)) || '{}')
     const langs = Array.isArray(body.langs) && body.langs.length > 0 ? body.langs : ['zh']
     const items = new Map()
     for (const caption of world.captions) {
@@ -181,13 +203,29 @@ const engine = createServer(async (req, res) => {
       if (!caption.text.startsWith('rt line')) continue
       const wanted = langs.filter(lang => lang !== caption.lang)
       if (wanted.length === 0) continue
-      items.set(caption.id, { id: caption.id, seq: caption.seq, text: caption.text, caption, pending: new Set(wanted), status: 'open' })
+      items.set(caption.id, {
+        id: caption.id,
+        seq: caption.seq,
+        text: caption.text,
+        caption,
+        pending: new Set(wanted),
+        status: 'open',
+      })
     }
     world.job = {
-      active: true, canceled: false, langs, items, total: items.size, done: 0, failed: [], rev: 0,
+      active: true,
+      canceled: false,
+      langs,
+      items,
+      total: items.size,
+      done: 0,
+      failed: [],
+      rev: 0,
       startedAt: Date.now(),
       // Deliberately not the live model: the host must honour the job's own model.
-      model: THINK, effort: 'off', budget: 60,
+      model: THINK,
+      effort: 'off',
+      budget: 60,
     }
     return send(res, 202, world.jobView())
   }
@@ -196,7 +234,7 @@ const engine = createServer(async (req, res) => {
     return send(res, 200, world.jobQueue(limit))
   }
   if (url.pathname === '/translate/retranslate/results' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req) || '{}')
+    const body = JSON.parse((await readBody(req)) || '{}')
     let applied = 0
     for (const entry of Array.isArray(body.items) ? body.items : []) {
       const item = world.job?.items.get(entry.id)
@@ -214,7 +252,7 @@ const engine = createServer(async (req, res) => {
     return send(res, 200, { applied, ...world.jobView() })
   }
   if (url.pathname === '/translate/retranslate/progress' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req) || '{}')
+    const body = JSON.parse((await readBody(req)) || '{}')
     for (const entry of Array.isArray(body.failed) ? body.failed : []) {
       const item = world.job?.items.get(entry.id)
       if (!item || item.status !== 'open') continue
@@ -228,7 +266,10 @@ const engine = createServer(async (req, res) => {
     return send(res, 200, { finished: true, ...world.jobView() })
   }
   if (url.pathname === '/translate/retranslate/cancel' && req.method === 'POST') {
-    if (world.job) { world.job.active = false; world.job.canceled = true }
+    if (world.job) {
+      world.job.active = false
+      world.job.canceled = true
+    }
     return send(res, 200, { canceled: true, ...world.jobView() })
   }
   return send(res, 404, { error: 'not found' })
@@ -241,7 +282,10 @@ const port = await new Promise(resolve => engine.listen(0, '127.0.0.1', () => re
 const hostSource = readFileSync(join(ROOT, 'index.js'), 'utf8')
 const patched = hostSource.replace('const PORT = 41871', `const PORT = ${port}`)
 assert.notEqual(patched, hostSource, 'the test port patch must apply')
-writeFileSync(join(hostDir, 'package.json'), JSON.stringify({ name: 'dsh-meeting-host-test', private: true, type: 'module' }, null, 2))
+writeFileSync(
+  join(hostDir, 'package.json'),
+  JSON.stringify({ name: 'dsh-meeting-host-test', private: true, type: 'module' }, null, 2),
+)
 writeFileSync(join(hostDir, 'index.js'), patched)
 symlinkSync(join(ROOT, 'node_modules'), join(hostDir, 'node_modules'), 'junction')
 
@@ -257,9 +301,8 @@ const ctx = {
   tools: { register() {} },
   llm: {
     listProviders: () => [{ id: 'fake' }, { id: 'think' }],
-    listModels: async provider => (provider === 'think'
-      ? [{ id: 'think-model', name: 'Think' }]
-      : [{ id: 'fake-model', name: 'Fake' }]),
+    listModels: async provider =>
+      provider === 'think' ? [{ id: 'think-model', name: 'Think' }] : [{ id: 'fake-model', name: 'Fake' }],
     resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'off' }] } }),
     stream(options) {
       const prompt = options.messages?.[0]?.content?.[0]?.text ?? ''
@@ -358,7 +401,11 @@ try {
   // E. a translation the engine does not store is reported as a failure
   const dropped = world.add('drop line')
   world.drop.add(dropped.id)
-  await waitFor(() => hostLog().includes(`giving up on ${dropped.id} after 3 attempts: the engine did not store it`), 45000, 'the dropped translation to fail')
+  await waitFor(
+    () => hostLog().includes(`giving up on ${dropped.id} after 3 attempts: the engine did not store it`),
+    45000,
+    'the dropped translation to fail',
+  )
   assert.ok(!hostLog().includes(`translated ${dropped.id}`), 'a dropped translation is never logged as translated')
 
   // F. a stalled stream times out and the queue keeps moving
@@ -397,17 +444,24 @@ try {
     'a single call covers several subtitles',
   )
   const retranslateModels = new Set(world.models)
-  assert.ok(retranslateModels.size > 0 && retranslateModels.has(THINK_MODEL), `the retranslation model is used (${[...retranslateModels].join(',')})`)
+  assert.ok(
+    retranslateModels.size > 0 && retranslateModels.has(THINK_MODEL),
+    `the retranslation model is used (${[...retranslateModels].join(',')})`,
+  )
 
   console.log('translation loop: all assertions passed')
 } catch (error) {
   failure = error
 } finally {
   for (const dispose of ctx.disposers) {
-    try { dispose() } catch {}
+    try {
+      dispose()
+    } catch {}
   }
   engine.close()
-  try { rmSync(work, { recursive: true, force: true }) } catch {}
+  try {
+    rmSync(work, { recursive: true, force: true })
+  } catch {}
 }
 if (failure) {
   console.error('translation loop: FAILED')

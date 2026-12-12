@@ -20,7 +20,8 @@ socket.on('open', async () => {
   for (let i = 0; i < samples.length; i += chunk) {
     const slice = samples.subarray(i, i + chunk)
     const buf = Buffer.allocUnsafe(slice.length * 2)
-    for (let j = 0; j < slice.length; j++) buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(slice[j] * 32767))), j * 2)
+    for (let j = 0; j < slice.length; j++)
+      buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(slice[j] * 32767))), j * 2)
     socket.send(buf, { binary: true })
     await new Promise(r => setTimeout(r, delay))
   }
@@ -28,4 +29,7 @@ socket.on('open', async () => {
   socket.send(JSON.stringify({ type: 'stop' }))
   setTimeout(() => process.exit(0), 500)
 })
-socket.on('error', (error) => { console.error(error.message); process.exit(1) })
+socket.on('error', error => {
+  console.error(error.message)
+  process.exit(1)
+})

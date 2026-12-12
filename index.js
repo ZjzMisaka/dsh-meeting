@@ -43,14 +43,14 @@ export function apply(ctx) {
   const overlay = join(ROOT, 'sidecar', 'MeetingOverlay.exe')
   const systemAudio = join(ROOT, 'sidecar', 'SystemAudio.exe')
 
-/** DSH ships ws and sherpa-onnx-node; a link: install has no node_modules of its own. */
-const hostModules = (() => {
-  const candidates = []
-  if (process.env.DSH_INSTALL_DIR) candidates.push(join(process.env.DSH_INSTALL_DIR, 'node_modules'))
-  candidates.push(join(dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'node_modules'))
-  candidates.push(join(dirname(process.execPath), 'resources', 'app', 'dsh', 'node_modules'))
-  return candidates.find(dir => existsSync(join(dir, 'ws', 'package.json')))
-})()
+  /** DSH ships ws and sherpa-onnx-node; a link: install has no node_modules of its own. */
+  const hostModules = (() => {
+    const candidates = []
+    if (process.env.DSH_INSTALL_DIR) candidates.push(join(process.env.DSH_INSTALL_DIR, 'node_modules'))
+    candidates.push(join(dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'node_modules'))
+    candidates.push(join(dirname(process.execPath), 'resources', 'app', 'dsh', 'node_modules'))
+    return candidates.find(dir => existsSync(join(dir, 'ws', 'package.json')))
+  })()
   mkdirSync(meetings, { recursive: true })
 
   let child = null
@@ -63,41 +63,54 @@ const hostModules = (() => {
       return
     }
     mkdirSync(models, { recursive: true })
-    child = spawn(process.execPath, [
-      enginePath,
-      '--models', models,
-      '--root', meetings,
-      '--port', String(PORT),
-      '--token', '',
-      '--overlay', existsSync(overlay) ? overlay : '',
-      '--system-audio', existsSync(systemAudio) ? systemAudio : '',
-      ...(hostModules ? ['--host-modules', hostModules] : []),
-    ], {
-      cwd: ROOT,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    const writeLog = (line) => {
+    child = spawn(
+      process.execPath,
+      [
+        enginePath,
+        '--models',
+        models,
+        '--root',
+        meetings,
+        '--port',
+        String(PORT),
+        '--token',
+        '',
+        '--overlay',
+        existsSync(overlay) ? overlay : '',
+        '--system-audio',
+        existsSync(systemAudio) ? systemAudio : '',
+        ...(hostModules ? ['--host-modules', hostModules] : []),
+      ],
+      {
+        cwd: ROOT,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    )
+    const writeLog = line => {
       console.log('[dsh-meeting]', line)
       try {
         appendFileSync(join(LOG_DIR, `engine-${dayStamp()}.log`), `${new Date().toISOString()} ${line}\n`)
       } catch {}
     }
-    child.stdout.on('data', (data) => writeLog(data.toString().trim()))
-    child.stderr.on('data', (data) => writeLog(data.toString().trim()))
-    child.on('exit', (code) => {
+    child.stdout.on('data', data => writeLog(data.toString().trim()))
+    child.stderr.on('data', data => writeLog(data.toString().trim()))
+    child.on('exit', code => {
       child = null
       if (!stopping) console.error(`[dsh-meeting] engine exited (${code}); see engine logs above`)
     })
   }
 
   startEngine()
-  ctx.effect(() => () => {
-    stopping = true
-    child?.kill()
-    child = null
-  }, 'meeting: engine lifecycle')
+  ctx.effect(
+    () => () => {
+      stopping = true
+      child?.kill()
+      child = null
+    },
+    'meeting: engine lifecycle',
+  )
 
   // —— Live translation ——
   // The engine owns the queue: every caption of the meeting, the configured targets
@@ -121,7 +134,6 @@ const hostModules = (() => {
   let lastTickError = ''
   let lastTickErrorAt = 0
   const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
-  const LANG_TAG = { zh: '中', ja: '日', en: 'EN' }
   /** Only slower-than-usual calls keep a timing line; the rest stay quiet. */
   const SLOW_LLM_MS = 1500
   const TRANSLATE_CONCURRENCY = 4
@@ -133,16 +145,17 @@ const hostModules = (() => {
   const MAX_ATTEMPTS = 3
   /** Upper bound for one model call; `ctx.llm.stream` has no timeout of its own. */
   const LLM_TIMEOUT_MS = Math.max(2000, Number(process.env.DSH_MEETING_TRANSLATE_TIMEOUT_MS) || 30000)
-  const log = (message) => {
+  const log = message => {
     console.log('[dsh-meeting] ' + message)
     try {
       appendFileSync(join(LOG_DIR, `translate-${dayStamp()}.log`), `${new Date().toISOString()} ${message}\n`)
     } catch {}
   }
 
-  const timeoutSignal = ms => (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-    ? AbortSignal.timeout(ms)
-    : undefined)
+  const timeoutSignal = ms =>
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(ms)
+      : undefined
 
   /** POST a command to the engine. */
   const api = async (path, body) => {
@@ -165,18 +178,32 @@ const hostModules = (() => {
     }
   }
 
+  /** GET an engine endpoint as JSON; a stalled engine must not hang a timer tick. */
+  const getJson = async path => {
+    const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { signal: timeoutSignal(15000) })
+    if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
+    return response.json()
+  }
+
   /** Resolve after `ms`, or settle a sentinel so a stalled stream cannot hang a call. */
   const TIMED_OUT = Symbol('timed-out')
-  const withDeadline = (value, ms) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(TIMED_OUT), ms)
-    Promise.resolve(value).then(
-      result => { clearTimeout(timer); resolve(result) },
-      error => { clearTimeout(timer); reject(error) },
-    )
-  })
+  const withDeadline = (value, ms) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(TIMED_OUT), ms)
+      Promise.resolve(value).then(
+        result => {
+          clearTimeout(timer)
+          resolve(result)
+        },
+        error => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      )
+    })
 
   /** Accepts the async iterable `ctx.llm.stream` returns, or a sync one. */
-  const openIterator = (source) => {
+  const openIterator = source => {
     if (source && typeof source[Symbol.asyncIterator] === 'function') return source[Symbol.asyncIterator]()
     if (source && typeof source[Symbol.iterator] === 'function') return source[Symbol.iterator]()
     throw new Error('llm.stream did not return an iterable')
@@ -217,7 +244,7 @@ const hostModules = (() => {
     }
   }
 
-  const resolveRoute = async (preferred) => {
+  const resolveRoute = async preferred => {
     if (preferred && preferred !== 'auto' && preferred.includes('|')) {
       const [provider, model] = preferred.split('|')
       if (routes.some(item => item.provider === provider && item.model === model)) return { provider, model }
@@ -240,12 +267,14 @@ const hostModules = (() => {
     const key = `${provider}|${model}`
     if (routeEfforts.has(key)) return routeEfforts.get(key)
     try {
-      const info = typeof ctx.llm.resolveModelInfo === 'function'
-        ? await ctx.llm.resolveModelInfo(provider, model)
-        : (await ctx.llm.listModels(provider)).find(item => item.id === model)
-      const efforts = info && info.reasoning && Array.isArray(info.reasoning.efforts)
-        ? info.reasoning.efforts.map(item => item.id)
-        : []
+      const info =
+        typeof ctx.llm.resolveModelInfo === 'function'
+          ? await ctx.llm.resolveModelInfo(provider, model)
+          : (await ctx.llm.listModels(provider)).find(item => item.id === model)
+      const efforts =
+        info && info.reasoning && Array.isArray(info.reasoning.efforts)
+          ? info.reasoning.efforts.map(item => item.id)
+          : []
       routeEfforts.set(key, efforts)
       log(`reasoning efforts for ${key}: ${efforts.length > 0 ? efforts.join('/') : '(none)'}`)
       return efforts
@@ -278,7 +307,10 @@ const hostModules = (() => {
 
   const askJson = async (prompt, preferred, { effort = 'auto', label = '', timeoutMs = LLM_TIMEOUT_MS } = {}) => {
     const picked = await resolveRoute(preferred)
-    if (!picked) { log('no llm route available; translation skipped'); return null }
+    if (!picked) {
+      log('no llm route available; translation skipped')
+      return null
+    }
     const chosen = await effortFor(picked.provider, picked.model, effort)
     let out = ''
     let reasoningChars = 0
@@ -286,12 +318,14 @@ const hostModules = (() => {
     let usage = null
     const startedAt = Date.now()
     const deadline = startedAt + timeoutMs
-    const iterator = openIterator(ctx.llm.stream({
-      provider: picked.provider,
-      model: picked.model,
-      ...(chosen ? { reasoningEffort: chosen } : {}),
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    }))
+    const iterator = openIterator(
+      ctx.llm.stream({
+        provider: picked.provider,
+        model: picked.model,
+        ...(chosen ? { reasoningEffort: chosen } : {}),
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      }),
+    )
     try {
       while (true) {
         const remaining = deadline - Date.now()
@@ -323,14 +357,23 @@ const hostModules = (() => {
     // The latency breakdown stays for slow or empty replies, and for the one
     // anomaly worth catching: an explicit "off" that still produced thinking.
     if (total >= SLOW_LLM_MS || !firstTextAt || (chosen === 'off' && reasoningChars > 0)) {
-      log(`llm ${picked.provider}|${picked.model}${label ? ` ${label}` : ''} effort=${chosen ?? 'default'}`
-        + ` ttft=${firstTextAt ? firstTextAt - startedAt : -1}ms gen=${firstTextAt ? finishedAt - firstTextAt : -1}ms`
-        + ` total=${total}ms reasoning=${reasoningChars}ch chars=${out.length} out=${usage?.outputTokens ?? '?'}tok`)
+      log(
+        `llm ${picked.provider}|${picked.model}${label ? ` ${label}` : ''} effort=${chosen ?? 'default'}` +
+          ` ttft=${firstTextAt ? firstTextAt - startedAt : -1}ms gen=${firstTextAt ? finishedAt - firstTextAt : -1}ms` +
+          ` total=${total}ms reasoning=${reasoningChars}ch chars=${out.length} out=${usage?.outputTokens ?? '?'}tok`,
+      )
     }
     const start = out.indexOf('{')
     const end = out.lastIndexOf('}')
-    if (start < 0 || end <= start) { log(`translate: unparsable reply: ${out.slice(0, 160)}`); return null }
-    try { return JSON.parse(out.slice(start, end + 1)) } catch { return null }
+    if (start < 0 || end <= start) {
+      log(`translate: unparsable reply: ${out.slice(0, 160)}`)
+      return null
+    }
+    try {
+      return JSON.parse(out.slice(start, end + 1))
+    } catch {
+      return null
+    }
   }
 
   const translateTargets = async (text, targets, preferred, label = '', effort = 'off', context = []) => {
@@ -342,12 +385,12 @@ const hostModules = (() => {
       'When translating from another language, read the subtitle as the speaker most likely meant; if that is not clear, translate it as written. Never add, omit or explain content, and never guess a name or a technical term.',
       ...(context.length > 0
         ? [
-          '',
-          'Earlier subtitles from the same meeting are context only. Do not translate or repeat them; use them to resolve references and keep terminology consistent.',
-          ...context.map(text => `- ${text}`),
-          '',
-          'Subtitle to translate:',
-        ]
+            '',
+            'Earlier subtitles from the same meeting are context only. Do not translate or repeat them; use them to resolve references and keep terminology consistent.',
+            ...context.map(text => `- ${text}`),
+            '',
+            'Subtitle to translate:',
+          ]
         : ['']),
       text,
     ].join('\n')
@@ -401,7 +444,9 @@ const hostModules = (() => {
     const applied = Number(value.applied ?? 0)
     const ids = Array.isArray(value.ids)
       ? new Set(value.ids)
-      : (applied >= items.length ? new Set(items.map(item => item.id)) : new Set())
+      : applied >= items.length
+        ? new Set(items.map(item => item.id))
+        : new Set()
     return { applied, ids }
   }
 
@@ -439,10 +484,18 @@ const hostModules = (() => {
   const translateOne = async (item, preferred, effort = 'off') => {
     try {
       const translated = await translateTargets(item.text, item.missing, preferred, item.id, effort, item.context ?? [])
-      if (!translated) { noteFailure(item, 'no translation in the reply'); return false }
-      const stored = await postTranslations(Object.entries(translated).map(([lang, text]) => ({ id: item.id, lang, text })))
+      if (!translated) {
+        noteFailure(item, 'no translation in the reply')
+        return false
+      }
+      const stored = await postTranslations(
+        Object.entries(translated).map(([lang, text]) => ({ id: item.id, lang, text })),
+      )
       // Only count a translation the engine actually stored.
-      if (stored.applied === 0) { noteFailure(item, 'the engine did not store it'); return false }
+      if (stored.applied === 0) {
+        noteFailure(item, 'the engine did not store it')
+        return false
+      }
       noteSuccess(item.id)
       log(`translated ${item.id} → ${Object.keys(translated).join(',')}`)
       return true
@@ -482,9 +535,12 @@ const hostModules = (() => {
 
   /** Reads the pending queue from the engine. */
   const fetchQueue = async () => {
-    const response = await fetch(`http://127.0.0.1:${PORT}/translate/queue?limit=${QUEUE_LIMIT}&newest=${QUEUE_NEWEST}`, {
-      signal: timeoutSignal(10000),
-    })
+    const response = await fetch(
+      `http://127.0.0.1:${PORT}/translate/queue?limit=${QUEUE_LIMIT}&newest=${QUEUE_NEWEST}`,
+      {
+        signal: timeoutSignal(10000),
+      },
+    )
     if (response.ok) return response.json()
     if (response.status !== 404) throw new Error(`queue ${response.status}`)
     // Engine without /translate/queue: build the queue from the /state window.
@@ -498,7 +554,7 @@ const hostModules = (() => {
   const attemptsOf = id => retries.get(id)?.attempts ?? 0
 
   /** Clears the attempt budget for a new phase, a new target set or a manual retry. */
-  const resetAttempts = (why) => {
+  const resetAttempts = why => {
     if (retries.size === 0 && failed.size === 0) return
     retries.clear()
     failed.clear()
@@ -510,7 +566,10 @@ const hostModules = (() => {
     if (tickTimer) clearTimeout(tickTimer)
     tickTimer = setTimeout(() => {
       tickTimer = null
-      if (busy) { scheduleTick(100); return }
+      if (busy) {
+        scheduleTick(100)
+        return
+      }
       void translationTick()
     }, delay)
   }
@@ -533,7 +592,11 @@ const hostModules = (() => {
         retries.clear()
         failed.clear()
         reportedProgress = ''
-        log(`translation attached to ${String(lastDir ?? '(no meeting)').split(/[\\/]/).pop()}`)
+        log(
+          `translation attached to ${String(lastDir ?? '(no meeting)')
+            .split(/[\\/]/)
+            .pop()}`,
+        )
         reportProgress()
       }
       if (retry !== lastRetry) {
@@ -579,14 +642,14 @@ const hostModules = (() => {
         const visible = pending.filter(item => item.seq >= oldestVisible)
         // Captions still on screen fill every free slot immediately.
         if (free > 0 && visible.length > 0) {
-          visible.sort((a, b) => (attemptsOf(a.id) - attemptsOf(b.id)) || (b.seq - a.seq))
+          visible.sort((a, b) => attemptsOf(a.id) - attemptsOf(b.id) || b.seq - a.seq)
           const take = Math.min(free, visible.length)
           for (let index = 0; index < take; index++) dispatch(visible[index])
           return
         }
         // Off-screen captions are deferred until the whole pool is idle, then one at a time.
         if (inFlight.size === 0) {
-          pending.sort((a, b) => (attemptsOf(a.id) - attemptsOf(b.id)) || (b.seq - a.seq))
+          pending.sort((a, b) => attemptsOf(a.id) - attemptsOf(b.id) || b.seq - a.seq)
           dispatch(pending[0])
         }
         return
@@ -623,7 +686,9 @@ const hostModules = (() => {
             for (const item of group) await translateOne(item, queue.translateModel, queue.translateEffort)
             return
           }
-          const items = results.flatMap(result => Object.entries(result.values).map(([lang, text]) => ({ id: result.id, lang, text })))
+          const items = results.flatMap(result =>
+            Object.entries(result.values).map(([lang, text]) => ({ id: result.id, lang, text })),
+          )
           const stored = await postTranslations(items)
           const byId = new Map(group.map(item => [item.id, item]))
           const kept = results.filter(result => stored.ids.has(result.id))
@@ -678,7 +743,9 @@ const hostModules = (() => {
       } catch {}
     })
     socket.addEventListener('error', () => {
-      try { socket.close() } catch {}
+      try {
+        socket.close()
+      } catch {}
     })
     socket.addEventListener('close', () => {
       if (eventSocket === socket) eventSocket = null
@@ -686,18 +753,30 @@ const hostModules = (() => {
     })
   }
   connectEvents()
-  ctx.effect(() => () => {
-    eventClosed = true
-    try { eventSocket && eventSocket.close() } catch {}
-  }, 'meeting: caption events')
+  ctx.effect(
+    () => () => {
+      eventClosed = true
+      try {
+        eventSocket && eventSocket.close()
+      } catch {}
+    },
+    'meeting: caption events',
+  )
 
-  const timer = setInterval(() => { void translationTick() }, 2000)
-  ctx.effect(() => () => {
-    clearInterval(timer)
-    if (tickTimer) clearTimeout(tickTimer)
-    if (progressTimer) clearTimeout(progressTimer)
-  }, 'meeting: translation loop')
-  const routesTimer = setInterval(() => { void publishRoutes() }, 5000)
+  const timer = setInterval(() => {
+    void translationTick()
+  }, 2000)
+  ctx.effect(
+    () => () => {
+      clearInterval(timer)
+      if (tickTimer) clearTimeout(tickTimer)
+      if (progressTimer) clearTimeout(progressTimer)
+    },
+    'meeting: translation loop',
+  )
+  const routesTimer = setInterval(() => {
+    void publishRoutes()
+  }, 5000)
   ctx.effect(() => () => clearInterval(routesTimer), 'meeting: model catalogue')
 
   // —— Manual retranslation ——
@@ -726,7 +805,7 @@ const hostModules = (() => {
    * script is a few characters per token. It only has to err in a safe
    * direction, since a batch that does not fit is split and retried.
    */
-  const estimateTokens = (text) => {
+  const estimateTokens = text => {
     let tokens = 0
     for (const char of String(text ?? '')) tokens += CJK.test(char) ? 1 : 0.3
     return Math.ceil(tokens)
@@ -768,22 +847,29 @@ const hostModules = (() => {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: timeoutSignal(20000),
     })
-    if (response.status === 404) { retranslateMissing = true; return null }
+    if (response.status === 404) {
+      retranslateMissing = true
+      return null
+    }
     if (!response.ok) throw new Error(`engine ${path} failed: ${response.status}`)
     return response.json()
   }
 
-  const retranslatePrompt = items => [
-    'Retranslate these finished meeting subtitles, line by line.',
-    'Each line starts with its id in brackets and the languages it still needs.',
-    'Reply with ONLY a JSON object keyed by line id; each value maps exactly those language codes to the translation.',
-    'No commentary, no explanations, no markdown.',
-    'This is one meeting: keep names, numbers and product terms exactly as they are, and read every line the way the speaker most likely meant it.',
-    'Use the same wording for the same term on every line, so the result reads as one document.',
-    'The text is machine transcription and may contain homophone or segmentation errors; never add, omit or guess a name.',
-    '',
-    ...items.map(item => `[${item.id}] (${item.langs.map(lang => `${lang} ${LANG_NAME[lang] ?? lang}`).join(', ')}) ${item.text}`),
-  ].join('\n')
+  const retranslatePrompt = items =>
+    [
+      'Retranslate these finished meeting subtitles, line by line.',
+      'Each line starts with its id in brackets and the languages it still needs.',
+      'Reply with ONLY a JSON object keyed by line id; each value maps exactly those language codes to the translation.',
+      'No commentary, no explanations, no markdown.',
+      'This is one meeting: keep names, numbers and product terms exactly as they are, and read every line the way the speaker most likely meant it.',
+      'Use the same wording for the same term on every line, so the result reads as one document.',
+      'The text is machine transcription and may contain homophone or segmentation errors; never add, omit or guess a name.',
+      '',
+      ...items.map(
+        item =>
+          `[${item.id}] (${item.langs.map(lang => `${lang} ${LANG_NAME[lang] ?? lang}`).join(', ')}) ${item.text}`,
+      ),
+    ].join('\n')
 
   /** One model call over a batch; `null` means the reply cannot be read at all. */
   const translateRetranslate = async (items, job) => {
@@ -805,7 +891,7 @@ const hostModules = (() => {
     return entries
   }
 
-  const reportRetranslateFailures = async (entries) => {
+  const reportRetranslateFailures = async entries => {
     if (entries.length === 0) return
     try {
       await retranslateRequest('/translate/retranslate/progress', { failed: entries })
@@ -824,7 +910,7 @@ const hostModules = (() => {
     if (items.length === 0) return
     if (retranslateCallsLeft <= 0 || Date.now() > retranslateDeadline) return
     retranslateCallsLeft -= 1
-    let entries = null
+    let entries
     try {
       entries = await translateRetranslate(items, job)
     } catch (error) {
@@ -860,7 +946,10 @@ const hostModules = (() => {
       for (;;) {
         const queue = await retranslateRequest(`/translate/retranslate/queue?limit=${RETRANSLATE_FETCH_LIMIT}`)
         if (!queue) return
-        if (!queue.active) { retranslateStall = { key: '', stalled: 0, progress: -1 }; return }
+        if (!queue.active) {
+          retranslateStall = { key: '', stalled: 0, progress: -1 }
+          return
+        }
         if (queue.items.length === 0) {
           await retranslateRequest('/translate/retranslate/finish', {}).catch(() => null)
           retranslateStall = { key: '', stalled: 0, progress: -1 }
@@ -899,9 +988,13 @@ const hostModules = (() => {
     }
   }
 
-  const retranslateTimer = setInterval(() => { void retranslateTick() }, RETRANSLATE_TICK_MS)
+  const retranslateTimer = setInterval(() => {
+    void retranslateTick()
+  }, RETRANSLATE_TICK_MS)
   ctx.effect(() => () => clearInterval(retranslateTimer), 'meeting: retranslation loop')
-  const minutesTimer = setInterval(() => { void minutesTick() }, 4000)
+  const minutesTimer = setInterval(() => {
+    void minutesTick()
+  }, 4000)
   ctx.effect(() => () => clearInterval(minutesTimer), 'meeting: minutes loop')
 
   // —— Automatic minutes: once a meeting is finalized, summarize it. ——
@@ -921,12 +1014,14 @@ const hostModules = (() => {
     const chosen = await effortFor(picked.provider, picked.model, effortChoice)
     let out = ''
     const deadline = Date.now() + timeoutMs
-    const iterator = openIterator(ctx.llm.stream({
-      provider: picked.provider,
-      model: picked.model,
-      ...(chosen ? { reasoningEffort: chosen } : {}),
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    }))
+    const iterator = openIterator(
+      ctx.llm.stream({
+        provider: picked.provider,
+        model: picked.model,
+        ...(chosen ? { reasoningEffort: chosen } : {}),
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      }),
+    )
     try {
       while (true) {
         const remaining = deadline - Date.now()
@@ -951,7 +1046,9 @@ const hostModules = (() => {
     const lines = captions.map(caption => {
       const speaker = caption.speakerName
         ? ` ${caption.speakerName}:`
-        : caption.speaker ? ` 发言人${caption.speaker}:` : ''
+        : caption.speaker
+          ? ` 发言人${caption.speaker}:`
+          : ''
       return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
     })
     const counts = {}
@@ -984,14 +1081,14 @@ const hostModules = (() => {
       'When a line names its speaker, keep that name; do not renumber speakers.',
       ...(extraPrompt
         ? [
-          '',
-          'Additional instructions from the user. Follow them when writing the minutes,',
-          'especially for speaker names, aliases and technical terms:',
-          extraPrompt,
-          'Correct a listed name or term only when its pronunciation is close and the context is clear;',
-          'otherwise keep the transcript wording and mention the doubt in the open questions.',
-          'Do not rename people or terms that are not in the list.',
-        ]
+            '',
+            'Additional instructions from the user. Follow them when writing the minutes,',
+            'especially for speaker names, aliases and technical terms:',
+            extraPrompt,
+            'Correct a listed name or term only when its pronunciation is close and the context is clear;',
+            'otherwise keep the transcript wording and mention the doubt in the open questions.',
+            'Do not rename people or terms that are not in the list.',
+          ]
         : []),
       '',
       'Transcript:',
@@ -1018,9 +1115,9 @@ const hostModules = (() => {
       // Do not consume a manual request until the engine is actually idle.
       if (state.status !== 'idle' || state.diarizing || state.refining) return
 
-      const dir = manual ? (state.minutesRequestDir || state.dir) : state.dir
+      const dir = manual ? state.minutesRequestDir || state.dir : state.dir
       if (!dir) return
-      const settings = await (await fetch(`http://127.0.0.1:${PORT}/settings`)).json()
+      const settings = await getJson('/settings')
       if (!manual && settings.autoMinutes === false) return
       const record = minutesState.get(dir) ?? { attempts: 0, retryAt: 0, done: false }
       minutesState.set(dir, record)
@@ -1034,19 +1131,30 @@ const hostModules = (() => {
       let captions = state.captions ?? []
       const meetingId = String(dir).split(/[\\/]/).pop()
       try {
-        const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(meetingId)}`)).json()
+        const detail = await getJson(`/meetings/${encodeURIComponent(meetingId)}`)
         if (Array.isArray(detail.captions) && detail.captions.length > 0) captions = detail.captions
       } catch {}
       if (captions.length < 2) {
-        if (manual) await api('/minutes/generated', { dir })
+        // Too short to summarize: answer the click, and consume it so it cannot replay.
+        if (manual) {
+          lastMinutesRequest = request
+          await api('/minutes/generated', { dir })
+        }
         return
       }
       if (!manual) {
-        const existing = await (await fetch(`http://127.0.0.1:${PORT}/minutes`)).json()
-        if (existing.minutes && existing.minutes.trim()) { minutesDir = dir; return }
+        const existing = await getJson('/minutes')
+        if (existing.minutes && existing.minutes.trim()) {
+          // Already summarized: mark it done so every later tick returns early.
+          record.done = true
+          return
+        }
       }
 
-      if (manual) { lastMinutesRequest = request; log(`manual minutes request for ${dir}`) }
+      if (manual) {
+        lastMinutesRequest = request
+        log(`manual minutes request for ${dir}`)
+      }
       await api('/minutes/generating', { generating: true })
       let written = false
       let failure = ''
@@ -1067,7 +1175,9 @@ const hostModules = (() => {
       } else {
         record.attempts += 1
         record.retryAt = Date.now() + Math.min(30 * 60 * 1000, 30000 * Math.pow(2, record.attempts - 1))
-        log(`auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`)
+        log(
+          `auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`,
+        )
       }
       // The page uses the failure message to stop waiting instead of spinning.
       if (manual) await api('/minutes/generated', { dir, ...(failure ? { error: failure } : {}) })
@@ -1078,105 +1188,122 @@ const hostModules = (() => {
     }
   }
 
-  ctx.tools.register(defineTool({
-    name: 'meeting_status',
-    description: 'Report whether a meeting is being recorded and how many captions it has.',
-    parameters: {},
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          status: { type: 'string', required: true, description: 'idle, recording or offline.' },
-          count: { type: 'number', required: true, description: 'Number of captions so far.' },
-          dir: { type: 'string', description: 'Meeting directory, when a meeting exists.' },
+  ctx.tools.register(
+    defineTool({
+      name: 'meeting_status',
+      description: 'Report whether a meeting is being recorded and how many captions it has.',
+      parameters: {},
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', required: true, description: 'idle, recording or offline.' },
+            count: { type: 'number', required: true, description: 'Number of captions so far.' },
+            dir: { type: 'string', description: 'Meeting directory, when a meeting exists.' },
+          },
         },
+        render: (_args, value) => [
+          {
+            type: 'text',
+            text: `meeting: ${value.status}, ${value.count} captions${value.dir ? `, ${value.dir}` : ''}`,
+          },
+        ],
       },
-      render: (_args, value) => [{ type: 'text', text: `meeting: ${value.status}, ${value.count} captions${value.dir ? `, ${value.dir}` : ''}` }],
-    },
-    async execute() {
-      const state = await status()
-      const result = { status: state.status, count: state.count ?? 0 }
-      if (state.dir) result.dir = state.dir
-      return result
-    },
-  }))
-
-  ctx.tools.register(defineTool({
-    name: 'meeting_transcript',
-    description: 'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a short brief paragraph, then summary, decisions, action items and open questions, and link every bullet to its segment like [00:12:34](#s0012). Do not paste the transcript into minutes.md.',
-    parameters: {
-      limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
-      id: { type: 'string', description: 'Meeting id (YYYYMMDD-HHMMSS). Omit to read the current meeting.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          status: { type: 'string', required: true, description: 'idle, recording or offline.' },
-          dir: { type: 'string', description: 'Meeting directory.' },
-          transcript: { type: 'string', required: true, description: 'Formatted transcript lines.' },
-          count: { type: 'number', required: true, description: 'Captions returned.' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: value.transcript || '(no captions yet)' }],
-    },
-    async execute(args) {
-      const state = await status()
-      const limit = Math.max(1, Math.min(2000, Number(args.limit ?? 400)))
-      const wanted = args.id ? String(args.id) : null
-      const currentId = state.dir ? String(state.dir).split(/[\\/]/).pop() : null
-      const targetId = wanted ?? (state.count > (state.captions ?? []).length ? currentId : null)
-      let captions = state.captions ?? []
-      if (targetId) {
-        try {
-          const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(targetId)}`)).json()
-          if (Array.isArray(detail.captions)) captions = detail.captions
-        } catch {}
-      }
-      const lines = captions.slice(-limit).map(caption => {
-        const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
-        return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
-      })
-      const result = { status: wanted ? 'idle' : state.status, transcript: lines.join('\n'), count: lines.length }
-      if (targetId) result.dir = join(meetings, targetId)
-      else if (state.dir) result.dir = state.dir
-      return result
-    },
-  }))
-
-  ctx.tools.register(defineTool({
-    name: 'meeting_control',
-    description: 'Start or stop meeting recording. Starting creates a new meeting directory and launches the caption overlay.',
-    parameters: {
-      action: { type: 'string', description: 'start or stop.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          status: { type: 'string', required: true, description: 'Resulting state.' },
-          dir: { type: 'string', description: 'Meeting directory.' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: `meeting ${value.status}${value.dir ? ` (${value.dir})` : ''}` }],
-    },
-    async execute(args) {
-      const action = String(args.action ?? '')
-      if (action === 'start' || action === 'stop') {
-        const value = await api(`/${action}`)
-        const result = { status: value.status }
-        if (value.dir) result.dir = value.dir
+      async execute() {
+        const state = await status()
+        const result = { status: state.status, count: state.count ?? 0 }
+        if (state.dir) result.dir = state.dir
         return result
-      }
-      const state = await status()
-      const result = { status: state.status }
-      if (state.dir) result.dir = state.dir
-      return result
-    },
-  }))
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'meeting_transcript',
+      description:
+        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a short brief paragraph, then summary, decisions, action items and open questions, and link every bullet to its segment like [00:12:34](#s0012). Do not paste the transcript into minutes.md.',
+      parameters: {
+        limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
+        id: { type: 'string', description: 'Meeting id (YYYYMMDD-HHMMSS). Omit to read the current meeting.' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', required: true, description: 'idle, recording or offline.' },
+            dir: { type: 'string', description: 'Meeting directory.' },
+            transcript: { type: 'string', required: true, description: 'Formatted transcript lines.' },
+            count: { type: 'number', required: true, description: 'Captions returned.' },
+          },
+        },
+        render: (_args, value) => [{ type: 'text', text: value.transcript || '(no captions yet)' }],
+      },
+      async execute(args) {
+        const state = await status()
+        const limit = Math.max(1, Math.min(2000, Number(args.limit ?? 400)))
+        const wanted = args.id ? String(args.id) : null
+        const currentId = state.dir ? String(state.dir).split(/[\\/]/).pop() : null
+        const targetId = wanted ?? (state.count > (state.captions ?? []).length ? currentId : null)
+        let captions = state.captions ?? []
+        if (targetId) {
+          try {
+            const detail = await (
+              await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(targetId)}`)
+            ).json()
+            if (Array.isArray(detail.captions)) captions = detail.captions
+          } catch {}
+        }
+        const lines = captions.slice(-limit).map(caption => {
+          const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
+          return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
+        })
+        const result = { status: wanted ? 'idle' : state.status, transcript: lines.join('\n'), count: lines.length }
+        if (targetId) result.dir = join(meetings, targetId)
+        else if (state.dir) result.dir = state.dir
+        return result
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'meeting_control',
+      description:
+        'Start or stop meeting recording. Starting creates a new meeting directory and launches the caption overlay.',
+      parameters: {
+        action: { type: 'string', description: 'start or stop.' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', required: true, description: 'Resulting state.' },
+            dir: { type: 'string', description: 'Meeting directory.' },
+          },
+        },
+        render: (_args, value) => [
+          { type: 'text', text: `meeting ${value.status}${value.dir ? ` (${value.dir})` : ''}` },
+        ],
+      },
+      async execute(args) {
+        const action = String(args.action ?? '')
+        if (action === 'start' || action === 'stop') {
+          const value = await api(`/${action}`)
+          const result = { status: value.status }
+          if (value.dir) result.dir = value.dir
+          return result
+        }
+        const state = await status()
+        const result = { status: state.status }
+        if (state.dir) result.dir = state.dir
+        return result
+      },
+    }),
+  )
 }
 
 function fmt(seconds) {

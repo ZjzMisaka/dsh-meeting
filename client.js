@@ -28,7 +28,8 @@ window.__ModuleLoader__.load({
         emptyTranscript: '还没有字幕。点「开始新会议」，然后说话。',
         engineDown: '会议引擎未启动。刷新页面或检查插件日志。',
         minutesEmpty: '纪要生成中，或尚未生成。也可在对话里让 DSH 写。',
-        minutesHint: '用 meeting_transcript 读一下刚才的会议，写一份 minutes.md 到会议目录，每条结论带 [00:12:34](#s0012) 锚点。',
+        minutesHint:
+          '用 meeting_transcript 读一下刚才的会议，写一份 minutes.md 到会议目录，每条结论带 [00:12:34](#s0012) 锚点。',
         autoMinutes: '自动纪要',
         translateModel: '翻译模型',
         translateEffort: '翻译思考',
@@ -40,7 +41,8 @@ window.__ModuleLoader__.load({
         minutesLanguage: '纪要语言',
         minutesPromptLabel: '纪要附加提示',
         minutesPromptHint: '会原样附加到生成纪要的提示词；可写别名、术语与纠偏要求。',
-        minutesPromptPlaceholder: '本次为研发/自动化方向的日报会。\n下文出现的与会人员与术语模糊音请尽可能纠偏，同人/同义请归一。\n与会人员：\n1. “张工”=“張さん”；\n2. “贺工”。\n术语：“车铣复合”、“外圆磨”。\n列表之外的名称、术语与同义关系不要擅自改动。',
+        minutesPromptPlaceholder:
+          '本次为研发/自动化方向的日报会。\n下文出现的与会人员与术语模糊音请尽可能纠偏，同人/同义请归一。\n与会人员：\n1. “张工”=“張さん”；\n2. “贺工”。\n术语：“车铣复合”、“外圆磨”。\n列表之外的名称、术语与同义关系不要擅自改动。',
         generateMinutes: '生成纪要',
         minutesGenerating: '生成中…',
         minutesFailed: '生成纪要失败，请稍后重试',
@@ -168,7 +170,8 @@ window.__ModuleLoader__.load({
         retranslateNothing: '没有可重译的字幕',
         retranslateNoTargets: '先在设置里选翻译目标',
         retranslateAlready: '已有重译任务在进行',
-        engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
+        engineOfflineHint:
+          '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
         engineLabel: '引擎 127.0.0.1:{port}',
@@ -193,7 +196,8 @@ window.__ModuleLoader__.load({
         emptyTranscript: 'No captions yet. Press “New meeting” and start talking.',
         engineDown: 'Engine is not running. Reload the page or check the plugin log.',
         minutesEmpty: 'Minutes are being generated, or not generated yet. You can also ask DSH in the chat.',
-        minutesHint: 'Use meeting_transcript to read the meeting, then write minutes.md next to it, linking every bullet like [00:12:34](#s0012).',
+        minutesHint:
+          'Use meeting_transcript to read the meeting, then write minutes.md next to it, linking every bullet like [00:12:34](#s0012).',
         autoMinutes: 'Auto minutes',
         translateModel: 'Translate model',
         translateEffort: 'Translation reasoning',
@@ -205,7 +209,8 @@ window.__ModuleLoader__.load({
         minutesLanguage: 'Minutes language',
         minutesPromptLabel: 'Extra minutes instructions',
         minutesPromptHint: 'Appended to the minutes prompt; use it for aliases, terms and corrections.',
-        minutesPromptPlaceholder: 'This is a daily stand-up in software/automation.\nFix homophones for the people and terms below wherever possible, and normalise aliases to one form.\nPeople:\n1. "Zhang" = "張さん";\n2. "He".\nTerms: "turn-mill", "cylindrical grinding".\nDo not change names, terms or synonym pairs outside this list.',
+        minutesPromptPlaceholder:
+          'This is a daily stand-up in software/automation.\nFix homophones for the people and terms below wherever possible, and normalise aliases to one form.\nPeople:\n1. "Zhang" = "張さん";\n2. "He".\nTerms: "turn-mill", "cylindrical grinding".\nDo not change names, terms or synonym pairs outside this list.',
         generateMinutes: 'Generate minutes',
         minutesGenerating: 'Generating…',
         minutesFailed: 'Could not generate minutes; try again later.',
@@ -258,7 +263,8 @@ window.__ModuleLoader__.load({
         diarizeDelete: 'Delete speakers',
         diarizeDeleteConfirm: 'Delete the speaker labels?',
         diarizingProgress: 'Separating {n}%',
-        diarizeRejected: 'The split was not trustworthy, so nothing was stored. Adjust "Expected speakers" and try again.',
+        diarizeRejected:
+          'The split was not trustworthy, so nothing was stored. Adjust "Expected speakers" and try again.',
         diarizeFailed: 'Speaker separation failed; try again',
         diarizeNoModel: 'Speaker model is not installed',
         speakerUnknown: 'Unknown',
@@ -300,7 +306,8 @@ window.__ModuleLoader__.load({
         translateTargets: 'Translation targets',
         behavior: 'Behavior',
         remoteMeetingLabel: 'Remote meeting (capture system audio)',
-        remoteMeetingHint: 'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
+        remoteMeetingHint:
+          'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
         remoteMeetingOn: 'Remote meeting · system audio',
         refineMax: 'Refine limit (minutes)',
         threadsLabel: 'Whisper threads',
@@ -324,16 +331,20 @@ window.__ModuleLoader__.load({
         retranslateMissing: '{n} lines without a translation',
         retranslateModel: 'Retranslate model',
         retranslateEffort: 'Retranslation reasoning',
-        retranslateEffortHint: 'A finished meeting can afford to be slow: a thinking model gives better results. Default follows the model.',
+        retranslateEffortHint:
+          'A finished meeting can afford to be slow: a thinking model gives better results. Default follows the model.',
         retranslateBudget: 'Retranslate batch (tokens)',
-        retranslateBudgetHint: 'Estimated output per request; bigger means more lines at once, and a truncated reply is split and retried.',
-        retranslateHint: 'A newly added language is not backfilled automatically; use Retranslate to cover the whole meeting.',
+        retranslateBudgetHint:
+          'Estimated output per request; bigger means more lines at once, and a truncated reply is split and retried.',
+        retranslateHint:
+          'A newly added language is not backfilled automatically; use Retranslate to cover the whole meeting.',
         retranslateNote: 'Retranslation did not start: {reason}',
         retranslateRecording: 'the meeting is still being recorded',
         retranslateNothing: 'no captions to retranslate',
         retranslateNoTargets: 'pick a translation target first',
         retranslateAlready: 'a retranslation is already running',
-        engineOfflineHint: 'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
+        engineOfflineHint:
+          'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         translate: 'To',
         overlayOn: 'Floating captions on',
         engineLabel: 'Engine 127.0.0.1:{port}',
@@ -358,7 +369,8 @@ window.__ModuleLoader__.load({
         emptyTranscript: '字幕はまだありません。「新しい会議」を押して話してください。',
         engineDown: 'エンジンが起動していません。ページを再読み込みするか、プラグインのログを確認してください。',
         minutesEmpty: '議事録は生成中か、まだありません。チャットで DSH に依頼することもできます。',
-        minutesHint: 'meeting_transcript で会議を読み、minutes.md を会議ディレクトリに書き、各項目を [00:12:34](#s0012) でリンクしてください。',
+        minutesHint:
+          'meeting_transcript で会議を読み、minutes.md を会議ディレクトリに書き、各項目を [00:12:34](#s0012) でリンクしてください。',
         autoMinutes: '自動議事録',
         translateModel: '翻訳モデル',
         translateEffort: '翻訳の思考',
@@ -370,7 +382,8 @@ window.__ModuleLoader__.load({
         minutesLanguage: '議事録の言語',
         minutesPromptLabel: '議事録の追加指示',
         minutesPromptHint: '議事録生成のプロンプトにそのまま追加されます。別名や用語の修正に使えます。',
-        minutesPromptPlaceholder: '本回はソフトウェア開発/自動化の日報会です。\n以下の参加者と用語の同音誤りはできるだけ補正し、同一人物/同義は一つに統一してください。\n参加者：\n1. 「張工」＝「張さん」；\n2. 「贺工」。\n用語：「車銑複合」、「外円研削」。\nリスト外の名前・用語・同義関係は変更しないでください。',
+        minutesPromptPlaceholder:
+          '本回はソフトウェア開発/自動化の日報会です。\n以下の参加者と用語の同音誤りはできるだけ補正し、同一人物/同義は一つに統一してください。\n参加者：\n1. 「張工」＝「張さん」；\n2. 「贺工」。\n用語：「車銑複合」、「外円研削」。\nリスト外の名前・用語・同義関係は変更しないでください。',
         generateMinutes: '議事録を生成',
         minutesGenerating: '生成中…',
         minutesFailed: '議事録の生成に失敗しました。後でもう一度お試しください。',
@@ -489,16 +502,19 @@ window.__ModuleLoader__.load({
         retranslateMissing: '未翻訳 {n} 行',
         retranslateModel: '再翻訳モデル',
         retranslateEffort: '再翻訳の思考',
-        retranslateEffortHint: '会議後の再翻訳は時間をかけられます。思考モデルにすると品質が上がります。既定はモデル準拠。',
+        retranslateEffortHint:
+          '会議後の再翻訳は時間をかけられます。思考モデルにすると品質が上がります。既定はモデル準拠。',
         retranslateBudget: '再翻訳バッチ（tokens）',
-        retranslateBudgetHint: '1 リクエストの推定出力上限。大きいほど一度に多く翻訳します。切り捨てられた場合は自動で分割して再試行します。',
+        retranslateBudgetHint:
+          '1 リクエストの推定出力上限。大きいほど一度に多く翻訳します。切り捨てられた場合は自動で分割して再試行します。',
         retranslateHint: '後から追加した言語は自動補完されません。「再翻訳」で会議全体を補ってください。',
         retranslateNote: '再翻訳を開始できませんでした：{reason}',
         retranslateRecording: '会議中です。終了後に実行できます',
         retranslateNothing: '再翻訳できる字幕がありません',
         retranslateNoTargets: '先に設定で翻訳先を選んでください',
         retranslateAlready: '再翻訳が実行中です',
-        engineOfflineHint: 'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
+        engineOfflineHint:
+          'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         translate: '訳',
         overlayOn: 'フローティング字幕オン',
         engineLabel: 'エンジン 127.0.0.1:{port}',
@@ -510,8 +526,14 @@ window.__ModuleLoader__.load({
     }
 
     const buttonStyle = {
-      height: 28, padding: '0 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12.5,
-      border: '1px solid rgba(127,127,127,.3)', background: 'transparent', color: 'inherit',
+      height: 28,
+      padding: '0 12px',
+      borderRadius: 8,
+      cursor: 'pointer',
+      fontSize: 12.5,
+      border: '1px solid rgba(127,127,127,.3)',
+      background: 'transparent',
+      color: 'inherit',
     }
     const dotStyle = { width: 8, height: 8, borderRadius: 4, flex: '0 0 auto' }
 
@@ -543,7 +565,9 @@ window.__ModuleLoader__.load({
 
     const engineNotify = () => {
       for (const listener of engineStore.listeners) {
-        try { listener(engineStore.state) } catch {}
+        try {
+          listener(engineStore.state)
+        } catch {}
       }
     }
 
@@ -579,7 +603,9 @@ window.__ModuleLoader__.load({
         if (missing && value.dir !== engineStore.fullDir) {
           const id = String(value.dir).split(/[\\/]/).pop()
           try {
-            const detail = await (await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })).json()
+            const detail = await (
+              await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+            ).json()
             if (Array.isArray(detail.captions)) {
               engineStore.fullDir = value.dir
               engineStore.fullCaptions = detail.captions
@@ -624,13 +650,24 @@ window.__ModuleLoader__.load({
       socket.addEventListener('message', event => {
         try {
           const message = JSON.parse(String(event.data))
-          if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations'
-            || message.type === 'speakers' || message.type === 'diarization' || message.type === 'retranslate')) {
+          if (
+            message &&
+            (message.type === 'caption' ||
+              message.type === 'status' ||
+              message.type === 'translations' ||
+              message.type === 'speakers' ||
+              message.type === 'diarization' ||
+              message.type === 'retranslate')
+          ) {
             engineRefreshSoon()
           }
         } catch {}
       })
-      socket.addEventListener('error', () => { try { socket.close() } catch {} })
+      socket.addEventListener('error', () => {
+        try {
+          socket.close()
+        } catch {}
+      })
       socket.addEventListener('close', () => {
         if (engineStore.socket === socket) engineStore.socket = null
         if (!engineStore.closed) setTimeout(engineConnect, 2000)
@@ -653,7 +690,9 @@ window.__ModuleLoader__.load({
       engineStore.timer = null
       if (engineStore.refreshTimer) clearTimeout(engineStore.refreshTimer)
       engineStore.refreshTimer = null
-      try { engineStore.socket && engineStore.socket.close() } catch {}
+      try {
+        engineStore.socket && engineStore.socket.close()
+      } catch {}
       engineStore.socket = null
     }
 
@@ -721,7 +760,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const enqueue = (pcm) => {
+        const enqueue = pcm => {
           queue.push(pcm)
           queued += pcm.length
           while (queued > MAX_QUEUED && queue.length > 1) {
@@ -737,7 +776,11 @@ window.__ModuleLoader__.load({
           const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`)
           socket = ws
           ws.onopen = () => flush()
-          ws.onerror = () => { try { ws.close() } catch {} }
+          ws.onerror = () => {
+            try {
+              ws.close()
+            } catch {}
+          }
           ws.onclose = () => {
             if (socket === ws) socket = null
             if (disposed) return
@@ -748,7 +791,9 @@ window.__ModuleLoader__.load({
 
         const startFallback = async () => {
           if (!stream || stream.getAudioTracks().length === 0) {
-            try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
+            try {
+              stream && stream.getTracks().forEach(track => track.stop())
+            } catch {}
             stream = await navigator.mediaDevices.getUserMedia(MIC)
           }
           audio = new AudioContext({ sampleRate: 16000 })
@@ -833,7 +878,9 @@ window.__ModuleLoader__.load({
             await audio.audioWorklet.addModule(url)
             URL.revokeObjectURL(url)
             node = new AudioWorkletNode(audio, 'dsh-meeting-capture', {
-              numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+              numberOfInputs: 1,
+              numberOfOutputs: 1,
+              outputChannelCount: [1],
             })
             node.port.onmessage = event => push(event.data)
           } else {
@@ -846,7 +893,9 @@ window.__ModuleLoader__.load({
             const connectRemote = () => {
               if (disposed) return
               let ws
-              try { ws = new WebSocket(`ws://127.0.0.1:${remotePort}`) } catch {
+              try {
+                ws = new WebSocket(`ws://127.0.0.1:${remotePort}`)
+              } catch {
                 remoteTimer = setTimeout(connectRemote, 1500)
                 return
               }
@@ -854,9 +903,15 @@ window.__ModuleLoader__.load({
               ws.binaryType = 'arraybuffer'
               ws.onmessage = event => {
                 if (!node || !event.data || !event.data.byteLength) return
-                try { node.port.postMessage({ pcm: event.data }, [event.data]) } catch {}
+                try {
+                  node.port.postMessage({ pcm: event.data }, [event.data])
+                } catch {}
               }
-              ws.onerror = () => { try { ws.close() } catch {} }
+              ws.onerror = () => {
+                try {
+                  ws.close()
+                } catch {}
+              }
               ws.onclose = () => {
                 if (remoteSocket === ws) remoteSocket = null
                 if (!disposed) remoteTimer = setTimeout(connectRemote, 1500)
@@ -878,7 +933,9 @@ window.__ModuleLoader__.load({
               hidden: document.hidden,
               focused: document.hasFocus(),
             }
-            try { socket.send(JSON.stringify(payload)) } catch {}
+            try {
+              socket.send(JSON.stringify(payload))
+            } catch {}
           }, 5000)
 
           gain = audio.createGain()
@@ -910,17 +967,35 @@ window.__ModuleLoader__.load({
           if (reconnectTimer) clearTimeout(reconnectTimer)
           if (statsTimer) clearInterval(statsTimer)
           // REMOTE-AUDIO-BEGIN
-          try { remoteSocket && remoteSocket.close() } catch {}
+          try {
+            remoteSocket && remoteSocket.close()
+          } catch {}
           if (remoteTimer) clearTimeout(remoteTimer)
           // REMOTE-AUDIO-END
-          try { keepAlive && keepAlive.stop() } catch {}
-          try { keepAlive && keepAlive.disconnect() } catch {}
-          try { keepAliveGain && keepAliveGain.disconnect() } catch {}
-          try { node && node.disconnect() } catch {}
-          try { gain && gain.disconnect() } catch {}
-          try { stream && stream.getTracks().forEach(track => track.stop()) } catch {}
-          try { socket && socket.close() } catch {}
-          try { audio && audio.close() } catch {}
+          try {
+            keepAlive && keepAlive.stop()
+          } catch {}
+          try {
+            keepAlive && keepAlive.disconnect()
+          } catch {}
+          try {
+            keepAliveGain && keepAliveGain.disconnect()
+          } catch {}
+          try {
+            node && node.disconnect()
+          } catch {}
+          try {
+            gain && gain.disconnect()
+          } catch {}
+          try {
+            stream && stream.getTracks().forEach(track => track.stop())
+          } catch {}
+          try {
+            socket && socket.close()
+          } catch {}
+          try {
+            audio && audio.close()
+          } catch {}
         }
       }, [recording])
     }
@@ -933,12 +1008,24 @@ window.__ModuleLoader__.load({
     }
 
     function MeetingIcon() {
-      return h('svg', {
-        viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': true, focusable: 'false',
-        style: { display: 'block', pointerEvents: 'none' },
-      },
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 24 24',
+          width: 18,
+          height: 18,
+          'aria-hidden': true,
+          focusable: 'false',
+          style: { display: 'block', pointerEvents: 'none' },
+        },
         h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3, fill: 'currentColor' }),
-        h('path', { d: 'M5.5 11.5a6.5 6.5 0 0 0 13 0', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
+        h('path', {
+          d: 'M5.5 11.5a6.5 6.5 0 0 0 13 0',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.8,
+          strokeLinecap: 'round',
+        }),
         h('path', { d: 'M12 18v3', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
         h('rect', { x: 6, y: 21, width: 12, height: 1.6, rx: 0.8, fill: 'currentColor' }),
       )
@@ -950,7 +1037,13 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('transcript')
       const [minutes, setMinutes] = React.useState(null)
       const [minutesHint, setMinutesHint] = React.useState('')
-      const [settings, setSettings] = React.useState({ refine: true, diarize: true, autoMinutes: true, refineMaxMinutes: 30, translateTo: [] })
+      const [settings, setSettings] = React.useState({
+        refine: true,
+        diarize: true,
+        autoMinutes: true,
+        refineMaxMinutes: 30,
+        translateTo: [],
+      })
       const [highlight, setHighlight] = React.useState(null)
       const [showRefined, setShowRefined] = React.useState(false)
       const [showSettings, setShowSettings] = React.useState(false)
@@ -975,12 +1068,10 @@ window.__ModuleLoader__.load({
       const listRef = React.useRef(null)
       const audioRef = React.useRef(null)
       const recording = state.status === 'recording'
-      const captions = viewing ? viewing.captions : (state.captions || [])
+      const captions = viewing ? viewing.captions : state.captions || []
       // A re-cut is a meeting of its own, so the way back to the other version is
       // a meeting switch rather than a mode inside one transcript.
-      const currentMeetingId = viewing
-        ? viewing.id
-        : (state.dir ? String(state.dir).split(/[\\/]/).pop() : null)
+      const currentMeetingId = viewing ? viewing.id : state.dir ? String(state.dir).split(/[\\/]/).pop() : null
       const recutPair = (() => {
         if (!currentMeetingId) return null
         const source = viewing && viewing.recutOf
@@ -988,7 +1079,9 @@ window.__ModuleLoader__.load({
         const derived = (history || []).find(meeting => meeting.recutOf === currentMeetingId)
         return derived ? { id: derived.id, label: t('openRecut') } : null
       })()
-      const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
+      const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort(
+        (a, b) => a - b,
+      )
       // An engine from before the manual-separation change has no /diarize route.
       const supportsDiarize = state.diarizationRev !== undefined
       /** Transcript search: one entry per occurrence, in reading order. */
@@ -1008,7 +1101,9 @@ window.__ModuleLoader__.load({
       const currentMatchId = occurrences.length > 0 ? occurrences[safeMatchIndex].id : null
       const targets = Array.isArray(settings.translateTo)
         ? settings.translateTo
-        : (settings.translateTo && settings.translateTo !== 'off' ? [settings.translateTo] : [])
+        : settings.translateTo && settings.translateTo !== 'off'
+          ? [settings.translateTo]
+          : []
 
       // Translation progress over the whole meeting, as reported by the engine.
       const translation = state.translation && typeof state.translation === 'object' ? state.translation : null
@@ -1016,15 +1111,16 @@ window.__ModuleLoader__.load({
       const failedDetail = translation && Array.isArray(translation.failedItems) ? translation.failedItems : []
       const statusTargets = Array.isArray(state.translateTo) ? state.translateTo : targets
 
-      const pendingTranslations = !recording && !viewing && statusTargets.length > 0
-        ? (translation && typeof translation.waiting === 'number'
-          ? translation.waiting
-          : (state.captions || []).reduce((count, caption) => {
-            const map = caption.translations || {}
-            const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
-            return count + (missing ? 1 : 0)
-          }, 0))
-        : 0
+      const pendingTranslations =
+        !recording && !viewing && statusTargets.length > 0
+          ? translation && typeof translation.waiting === 'number'
+            ? translation.waiting
+            : (state.captions || []).reduce((count, caption) => {
+                const map = caption.translations || {}
+                const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+                return count + (missing ? 1 : 0)
+              }, 0)
+          : 0
 
       // Manual retranslation: its own job, model and progress. The engine owns the
       // state so a page reload does not lose the run.
@@ -1036,14 +1132,18 @@ window.__ModuleLoader__.load({
        * current target is absent, whichever language was added when. Counted on
        * the meeting on screen, which may be a saved one rather than the live one.
        */
-      const countMissing = list => (Array.isArray(list) ? list : []).reduce((count, caption) => {
-        const map = caption.translations || {}
-        const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
-        return count + (missing ? 1 : 0)
-      }, 0)
-      const missingTranslations = viewing || !translation
-        ? countMissing(captions)
-        : (typeof translation.missing === 'number' ? translation.missing : countMissing(captions))
+      const countMissing = list =>
+        (Array.isArray(list) ? list : []).reduce((count, caption) => {
+          const map = caption.translations || {}
+          const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+          return count + (missing ? 1 : 0)
+        }, 0)
+      const missingTranslations =
+        viewing || !translation
+          ? countMissing(captions)
+          : typeof translation.missing === 'number'
+            ? translation.missing
+            : countMissing(captions)
 
       const reasonText = skipped => {
         if (!skipped) return ''
@@ -1084,7 +1184,9 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (tab !== 'minutes' || viewing) return undefined
         void loadMinutes()
-        const id = setInterval(() => { void loadMinutes() }, 3000)
+        const id = setInterval(() => {
+          void loadMinutes()
+        }, 3000)
         return () => clearInterval(id)
       }, [tab, loadMinutes])
 
@@ -1126,12 +1228,13 @@ window.__ModuleLoader__.load({
       }
 
       /** Engine error codes, said in the page's language. */
-      const retranslateErrorText = code => ({
-        'meeting-recording': t('retranslateRecording'),
-        'nothing-to-translate': t('retranslateNothing'),
-        'no-targets': t('retranslateNoTargets'),
-        'already-running': t('retranslateAlready'),
-      })[code] ?? String(code || 'engine error')
+      const retranslateErrorText = code =>
+        ({
+          'meeting-recording': t('retranslateRecording'),
+          'nothing-to-translate': t('retranslateNothing'),
+          'no-targets': t('retranslateNoTargets'),
+          'already-running': t('retranslateAlready'),
+        })[code] ?? String(code || 'engine error')
 
       /**
        * Retranslate the meeting on screen with the retranslation model. This is
@@ -1149,7 +1252,9 @@ window.__ModuleLoader__.load({
           })
           if (!response.ok) {
             let code = ''
-            try { code = (await response.json()).error || '' } catch {}
+            try {
+              code = (await response.json()).error || ''
+            } catch {}
             setRetranslateNote(t('retranslateNote', { reason: retranslateErrorText(code) }))
             return
           }
@@ -1209,9 +1314,13 @@ window.__ModuleLoader__.load({
         if (audio) {
           audio.onended = null
           audio.onerror = null
-          try { audio.pause() } catch {}
+          try {
+            audio.pause()
+          } catch {}
           audio.removeAttribute?.('src')
-          try { audio.load() } catch {}
+          try {
+            audio.load()
+          } catch {}
         }
         audioRef.current = null
         setPlayingId(null)
@@ -1219,20 +1328,39 @@ window.__ModuleLoader__.load({
 
       /** Play one caption; the engine slices the recording so the line ends by itself. */
       const playCaption = caption => {
-        if (playingId === caption.id) { stopPlayback(); return }
+        if (playingId === caption.id) {
+          stopPlayback()
+          return
+        }
         const id = clipMeetingId()
         if (!id) return
         stopPlayback()
-        const url = `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip`
-          + `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
+        const url =
+          `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip` +
+          `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
         const audio = new Audio(url)
         audioRef.current = audio
-        audio.onended = () => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } }
-        audio.onerror = () => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } }
+        audio.onended = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null
+            setPlayingId(null)
+          }
+        }
+        audio.onerror = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null
+            setPlayingId(null)
+          }
+        }
         setPlayingId(caption.id)
         const started = audio.play()
         if (started && typeof started.catch === 'function') {
-          started.catch(() => { if (audioRef.current === audio) { audioRef.current = null; setPlayingId(null) } })
+          started.catch(() => {
+            if (audioRef.current === audio) {
+              audioRef.current = null
+              setPlayingId(null)
+            }
+          })
         }
       }
 
@@ -1240,7 +1368,11 @@ window.__ModuleLoader__.load({
         stopPlayback()
         return () => {
           const audio = audioRef.current
-          if (audio) { try { audio.pause() } catch {} }
+          if (audio) {
+            try {
+              audio.pause()
+            } catch {}
+          }
           audioRef.current = null
         }
       }, [viewing && viewing.id, state.dir])
@@ -1283,8 +1415,10 @@ window.__ModuleLoader__.load({
         }
         if (!response.ok && response.status !== 409) {
           let detail = ''
-          try { detail = (await response.json()).error || '' } catch {}
-          setMinutesHint(detail || ('HTTP ' + response.status))
+          try {
+            detail = (await response.json()).error || ''
+          } catch {}
+          setMinutesHint(detail || 'HTTP ' + response.status)
           return
         }
         let seenGenerating = false
@@ -1292,7 +1426,9 @@ window.__ModuleLoader__.load({
         for (let attempt = 0; attempt < 450; attempt++) {
           await new Promise(resolve => setTimeout(resolve, 2000))
           let snapshot = null
-          try { snapshot = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json() } catch {}
+          try {
+            snapshot = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
+          } catch {}
           if (snapshot && snapshot.minutesError && (snapshot.minutesError.at ?? 0) >= requestedAt) {
             const message = String(snapshot.minutesError.message || '')
             setMinutesHint(/timeout/i.test(message) ? t('minutesTimeout') : t('minutesFailed'))
@@ -1341,7 +1477,9 @@ window.__ModuleLoader__.load({
           })
           if (!response.ok) {
             let code = ''
-            try { code = (await response.json()).error || '' } catch {}
+            try {
+              code = (await response.json()).error || ''
+            } catch {}
             if (code === 'diarization-model-missing') setSpeakerNote(t('diarizeNoModel'))
             else if (code === 'stop the meeting first') setSpeakerNote(t('stop'))
             else setSpeakerNote(t('diarizeFailed'))
@@ -1424,9 +1562,10 @@ window.__ModuleLoader__.load({
         return found ? found.speakerName : ''
       }
 
-      const speakerCountText = speaker => t('segments', {
-        n: captions.filter(caption => caption.speaker === speaker).length,
-      })
+      const speakerCountText = speaker =>
+        t('segments', {
+          n: captions.filter(caption => caption.speaker === speaker).length,
+        })
 
       const loadHistory = async () => {
         try {
@@ -1440,7 +1579,9 @@ window.__ModuleLoader__.load({
 
       const refreshViewing = async id => {
         try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
+            cache: 'no-store',
+          })
           if (!response.ok) return null
           const value = await response.json()
           const next = {
@@ -1467,7 +1608,9 @@ window.__ModuleLoader__.load({
         if (tab !== 'minutes' || !viewing) return undefined
         void refreshViewing(viewing.id)
         if (!state.minutesGenerating) return undefined
-        const id = setInterval(() => { void refreshViewing(viewing.id) }, 2000)
+        const id = setInterval(() => {
+          void refreshViewing(viewing.id)
+        }, 2000)
         return () => clearInterval(id)
       }, [tab, viewing && viewing.id, state.minutesGenerating])
 
@@ -1481,7 +1624,9 @@ window.__ModuleLoader__.load({
 
       const openMeeting = async id => {
         try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
+            cache: 'no-store',
+          })
           if (!response.ok) return
           const value = await response.json()
           setViewing({
@@ -1529,280 +1674,610 @@ window.__ModuleLoader__.load({
 
       const renderSettings = () => {
         const models = state.models || { core: false, diarization: false, whisper: false }
-        const progress = state.download && state.download.active
-          ? (state.download.total > 0
-            ? Math.round(state.download.received / state.download.total * 100) + '%'
-            : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB')
-          : null
-        const row = (key, label, size) => h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,.08)' },
-        },
-          h('span', { style: { flex: 1 } }, label),
-          h('span', { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } }, models[key] ? t('installed') : t('missing')),
-          models[key]
-            ? null
-            : h('button', {
-              type: 'button',
-              style: { ...buttonStyle, opacity: state.status === 'offline' ? 0.5 : 1 },
-              disabled: state.status === 'offline',
-              title: state.status === 'offline' ? t('engineOfflineHint') : undefined,
-              onClick: () => downloadPart(key),
-            }, `${t('download')} ${size}`),
-        )
+        const progress =
+          state.download && state.download.active
+            ? state.download.total > 0
+              ? Math.round((state.download.received / state.download.total) * 100) + '%'
+              : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB'
+            : null
+        const row = (key, label, size) =>
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '7px 0',
+                borderBottom: '1px solid rgba(255,255,255,.08)',
+              },
+            },
+            h('span', { style: { flex: 1 } }, label),
+            h(
+              'span',
+              { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } },
+              models[key] ? t('installed') : t('missing'),
+            ),
+            models[key]
+              ? null
+              : h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: { ...buttonStyle, opacity: state.status === 'offline' ? 0.5 : 1 },
+                    disabled: state.status === 'offline',
+                    title: state.status === 'offline' ? t('engineOfflineHint') : undefined,
+                    onClick: () => downloadPart(key),
+                  },
+                  `${t('download')} ${size}`,
+                ),
+          )
         const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
-        const field = (label, control) => h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-          control,
-        )
+        const field = (label, control) =>
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+            control,
+          )
         /**
          * A number field. `commitOnBlur` is for values that are typed digit by
          * digit: saving on every keystroke would send "1" and clamp it back,
          * fighting the user.
          */
-        const numberInput = (value, step, min, max, onchange, commitOnBlur = false) => h('input', {
-          type: 'number', step, min, max,
-          ...(commitOnBlur
-            ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
-            : { value, onChange: event => onchange(Number(event.target.value)) }),
-          style: { width: 78, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
-        })
-        const tabButton = (id, label) => h('button', {
-          key: id, type: 'button', onClick: () => setSettingsTab(id),
-          style: {
-            ...buttonStyle, border: 'none', borderRadius: 0, padding: '5px 10px',
-            borderBottom: '2px solid ' + (settingsTab === id ? '#4c6fff' : 'transparent'),
-            fontWeight: settingsTab === id ? 600 : 400, opacity: settingsTab === id ? 1 : 0.7,
-          },
-        }, label)
-        return h('div', {
-          style: {
-            position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(8,10,16,.45)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          },
-          onMouseDown: event => { if (event.target === event.currentTarget) setShowSettings(false) },
-          role: 'presentation',
-        },
-          h('div', {
+        const numberInput = (value, step, min, max, onchange, commitOnBlur = false) =>
+          h('input', {
+            type: 'number',
+            step,
+            min,
+            max,
+            ...(commitOnBlur
+              ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
+              : { value, onChange: event => onchange(Number(event.target.value)) }),
             style: {
-              width: 'min(600px, 92%)', maxHeight: '84%', display: 'flex', flexDirection: 'column',
-              background: '#1e222c', color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.16)',
-              borderRadius: 14, boxShadow: '0 24px 70px rgba(0,0,0,.55)',
+              width: 78,
+              height: 26,
+              borderRadius: 7,
+              fontSize: 12,
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
             },
-            role: 'dialog', 'aria-modal': 'true', 'aria-label': t('settings'),
+          })
+        const tabButton = (id, label) =>
+          h(
+            'button',
+            {
+              key: id,
+              type: 'button',
+              onClick: () => setSettingsTab(id),
+              style: {
+                ...buttonStyle,
+                border: 'none',
+                borderRadius: 0,
+                padding: '5px 10px',
+                borderBottom: '2px solid ' + (settingsTab === id ? '#4c6fff' : 'transparent'),
+                fontWeight: settingsTab === id ? 600 : 400,
+                opacity: settingsTab === id ? 1 : 0.7,
+              },
+            },
+            label,
+          )
+        return h(
+          'div',
+          {
+            style: {
+              position: 'absolute',
+              inset: 0,
+              zIndex: 20,
+              background: 'rgba(8,10,16,.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+            onMouseDown: event => {
+              if (event.target === event.currentTarget) setShowSettings(false)
+            },
+            role: 'presentation',
           },
-            h('div', { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
+          h(
+            'div',
+            {
+              style: {
+                width: 'min(600px, 92%)',
+                maxHeight: '84%',
+                display: 'flex',
+                flexDirection: 'column',
+                background: '#1e222c',
+                color: '#f2f3f5',
+                border: '1px solid rgba(255,255,255,.16)',
+                borderRadius: 14,
+                boxShadow: '0 24px 70px rgba(0,0,0,.55)',
+              },
+              role: 'dialog',
+              'aria-modal': 'true',
+              'aria-label': t('settings'),
+            },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
               h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
               h('span', { style: { flex: 1 } }),
               h('button', { type: 'button', style: buttonStyle, onClick: () => setShowSettings(false) }, t('close')),
             ),
-            h('div', { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
+            h(
+              'div',
+              { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
               tabButton('models', t('tabModels')),
               tabButton('minutes', t('tabMinutes')),
               tabButton('translate', t('tabTranslate')),
               tabButton('speakers', t('tabSpeakers')),
               tabButton('overlay', t('tabOverlay')),
             ),
-            h('div', { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
+            h(
+              'div',
+              { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
 
               settingsTab === 'models'
-                ? h(React.Fragment, null,
-                  section(t('modelsTitle')),
-                  row('core', t('modelCore'), '232 MB'),
-                  row('diarization', t('modelDiarization'), '34 MB'),
-                  row('segmentation', t('modelSegmentation'), '6 MB'),
-                  row('whisper', t('modelWhisper'), '570 MB'),
-                  progress !== null
-                    ? h('div', { style: { fontSize: 12, marginTop: 8 } },
-                      t('downloading') + ' ' + (state.download.label || '') + ' ' + progress)
-                    : null,
-                  downloadNote ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote) : null,
-                  section(t('meetingLanguage')),
-                  field(t('meetingLanguage'), h('select', {
-                    value: settings.meetingLanguage || 'auto',
-                    onChange: event => void patchSettings({ meetingLanguage: event.target.value }),
-                    style: { height: 26, borderRadius: 7, fontSize: 12, colorScheme: 'dark', background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
-                  },
-                    h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('meetingLanguageAuto')),
-                    h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '中文'),
-                    h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '日本語'),
-                    h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
-                  )),
-                  section(t('behavior')),
-                  field(t('refineMax'), numberInput(settings.refineMaxMinutes ?? 30, 1, 5, 240, value => void patchSettings({ refineMaxMinutes: value }))),
-                  field(t('threadsLabel'), numberInput(settings.threads ?? 14, 1, 1, 32, value => void patchSettings({ threads: value }))),
-                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
-                    h('input', { type: 'checkbox', checked: settings.remoteMeeting === true, onChange: event => void patchSettings({ remoteMeeting: event.target.checked }) }),
-                    t('remoteMeetingLabel'),
-                  ),
-                  h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
-                )
+                ? h(
+                    React.Fragment,
+                    null,
+                    section(t('modelsTitle')),
+                    row('core', t('modelCore'), '232 MB'),
+                    row('diarization', t('modelDiarization'), '34 MB'),
+                    row('segmentation', t('modelSegmentation'), '6 MB'),
+                    row('whisper', t('modelWhisper'), '570 MB'),
+                    progress !== null
+                      ? h(
+                          'div',
+                          { style: { fontSize: 12, marginTop: 8 } },
+                          t('downloading') + ' ' + (state.download.label || '') + ' ' + progress,
+                        )
+                      : null,
+                    downloadNote
+                      ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote)
+                      : null,
+                    section(t('meetingLanguage')),
+                    field(
+                      t('meetingLanguage'),
+                      h(
+                        'select',
+                        {
+                          value: settings.meetingLanguage || 'auto',
+                          onChange: event => void patchSettings({ meetingLanguage: event.target.value }),
+                          style: {
+                            height: 26,
+                            borderRadius: 7,
+                            fontSize: 12,
+                            colorScheme: 'dark',
+                            background: 'rgba(255,255,255,.06)',
+                            color: '#f2f3f5',
+                            border: '1px solid rgba(255,255,255,.22)',
+                          },
+                        },
+                        h(
+                          'option',
+                          { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } },
+                          t('meetingLanguageAuto'),
+                        ),
+                        h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '中文'),
+                        h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '日本語'),
+                        h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
+                      ),
+                    ),
+                    section(t('behavior')),
+                    field(
+                      t('refineMax'),
+                      numberInput(
+                        settings.refineMaxMinutes ?? 30,
+                        1,
+                        5,
+                        240,
+                        value => void patchSettings({ refineMaxMinutes: value }),
+                      ),
+                    ),
+                    field(
+                      t('threadsLabel'),
+                      numberInput(settings.threads ?? 14, 1, 1, 32, value => void patchSettings({ threads: value })),
+                    ),
+                    h(
+                      'label',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: settings.remoteMeeting === true,
+                        onChange: event => void patchSettings({ remoteMeeting: event.target.checked }),
+                      }),
+                      t('remoteMeetingLabel'),
+                    ),
+                    h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
+                  )
                 : null,
 
               settingsTab === 'minutes'
-                ? h(React.Fragment, null,
-                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
-                    h('input', { type: 'checkbox', checked: settings.autoMinutes !== false, onChange: event => void patchSettings({ autoMinutes: event.target.checked }) }),
-                    t('autoMinutes'),
-                  ),
-                  field(t('minutesLanguage'), h('select', {
-                    value: settings.minutesLanguage || 'auto',
-                    onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
-                    style: { height: 26, borderRadius: 7, fontSize: 12, colorScheme: 'dark', background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
-                  },
-                    h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoLanguage')),
-                    h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '\u4e2d\u6587'),
-                    h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '\u65e5\u672c\u8a9e'),
-                    h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
-                  )),
-                  state.llmRoutes && state.llmRoutes.length > 0
-                    ? h(React.Fragment, null,
-                      field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel')),
-                      effortRow(t('minutesEffort'), t('minutesEffortHint'), 'minutesEffort', settings.minutesEffort || 'auto'),
-                    )
-                    : null,
-                  h('div', { style: { marginTop: 10 } },
-                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
-                      h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('minutesPromptLabel')),
-                      h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'label',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: settings.autoMinutes !== false,
+                        onChange: event => void patchSettings({ autoMinutes: event.target.checked }),
+                      }),
+                      t('autoMinutes'),
                     ),
-                    h('textarea', {
-                      defaultValue: settings.minutesPrompt ?? '',
-                      placeholder: t('minutesPromptPlaceholder'),
-                      rows: 8,
-                      onBlur: event => void patchSettings({ minutesPrompt: event.target.value }),
-                      style: {
-                        width: '100%', boxSizing: 'border-box', resize: 'vertical', minHeight: 120,
-                        borderRadius: 7, fontSize: 12, padding: '6px 8px', lineHeight: 1.5,
-                        background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-                      },
-                    }),
-                  ),
-                )
+                    field(
+                      t('minutesLanguage'),
+                      h(
+                        'select',
+                        {
+                          value: settings.minutesLanguage || 'auto',
+                          onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
+                          style: {
+                            height: 26,
+                            borderRadius: 7,
+                            fontSize: 12,
+                            colorScheme: 'dark',
+                            background: 'rgba(255,255,255,.06)',
+                            color: '#f2f3f5',
+                            border: '1px solid rgba(255,255,255,.22)',
+                          },
+                        },
+                        h(
+                          'option',
+                          { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } },
+                          t('autoLanguage'),
+                        ),
+                        h(
+                          'option',
+                          { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } },
+                          '\u4e2d\u6587',
+                        ),
+                        h(
+                          'option',
+                          { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } },
+                          '\u65e5\u672c\u8a9e',
+                        ),
+                        h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
+                      ),
+                    ),
+                    state.llmRoutes && state.llmRoutes.length > 0
+                      ? h(
+                          React.Fragment,
+                          null,
+                          field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel')),
+                          effortRow(
+                            t('minutesEffort'),
+                            t('minutesEffortHint'),
+                            'minutesEffort',
+                            settings.minutesEffort || 'auto',
+                          ),
+                        )
+                      : null,
+                    h(
+                      'div',
+                      { style: { marginTop: 10 } },
+                      h(
+                        'div',
+                        { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+                        h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('minutesPromptLabel')),
+                        h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
+                      ),
+                      h('textarea', {
+                        defaultValue: settings.minutesPrompt ?? '',
+                        placeholder: t('minutesPromptPlaceholder'),
+                        rows: 8,
+                        onBlur: event => void patchSettings({ minutesPrompt: event.target.value }),
+                        style: {
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          resize: 'vertical',
+                          minHeight: 120,
+                          borderRadius: 7,
+                          fontSize: 12,
+                          padding: '6px 8px',
+                          lineHeight: 1.5,
+                          background: 'rgba(255,255,255,.06)',
+                          color: '#f2f3f5',
+                          border: '1px solid rgba(255,255,255,.22)',
+                        },
+                      }),
+                    ),
+                  )
                 : null,
 
               settingsTab === 'translate'
-                ? h(React.Fragment, null,
-                  section(t('translateTargets')),
-                  h('div', { style: { display: 'flex', gap: 6 } },
-                    ...[['zh', '\u4e2d'], ['ja', '\u65e5'], ['en', 'EN']].map(([lang, label]) =>
-                      h('button', {
-                        key: lang, type: 'button', onClick: () => toggleTarget(lang),
-                        style: {
-                          ...buttonStyle, minWidth: 40,
-                          border: '1px solid ' + (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
-                          background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
-                        },
-                      }, label),
+                ? h(
+                    React.Fragment,
+                    null,
+                    section(t('translateTargets')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', gap: 6 } },
+                      ...[
+                        ['zh', '\u4e2d'],
+                        ['ja', '\u65e5'],
+                        ['en', 'EN'],
+                      ].map(([lang, label]) =>
+                        h(
+                          'button',
+                          {
+                            key: lang,
+                            type: 'button',
+                            onClick: () => toggleTarget(lang),
+                            style: {
+                              ...buttonStyle,
+                              minWidth: 40,
+                              border:
+                                '1px solid ' +
+                                (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+                              background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
+                            },
+                          },
+                          label,
+                        ),
+                      ),
                     ),
-                  ),
-                  state.llmRoutes && state.llmRoutes.length > 0
-                    ? h(React.Fragment, null,
-                      section(t('tabTranslate')),
-                      field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
-                      effortRow(t('translateEffort'), t('translateEffortHint'), 'translateEffort', settings.translateEffort || 'off'),
-                      contextRow(t('translateContext'), t('translateContextHint'), 'translateContext', settings.translateContext ?? 2),
-                      // A language added here is not backfilled: the lines spoken
-                      // before it existed are left to the retranslation button.
-                      section(t('retranslate')),
-                      h('div', { style: { fontSize: 11, color: '#7f8896', marginBottom: 8 } }, t('retranslateHint')),
-                      field(t('retranslateModel'), modelSelect(settings.retranslateModel || 'auto', 'retranslateModel')),
-                      effortRow(t('retranslateEffort'), t('retranslateEffortHint'), 'retranslateEffort', settings.retranslateEffort || 'auto'),
-                      field(t('retranslateBudget'), numberInput(settings.retranslateBudget ?? 8000, 500, 500, 32000, value => void patchSettings({ retranslateBudget: value }), true)),
-                      h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158 } }, t('retranslateBudgetHint')),
-                    )
-                    : null,
-                )
+                    state.llmRoutes && state.llmRoutes.length > 0
+                      ? h(
+                          React.Fragment,
+                          null,
+                          section(t('tabTranslate')),
+                          field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
+                          effortRow(
+                            t('translateEffort'),
+                            t('translateEffortHint'),
+                            'translateEffort',
+                            settings.translateEffort || 'off',
+                          ),
+                          contextRow(
+                            t('translateContext'),
+                            t('translateContextHint'),
+                            'translateContext',
+                            settings.translateContext ?? 2,
+                          ),
+                          // A language added here is not backfilled: the lines spoken
+                          // before it existed are left to the retranslation button.
+                          section(t('retranslate')),
+                          h(
+                            'div',
+                            { style: { fontSize: 11, color: '#7f8896', marginBottom: 8 } },
+                            t('retranslateHint'),
+                          ),
+                          field(
+                            t('retranslateModel'),
+                            modelSelect(settings.retranslateModel || 'auto', 'retranslateModel'),
+                          ),
+                          effortRow(
+                            t('retranslateEffort'),
+                            t('retranslateEffortHint'),
+                            'retranslateEffort',
+                            settings.retranslateEffort || 'auto',
+                          ),
+                          field(
+                            t('retranslateBudget'),
+                            numberInput(
+                              settings.retranslateBudget ?? 8000,
+                              500,
+                              500,
+                              32000,
+                              value => void patchSettings({ retranslateBudget: value }),
+                              true,
+                            ),
+                          ),
+                          h(
+                            'div',
+                            { style: { fontSize: 11, color: '#7f8896', marginLeft: 158 } },
+                            t('retranslateBudgetHint'),
+                          ),
+                        )
+                      : null,
+                  )
                 : null,
 
               settingsTab === 'overlay'
-                ? h(React.Fragment, null,
-                  field(t('overlayScaleLabel'), numberInput(settings.overlayScale ?? 1, 0.1, 0.6, 1.5, value => void patchSettings({ overlayScale: value }))),
-                  field(t('overlayLinesLabel'), numberInput(settings.overlayLines ?? 3, 1, 2, 5, value => void patchSettings({ overlayLines: value }))),
-                  h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
-                    h('input', { type: 'checkbox', checked: settings.overlayDrag === true, onChange: event => void patchSettings({ overlayDrag: event.target.checked }) }),
-                    t('overlayDragLabel'),
-                  ),
-                  h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
-                )
+                ? h(
+                    React.Fragment,
+                    null,
+                    field(
+                      t('overlayScaleLabel'),
+                      numberInput(
+                        settings.overlayScale ?? 1,
+                        0.1,
+                        0.6,
+                        1.5,
+                        value => void patchSettings({ overlayScale: value }),
+                      ),
+                    ),
+                    field(
+                      t('overlayLinesLabel'),
+                      numberInput(
+                        settings.overlayLines ?? 3,
+                        1,
+                        2,
+                        5,
+                        value => void patchSettings({ overlayLines: value }),
+                      ),
+                    ),
+                    h(
+                      'label',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: settings.overlayDrag === true,
+                        onChange: event => void patchSettings({ overlayDrag: event.target.checked }),
+                      }),
+                      t('overlayDragLabel'),
+                    ),
+                    h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
+                  )
                 : null,
 
               settingsTab === 'speakers'
-                ? h(React.Fragment, null,
-                  h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-                    h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
-                    numberInput(settings.expectedSpeakers ?? 0, 1, 0, 20, value => void patchSettings({ expectedSpeakers: value })),
-                    h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
-                  ),
-                  section(t('tabSpeakers')),
-                  speakerIds.length === 0
-                    ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
-                    : speakerIds.map(speaker => h('div', {
-                      key: 'sp-' + speaker,
-                      style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12.5 },
-                    },
-                      h('span', { style: { minWidth: 96 } }, speakerName(speaker) || t('speaker', { n: speaker })),
-                      h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
-                      h('span', { style: { flex: 1 } }),
-                      speakerIds.length > 1
-                        ? h('select', {
-                          value: '',
-                          onChange: event => {
-                            const target = Number(event.target.value)
-                            if (target > 0) void mergeSpeaker(speaker, target)
-                          },
-                          style: {
-                            height: 24, borderRadius: 7, fontSize: 11, colorScheme: 'dark',
-                            background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-                          },
-                        },
-                          h('option', { value: '', style: { background: '#1e222c' } }, t('speakerMerge', { name: speakerName(speaker) || speaker })),
-                          speakerIds.filter(other => other !== speaker).map(other => h('option', {
-                            key: other, value: String(other), style: { background: '#1e222c' },
-                          }, t('speaker', { n: other }))),
-                        )
-                        : null,
-                    )),
-                  section(t('nameBook')),
-                  h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-                    nameBook.length === 0
-                      ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
-                      : nameBook.map(name => h('span', {
-                        key: name,
-                        style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '2px 8px', borderRadius: 9, background: 'rgba(255,255,255,.08)' },
-                      },
-                        name,
-                        h('button', {
-                          type: 'button', title: t('removeName'),
-                          onClick: () => void removeName(name),
-                          style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0 },
-                        }, '\u00d7'),
-                      )),
-                  ),
-                )
+                ? h(
+                    React.Fragment,
+                    null,
+                    h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+                      h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
+                      numberInput(
+                        settings.expectedSpeakers ?? 0,
+                        1,
+                        0,
+                        20,
+                        value => void patchSettings({ expectedSpeakers: value }),
+                      ),
+                      h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
+                    ),
+                    section(t('tabSpeakers')),
+                    speakerIds.length === 0
+                      ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
+                      : speakerIds.map(speaker =>
+                          h(
+                            'div',
+                            {
+                              key: 'sp-' + speaker,
+                              style: {
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '4px 0',
+                                fontSize: 12.5,
+                              },
+                            },
+                            h(
+                              'span',
+                              { style: { minWidth: 96 } },
+                              speakerName(speaker) || t('speaker', { n: speaker }),
+                            ),
+                            h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
+                            h('span', { style: { flex: 1 } }),
+                            speakerIds.length > 1
+                              ? h(
+                                  'select',
+                                  {
+                                    value: '',
+                                    onChange: event => {
+                                      const target = Number(event.target.value)
+                                      if (target > 0) void mergeSpeaker(speaker, target)
+                                    },
+                                    style: {
+                                      height: 24,
+                                      borderRadius: 7,
+                                      fontSize: 11,
+                                      colorScheme: 'dark',
+                                      background: 'rgba(255,255,255,.06)',
+                                      color: '#f2f3f5',
+                                      border: '1px solid rgba(255,255,255,.22)',
+                                    },
+                                  },
+                                  h(
+                                    'option',
+                                    { value: '', style: { background: '#1e222c' } },
+                                    t('speakerMerge', { name: speakerName(speaker) || speaker }),
+                                  ),
+                                  speakerIds
+                                    .filter(other => other !== speaker)
+                                    .map(other =>
+                                      h(
+                                        'option',
+                                        {
+                                          key: other,
+                                          value: String(other),
+                                          style: { background: '#1e222c' },
+                                        },
+                                        t('speaker', { n: other }),
+                                      ),
+                                    ),
+                                )
+                              : null,
+                          ),
+                        ),
+                    section(t('nameBook')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                      nameBook.length === 0
+                        ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
+                        : nameBook.map(name =>
+                            h(
+                              'span',
+                              {
+                                key: name,
+                                style: {
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  fontSize: 12,
+                                  padding: '2px 8px',
+                                  borderRadius: 9,
+                                  background: 'rgba(255,255,255,.08)',
+                                },
+                              },
+                              name,
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  title: t('removeName'),
+                                  onClick: () => void removeName(name),
+                                  style: {
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#9aa4b2',
+                                    cursor: 'pointer',
+                                    fontSize: 13,
+                                    lineHeight: 1,
+                                    padding: 0,
+                                  },
+                                },
+                                '\u00d7',
+                              ),
+                            ),
+                          ),
+                    ),
+                  )
                 : null,
             ),
           ),
         )
       }
 
-      const modelSelect = (value, key) => h('select', {
-        value,
-        onChange: event => void patchSettings({ [key]: event.target.value }),
-        title: t(key),
-        style: {
-          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160, colorScheme: 'dark',
-          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-        },
-      },
-        h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoModel')),
-        state.llmRoutes.map(item => h('option', {
-          key: `${item.provider}|${item.model}`,
-          value: `${item.provider}|${item.model}`,
-          style: { background: '#1e222c', color: '#f2f3f5' },
-        }, item.name || item.model)),
-      )
+      const modelSelect = (value, key) =>
+        h(
+          'select',
+          {
+            value,
+            onChange: event => void patchSettings({ [key]: event.target.value }),
+            title: t(key),
+            style: {
+              height: 26,
+              borderRadius: 7,
+              fontSize: 12,
+              maxWidth: 160,
+              colorScheme: 'dark',
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
+            },
+          },
+          h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoModel')),
+          state.llmRoutes.map(item =>
+            h(
+              'option',
+              {
+                key: `${item.provider}|${item.model}`,
+                value: `${item.provider}|${item.model}`,
+                style: { background: '#1e222c', color: '#f2f3f5' },
+              },
+              item.name || item.model,
+            ),
+          ),
+        )
 
       const EFFORT_LEVELS = [
         ['auto', 'effortAuto'],
@@ -1812,79 +2287,133 @@ window.__ModuleLoader__.load({
         ['max', 'effortMax'],
       ]
 
-      const effortSelect = (value, key) => h('select', {
-        value,
-        onChange: event => void patchSettings({ [key]: event.target.value }),
-        title: t(key),
-        style: {
-          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160, colorScheme: 'dark',
-          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-        },
-      },
-        EFFORT_LEVELS.map(([level, label]) => h('option', {
-          key: level, value: level, style: { background: '#1e222c', color: '#f2f3f5' },
-        }, t(label))),
-      )
+      const effortSelect = (value, key) =>
+        h(
+          'select',
+          {
+            value,
+            onChange: event => void patchSettings({ [key]: event.target.value }),
+            title: t(key),
+            style: {
+              height: 26,
+              borderRadius: 7,
+              fontSize: 12,
+              maxWidth: 160,
+              colorScheme: 'dark',
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
+            },
+          },
+          EFFORT_LEVELS.map(([level, label]) =>
+            h(
+              'option',
+              {
+                key: level,
+                value: level,
+                style: { background: '#1e222c', color: '#f2f3f5' },
+              },
+              t(label),
+            ),
+          ),
+        )
 
       /** Label, level and a one-line note on the latency/quality tradeoff. */
-      const effortRow = (label, hint, key, value) => h('div', { style: { marginBottom: 10 } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-          effortSelect(value, key),
-        ),
-        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
-      )
+      const effortRow = (label, hint, key, value) =>
+        h(
+          'div',
+          { style: { marginBottom: 10 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+            effortSelect(value, key),
+          ),
+          h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
+        )
 
       const CONTEXT_LEVELS = [0, 1, 2, 3, 4, 5]
 
-      const contextSelect = (value, key) => h('select', {
-        value: String(value),
-        onChange: event => void patchSettings({ [key]: Number(event.target.value) }),
-        title: t(key),
-        style: {
-          height: 26, borderRadius: 7, fontSize: 12, maxWidth: 160, colorScheme: 'dark',
-          background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)',
-        },
-      },
-        CONTEXT_LEVELS.map(n => h('option', {
-          key: n, value: String(n), style: { background: '#1e222c', color: '#f2f3f5' },
-        }, n === 0 ? t('contextOff') : t('contextLines', { n }))),
-      )
+      const contextSelect = (value, key) =>
+        h(
+          'select',
+          {
+            value: String(value),
+            onChange: event => void patchSettings({ [key]: Number(event.target.value) }),
+            title: t(key),
+            style: {
+              height: 26,
+              borderRadius: 7,
+              fontSize: 12,
+              maxWidth: 160,
+              colorScheme: 'dark',
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
+            },
+          },
+          CONTEXT_LEVELS.map(n =>
+            h(
+              'option',
+              {
+                key: n,
+                value: String(n),
+                style: { background: '#1e222c', color: '#f2f3f5' },
+              },
+              n === 0 ? t('contextOff') : t('contextLines', { n }),
+            ),
+          ),
+        )
 
       /** Same layout as the effort rows: label, control, one-line note. */
-      const contextRow = (label, hint, key, value) => h('div', { style: { marginBottom: 10 } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-          contextSelect(value, key),
-        ),
-        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
-      )
+      const contextRow = (label, hint, key, value) =>
+        h(
+          'div',
+          { style: { marginBottom: 10 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+            contextSelect(value, key),
+          ),
+          h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
+        )
 
       const tabButton = (label, key) => {
         const active = tab === key
-        return h('button', {
-          key, type: 'button',
-          onClick: () => setTab(key),
-          style: {
-            ...buttonStyle,
-            border: '1px solid ' + (active ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
-            background: active ? 'rgba(76,111,255,.14)' : 'transparent',
-            fontWeight: active ? 600 : 400,
+        return h(
+          'button',
+          {
+            key,
+            type: 'button',
+            onClick: () => setTab(key),
+            style: {
+              ...buttonStyle,
+              border: '1px solid ' + (active ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+              background: active ? 'rgba(76,111,255,.14)' : 'transparent',
+              fontWeight: active ? 600 : 400,
+            },
           },
-        }, label)
+          label,
+        )
       }
 
-      const actionButton = (label, onClick, options = {}) => h('button', {
-        key: options.key,
-        type: 'button',
-        onClick,
-        disabled: options.disabled === true,
-        title: options.title,
-        style: {
-          ...buttonStyle,
-          ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
-        },
-      }, label)
+      const actionButton = (label, onClick, options = {}) =>
+        h(
+          'button',
+          {
+            key: options.key,
+            type: 'button',
+            onClick,
+            disabled: options.disabled === true,
+            title: options.title,
+            style: {
+              ...buttonStyle,
+              ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
+            },
+          },
+          label,
+        )
 
       /** Minutes belong to the meeting on screen, not only to the live one. */
       const refreshMinutes = () => {
@@ -1901,11 +2430,19 @@ window.__ModuleLoader__.load({
           const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
           const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
           if (canDiarize) {
-            buttons.push(actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }))
+            buttons.push(
+              actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }),
+            )
           }
           if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
             if (confirmDiarizeDelete) {
-              buttons.push(h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')))
+              buttons.push(
+                h(
+                  'span',
+                  { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } },
+                  t('diarizeDeleteConfirm'),
+                ),
+              )
               buttons.push(actionButton(t('confirm'), deleteDiarization, { key: 'confirm' }))
               buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
             } else {
@@ -1916,30 +2453,35 @@ window.__ModuleLoader__.load({
           // A re-cut reads the saved audio and writes a second meeting, so it
           // only makes sense once the recording has stopped.
           if (!recording) {
-            buttons.push(actionButton(
-              state.recutting ? t('recutting') : t('recut'),
-              recutNow,
-              { key: 'recut', disabled: !!state.recutting, title: t('recutHint') },
-            ))
+            buttons.push(
+              actionButton(state.recutting ? t('recutting') : t('recut'), recutNow, {
+                key: 'recut',
+                disabled: !!state.recutting,
+                title: t('recutHint'),
+              }),
+            )
           }
           // Retranslation is manual by design: it is the only way a finished
           // meeting gains a language added later, or gets a better pass.
           if (!recording) {
-            buttons.push(actionButton(
-              retranslateActive
-                ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
-                : t('retranslate'),
-              () => void startRetranslate(),
-              { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
-            ))
+            buttons.push(
+              actionButton(
+                retranslateActive
+                  ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
+                  : t('retranslate'),
+                () => void startRetranslate(),
+                { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
+              ),
+            )
           }
           buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
         } else if (tab === 'minutes') {
-          buttons.push(actionButton(
-            state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'),
-            requestMinutes,
-            { key: 'generate', disabled: !!state.minutesGenerating },
-          ))
+          buttons.push(
+            actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), requestMinutes, {
+              key: 'generate',
+              disabled: !!state.minutesGenerating,
+            }),
+          )
           buttons.push(actionButton(t('refresh'), refreshMinutes, { key: 'refresh' }))
           buttons.push(actionButton(t('copy'), copyMinutes, { key: 'copy' }))
         }
@@ -1953,10 +2495,17 @@ window.__ModuleLoader__.load({
         const minutesTab = tab === 'minutes'
         const items = []
         if (state.diarizing) {
-          items.push(h('span', { key: 'diarizing', style: { color: '#f59e0b' } },
-            state.diarizeProgress && state.diarizeProgress.total > 0
-              ? t('diarizingProgress', { n: Math.min(99, Math.round(state.diarizeProgress.done / state.diarizeProgress.total * 100)) })
-              : t('diarizing')))
+          items.push(
+            h(
+              'span',
+              { key: 'diarizing', style: { color: '#f59e0b' } },
+              state.diarizeProgress && state.diarizeProgress.total > 0
+                ? t('diarizingProgress', {
+                    n: Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100)),
+                  })
+                : t('diarizing'),
+            ),
+          )
         }
         if (!state.diarizing && state.speakerQuality && state.speakerQuality.rejected) {
           items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
@@ -1968,52 +2517,109 @@ window.__ModuleLoader__.load({
         }
         if (recutNote) items.push(h('span', { key: 'recut-note', style: { color: '#fbbf24' } }, recutNote))
         if (state.refining) {
-          items.push(h('span', { key: 'refining', style: { color: '#38bdf8' } },
-            t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })))
+          items.push(
+            h(
+              'span',
+              { key: 'refining', style: { color: '#38bdf8' } },
+              t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 }),
+            ),
+          )
         }
         if (!busy && state.skipped && state.skipped.code !== 'off') {
-          items.push(h('span', { key: 'skipped', style: { opacity: 0.6 } },
-            t('skipped', { reason: reasonText(state.skipped) })))
+          items.push(
+            h('span', { key: 'skipped', style: { opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) })),
+          )
         }
         if (!recording && failedTranslations > 0) {
-          items.push(h('span', {
-            key: 'failed',
-            style: { color: '#f87171' },
-            title: failedDetail.map(item => `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`).join('\n'),
-          }, t('translatingFailed', { n: failedTranslations })))
-          items.push(h('button', { key: 'retry', type: 'button', style: buttonStyle, onClick: retryTranslations }, t('retryTranslate')))
+          items.push(
+            h(
+              'span',
+              {
+                key: 'failed',
+                style: { color: '#f87171' },
+                title: failedDetail
+                  .map(
+                    item =>
+                      `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`,
+                  )
+                  .join('\n'),
+              },
+              t('translatingFailed', { n: failedTranslations }),
+            ),
+          )
+          items.push(
+            h(
+              'button',
+              { key: 'retry', type: 'button', style: buttonStyle, onClick: retryTranslations },
+              t('retryTranslate'),
+            ),
+          )
         }
         if (!recording && pendingTranslations > 0) {
-          items.push(h('span', { key: 'pending', style: { color: '#fbbf24' } },
-            t('translatingPending', { n: pendingTranslations })))
+          items.push(
+            h(
+              'span',
+              { key: 'pending', style: { color: '#fbbf24' } },
+              t('translatingPending', { n: pendingTranslations }),
+            ),
+          )
         }
         // Manual retranslation: progress, the remaining gaps, and its failures.
         if (retranslateActive) {
-          items.push(h('span', { key: 'retranslate-run', style: { color: '#38bdf8' } },
-            t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })))
-          items.push(h('button', { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: cancelRetranslate }, t('retranslateCancel')))
+          items.push(
+            h(
+              'span',
+              { key: 'retranslate-run', style: { color: '#38bdf8' } },
+              t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 }),
+            ),
+          )
+          items.push(
+            h(
+              'button',
+              { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: cancelRetranslate },
+              t('retranslateCancel'),
+            ),
+          )
         }
         if (!retranslateActive && missingTranslations > 0) {
-          items.push(h('span', {
-            key: 'missing',
-            style: { color: '#fbbf24' },
-            title: t('retranslateHint'),
-          }, t('retranslateMissing', { n: missingTranslations })))
+          items.push(
+            h(
+              'span',
+              {
+                key: 'missing',
+                style: { color: '#fbbf24' },
+                title: t('retranslateHint'),
+              },
+              t('retranslateMissing', { n: missingTranslations }),
+            ),
+          )
           if (!recording) {
-            items.push(h('button', {
-              key: 'retranslate',
-              type: 'button',
-              style: buttonStyle,
-              onClick: () => void startRetranslate(),
-            }, t('retranslate')))
+            items.push(
+              h(
+                'button',
+                {
+                  key: 'retranslate',
+                  type: 'button',
+                  style: buttonStyle,
+                  onClick: () => void startRetranslate(),
+                },
+                t('retranslate'),
+              ),
+            )
           }
         }
         if (!retranslateActive && retranslate && (retranslate.failed || 0) > 0) {
-          items.push(h('span', {
-            key: 'retranslate-failed',
-            style: { color: '#f87171' },
-            title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
-          }, t('retranslateFailed', { n: retranslate.failed })))
+          items.push(
+            h(
+              'span',
+              {
+                key: 'retranslate-failed',
+                style: { color: '#f87171' },
+                title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
+              },
+              t('retranslateFailed', { n: retranslate.failed }),
+            ),
+          )
         }
         if (retranslateNote) {
           items.push(h('span', { key: 'retranslate-note', style: { color: '#f87171' } }, retranslateNote))
@@ -2022,43 +2628,74 @@ window.__ModuleLoader__.load({
           items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
         }
         if (items.length === 0) return null
-        return h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-            padding: '6px 20px', borderBottom: '1px solid rgba(127,127,127,.12)',
-            background: 'rgba(127,127,127,.04)', fontSize: 12,
+        return h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              padding: '6px 20px',
+              borderBottom: '1px solid rgba(127,127,127,.12)',
+              background: 'rgba(127,127,127,.04)',
+              fontSize: 12,
+            },
           },
-        }, ...items)
+          ...items,
+        )
       }
 
-      const divider = () => h('span', {
-        style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
-      })
+      const divider = () =>
+        h('span', {
+          style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
+        })
 
       const showSearch = tab === 'transcript' && captions.length > 0
       const meetingButtons = renderMeetingButtons()
 
-      return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
+      return h(
+        'div',
+        { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
         // One toolbar: identity · tabs · this meeting · global.
-        h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderBottom: '1px solid rgba(127,127,127,.2)', flexWrap: 'wrap' },
-        },
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '10px 20px',
+              borderBottom: '1px solid rgba(127,127,127,.2)',
+              flexWrap: 'wrap',
+            },
+          },
           h('span', { style: { ...dotStyle, background: recording ? '#22c55e' : '#94a3b8' } }),
           h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
           h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
           viewing
-            ? h(React.Fragment, null,
-              h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('viewingHistory') + ' ' + viewing.id),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => setViewing(null) }, t('backToCurrent')),
-            )
+            ? h(
+                React.Fragment,
+                null,
+                h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('viewingHistory') + ' ' + viewing.id),
+                h(
+                  'button',
+                  { type: 'button', style: buttonStyle, onClick: () => setViewing(null) },
+                  t('backToCurrent'),
+                ),
+              )
             : null,
           recutPair
-            ? h('button', {
-              type: 'button',
-              style: buttonStyle,
-              title: t('recutHint'),
-              onClick: () => void refreshViewing(recutPair.id),
-            }, recutPair.label)
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  style: buttonStyle,
+                  title: t('recutHint'),
+                  onClick: () => void refreshViewing(recutPair.id),
+                },
+                recutPair.label,
+              )
             : null,
           recording && state.remoteAudioPort
             ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
@@ -2068,10 +2705,16 @@ window.__ModuleLoader__.load({
           tabButton(t('minutes'), 'minutes'),
           tabButton(t('history'), 'history'),
           h('span', { style: { flex: 1 } }),
-          h('label', {
-            style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
-          },
-            h('input', { type: 'checkbox', checked: showRefined, onChange: event => setShowRefined(event.target.checked) }),
+          h(
+            'label',
+            {
+              style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
+            },
+            h('input', {
+              type: 'checkbox',
+              checked: showRefined,
+              onChange: event => setShowRefined(event.target.checked),
+            }),
             t('showRefined'),
           ),
           viewing
@@ -2079,73 +2722,133 @@ window.__ModuleLoader__.load({
             : recording
               ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
               : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
-          h('button', {
-            type: 'button', style: buttonStyle, title: t('settings'),
-            onClick: () => setShowSettings(true),
-          }, '\u2699 ' + t('settings')),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: buttonStyle,
+              title: t('settings'),
+              onClick: () => setShowSettings(true),
+            },
+            '\u2699 ' + t('settings'),
+          ),
         ),
         // Second row: what you can do with the meeting on screen (search + actions).
-        (showSearch || (meetingButtons && captions.length > 0))
-          ? h('div', {
-            style: {
-              display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-              padding: '8px 20px', borderBottom: '1px solid rgba(127,127,127,.12)',
-            },
-          },
-            showSearch
-              ? h(React.Fragment, null,
-                h('input', {
-                  type: 'text',
-                  value: search,
-                  placeholder: t('searchPlaceholder'),
-                  onChange: event => updateSearch(event.target.value),
-                  onKeyDown: event => {
-                    if (event.nativeEvent && event.nativeEvent.isComposing) return
-                    if (event.key === 'Enter') { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1) }
-                    if (event.key === 'Escape') updateSearch('')
-                  },
-                  style: {
-                    width: 240, height: 26, borderRadius: 7, fontSize: 12, padding: '0 8px',
-                    background: 'rgba(127,127,127,.10)', color: 'inherit',
-                    border: '1px solid rgba(127,127,127,.3)',
-                  },
-                }),
-                query
-                  ? h('span', { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
-                    occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'))
-                  : null,
-                query ? actionButton('\u25c0', () => stepMatch(-1), { key: 'prev', title: t('searchPrev') }) : null,
-                query ? actionButton('\u25b6', () => stepMatch(1), { key: 'next', title: t('searchNext') }) : null,
-                query ? actionButton('\u00d7', () => updateSearch(''), { key: 'clear', title: t('searchClear') }) : null,
-              )
-              : null,
-            showSearch && meetingButtons ? divider() : null,
-            meetingButtons,
-            h('span', { style: { flex: 1 } }),
-          )
+        showSearch || (meetingButtons && captions.length > 0)
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  padding: '8px 20px',
+                  borderBottom: '1px solid rgba(127,127,127,.12)',
+                },
+              },
+              showSearch
+                ? h(
+                    React.Fragment,
+                    null,
+                    h('input', {
+                      type: 'text',
+                      value: search,
+                      placeholder: t('searchPlaceholder'),
+                      onChange: event => updateSearch(event.target.value),
+                      onKeyDown: event => {
+                        if (event.nativeEvent && event.nativeEvent.isComposing) return
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          stepMatch(event.shiftKey ? -1 : 1)
+                        }
+                        if (event.key === 'Escape') updateSearch('')
+                      },
+                      style: {
+                        width: 240,
+                        height: 26,
+                        borderRadius: 7,
+                        fontSize: 12,
+                        padding: '0 8px',
+                        background: 'rgba(127,127,127,.10)',
+                        color: 'inherit',
+                        border: '1px solid rgba(127,127,127,.3)',
+                      },
+                    }),
+                    query
+                      ? h(
+                          'span',
+                          { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
+                          occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
+                        )
+                      : null,
+                    query ? actionButton('\u25c0', () => stepMatch(-1), { key: 'prev', title: t('searchPrev') }) : null,
+                    query ? actionButton('\u25b6', () => stepMatch(1), { key: 'next', title: t('searchNext') }) : null,
+                    query
+                      ? actionButton('\u00d7', () => updateSearch(''), { key: 'clear', title: t('searchClear') })
+                      : null,
+                  )
+                : null,
+              showSearch && meetingButtons ? divider() : null,
+              meetingButtons,
+              h('span', { style: { flex: 1 } }),
+            )
           : null,
         renderStatusStrip(),
         state.models && !state.models.core
-          ? h('div', {
-            style: {
-              margin: '12px 20px 0', padding: '10px 14px', borderRadius: 10,
-              border: '1px solid rgba(245,158,11,.45)', background: 'rgba(245,158,11,.1)',
-              display: 'flex', alignItems: 'center', gap: 12, fontSize: 13,
-            },
-          },
-            h('span', { style: { fontWeight: 600 } }, t('missingCore')),
-            h('span', { style: { opacity: 0.75 } }, t('missingCoreHint')),
-          )
+          ? h(
+              'div',
+              {
+                style: {
+                  margin: '12px 20px 0',
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(245,158,11,.45)',
+                  background: 'rgba(245,158,11,.1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  fontSize: 13,
+                },
+              },
+              h('span', { style: { fontWeight: 600 } }, t('missingCore')),
+              h('span', { style: { opacity: 0.75 } }, t('missingCoreHint')),
+            )
           : null,
-        h('datalist', { id: 'speaker-names' },
+        h(
+          'datalist',
+          { id: 'speaker-names' },
           nameBook.map(name => h('option', { key: name, value: name })),
         ),
-        h('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 24px', fontSize: 14, lineHeight: 1.75 }, ref: listRef },
+        h(
+          'div',
+          {
+            style: {
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              padding: '10px 20px 24px',
+              fontSize: 14,
+              lineHeight: 1.75,
+            },
+            ref: listRef,
+          },
           tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
         ),
         showSettings ? renderSettings() : null,
         renderSpeakerMenu(),
-        h('div', { style: { padding: '6px 20px', borderTop: '1px solid rgba(127,127,127,.2)', fontSize: 11, opacity: 0.55, display: 'flex', gap: 14 } },
+        h(
+          'div',
+          {
+            style: {
+              padding: '6px 20px',
+              borderTop: '1px solid rgba(127,127,127,.2)',
+              fontSize: 11,
+              opacity: 0.55,
+              display: 'flex',
+              gap: 14,
+            },
+          },
           h('span', null, t('engineLabel', { port: PORT })),
           state.dir ? h('span', null, String(state.dir).split(/[\\/]/).pop()) : null,
           h('span', null, t('overlayOn')),
@@ -2153,19 +2856,24 @@ window.__ModuleLoader__.load({
       )
 
       function translationLines(caption) {
-        const map = caption.translations
-          || (caption.translation ? { [caption.translationLang || 'zh']: caption.translation } : {})
+        const map =
+          caption.translations ||
+          (caption.translation ? { [caption.translationLang || 'zh']: caption.translation } : {})
         const tags = { zh: '中', ja: '日', en: 'EN' }
         const order = ['zh', 'ja', 'en']
         return Object.keys(map)
           .sort((a, b) => order.indexOf(a) - order.indexOf(b))
-          .map(lang => h('div', {
-            key: 't-' + lang,
-            style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
-          },
-            h('span', { style: { opacity: 0.65, marginRight: 4 } }, tags[lang] || lang),
-            map[lang],
-          ))
+          .map(lang =>
+            h(
+              'div',
+              {
+                key: 't-' + lang,
+                style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
+              },
+              h('span', { style: { opacity: 0.65, marginRight: 4 } }, tags[lang] || lang),
+              map[lang],
+            ),
+          )
       }
 
       /** Wrap every occurrence of the query in a highlight, keeping the text intact. */
@@ -2179,10 +2887,16 @@ window.__ModuleLoader__.load({
         let key = 0
         while (at >= 0) {
           if (at > last) parts.push(value.slice(last, at))
-          parts.push(h('mark', {
-            key: 'm-' + key++,
-            style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
-          }, value.slice(at, at + query.length)))
+          parts.push(
+            h(
+              'mark',
+              {
+                key: 'm-' + key++,
+                style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
+              },
+              value.slice(at, at + query.length),
+            ),
+          )
           last = at + query.length
           at = lower.indexOf(query, last)
         }
@@ -2193,151 +2907,270 @@ window.__ModuleLoader__.load({
 
       function renderTranscript() {
         if (captions.length === 0) {
-          return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
-            state.status === 'offline' ? t('engineDown') : t('emptyTranscript'))
+          return h(
+            'div',
+            { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
+            state.status === 'offline' ? t('engineDown') : t('emptyTranscript'),
+          )
         }
-        return captions.map(caption => h('div', {
-          key: caption.id, id: 'mtg-' + caption.id,
-          style: {
-            display: 'flex', gap: 10, padding: '3px 6px', borderRadius: 6, alignItems: 'baseline',
-            background: highlight === caption.id
-              ? 'rgba(76,111,255,.22)'
-              : (currentMatchId === caption.id ? 'rgba(250,204,21,.12)' : 'transparent'),
-            transition: 'background .2s',
-          },
-        },
-          h('button', {
-            type: 'button',
-            title: playingId === caption.id ? t('stopClip') : t('playClip'),
-            onClick: () => playCaption(caption),
-            style: {
-              flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 3,
-              border: 'none', background: 'transparent', color: 'inherit', font: 'inherit',
-              padding: 0, cursor: 'pointer', fontSize: 11, fontVariantNumeric: 'tabular-nums',
-              opacity: playingId === caption.id ? 0.95 : 0.55,
+        return captions.map(caption =>
+          h(
+            'div',
+            {
+              key: caption.id,
+              id: 'mtg-' + caption.id,
+              style: {
+                display: 'flex',
+                gap: 10,
+                padding: '3px 6px',
+                borderRadius: 6,
+                alignItems: 'baseline',
+                background:
+                  highlight === caption.id
+                    ? 'rgba(76,111,255,.22)'
+                    : currentMatchId === caption.id
+                      ? 'rgba(250,204,21,.12)'
+                      : 'transparent',
+                transition: 'background .2s',
+              },
             },
-          },
-            h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '\u25a0' : '\u25b6'),
-            fmtTime(caption.t0),
-          ),
-          h('span', { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } }, caption.id),
-          (caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0)
-            ? (renaming && renaming.id === caption.id
-              ? h('input', {
-                autoFocus: true,
-                list: 'speaker-names',
-                value: renaming.value,
-                placeholder: t('speakerPlaceholder'),
-                onChange: event => setRenaming({ ...renaming, value: event.target.value }),
-                onKeyDown: event => {
-                  if (event.key === 'Enter') void commitRename()
-                  if (event.key === 'Escape') setRenaming(null)
-                },
-                onBlur: () => void commitRename(),
-                style: {
-                  width: 96, height: 22, borderRadius: 7, fontSize: 11, padding: '0 6px',
-                  background: 'rgba(127,127,127,.12)', color: 'inherit', border: '1px solid rgba(127,127,127,.35)',
-                },
-              })
-              : h('button', {
+            h(
+              'button',
+              {
                 type: 'button',
-                title: t('speakerHint'),
-                onClick: event => {
-                  const rect = event.currentTarget.getBoundingClientRect()
-                  setSpeakerMenu({
-                    id: caption.id,
-                    speaker: caption.speaker ?? null,
-                    x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - 280)),
-                    y: rect.bottom + 4,
-                  })
-                },
+                title: playingId === caption.id ? t('stopClip') : t('playClip'),
+                onClick: () => playCaption(caption),
                 style: {
-                  flex: '0 0 auto', fontSize: 11, padding: '0 7px', borderRadius: 9, cursor: 'pointer',
-                  background: 'rgba(127,127,127,.18)', border: 'none', color: 'inherit', font: 'inherit',
-                  opacity: caption.speaker == null ? 0.55 : 0.85,
+                  flex: '0 0 auto',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'inherit',
+                  font: 'inherit',
+                  padding: 0,
+                  cursor: 'pointer',
+                  fontSize: 11,
+                  fontVariantNumeric: 'tabular-nums',
+                  opacity: playingId === caption.id ? 0.95 : 0.55,
                 },
-              }, caption.speaker == null
-                ? t('speakerUnknown')
-                : (caption.speakerName || t('speaker', { n: caption.speaker }))))
-            : null,
-          h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', null, highlightMatches(caption.text)),
-            ...translationLines(caption),
-            caption.refined
-              ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
-                h('button', {
-                  type: 'button',
-                  onClick: () => setOpenRefined(previous => ({ ...previous, [caption.id]: !previous[caption.id] })),
-                  title: t('showRefined'),
-                  style: {
-                    ...buttonStyle, height: 19, minWidth: 22, padding: '0 5px', fontSize: 10.5,
-                    opacity: 0.7, borderColor: 'rgba(127,127,127,.25)',
-                  },
-                }, t('refinedShort')),
-                (showRefined || openRefined[caption.id])
-                  ? h('div', { style: { fontSize: 13, color: '#a7f3d0', opacity: 0.95 } }, caption.refined)
-                  : null,
-              )
+              },
+              h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '\u25a0' : '\u25b6'),
+              fmtTime(caption.t0),
+            ),
+            h(
+              'span',
+              { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } },
+              caption.id,
+            ),
+            caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0
+              ? renaming && renaming.id === caption.id
+                ? h('input', {
+                    autoFocus: true,
+                    list: 'speaker-names',
+                    value: renaming.value,
+                    placeholder: t('speakerPlaceholder'),
+                    onChange: event => setRenaming({ ...renaming, value: event.target.value }),
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') void commitRename()
+                      if (event.key === 'Escape') setRenaming(null)
+                    },
+                    onBlur: () => void commitRename(),
+                    style: {
+                      width: 96,
+                      height: 22,
+                      borderRadius: 7,
+                      fontSize: 11,
+                      padding: '0 6px',
+                      background: 'rgba(127,127,127,.12)',
+                      color: 'inherit',
+                      border: '1px solid rgba(127,127,127,.35)',
+                    },
+                  })
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      title: t('speakerHint'),
+                      onClick: event => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        setSpeakerMenu({
+                          id: caption.id,
+                          speaker: caption.speaker ?? null,
+                          x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - 280)),
+                          y: rect.bottom + 4,
+                        })
+                      },
+                      style: {
+                        flex: '0 0 auto',
+                        fontSize: 11,
+                        padding: '0 7px',
+                        borderRadius: 9,
+                        cursor: 'pointer',
+                        background: 'rgba(127,127,127,.18)',
+                        border: 'none',
+                        color: 'inherit',
+                        font: 'inherit',
+                        opacity: caption.speaker == null ? 0.55 : 0.85,
+                      },
+                    },
+                    caption.speaker == null
+                      ? t('speakerUnknown')
+                      : caption.speakerName || t('speaker', { n: caption.speaker }),
+                  )
               : null,
+            h(
+              'div',
+              { style: { flex: 1, minWidth: 0 } },
+              h('div', null, highlightMatches(caption.text)),
+              ...translationLines(caption),
+              caption.refined
+                ? h(
+                    'div',
+                    { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () =>
+                          setOpenRefined(previous => ({ ...previous, [caption.id]: !previous[caption.id] })),
+                        title: t('showRefined'),
+                        style: {
+                          ...buttonStyle,
+                          height: 19,
+                          minWidth: 22,
+                          padding: '0 5px',
+                          fontSize: 10.5,
+                          opacity: 0.7,
+                          borderColor: 'rgba(127,127,127,.25)',
+                        },
+                      },
+                      t('refinedShort'),
+                    ),
+                    showRefined || openRefined[caption.id]
+                      ? h('div', { style: { fontSize: 13, color: '#a7f3d0', opacity: 0.95 } }, caption.refined)
+                      : null,
+                  )
+                : null,
+            ),
           ),
-        ))
+        )
       }
 
       function renderSpeakerMenu() {
         if (!speakerMenu) return null
         const current = speakerMenu.speaker
         const close = () => setSpeakerMenu(null)
-        const small = (label, onClick, key) => h('button', {
-          key: key ?? label, type: 'button', onClick,
-          style: {
-            height: 22, padding: '0 8px', borderRadius: 7, cursor: 'pointer', fontSize: 11,
-            border: '1px solid rgba(255,255,255,.22)', background: 'transparent', color: 'inherit',
-          },
-        }, label)
-        const row = (label, children) => h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 },
-        }, h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label), ...children)
-        const chips = speakerIds.map(id => small(
-          id === current ? `[${id}]` : String(id),
-          () => void assignSpeaker(speakerMenu.id, id),
-          'assign-' + id,
-        ))
-        return h(React.Fragment, null,
-          h('div', { style: { position: 'fixed', inset: 0, zIndex: 30 }, onMouseDown: close }),
-          h('div', {
-            style: {
-              position: 'fixed', left: speakerMenu.x, top: speakerMenu.y, zIndex: 31, width: 250,
-              padding: '8px 10px 10px', borderRadius: 10, fontSize: 12, color: '#f2f3f5',
-              background: '#1e222c', border: '1px solid rgba(255,255,255,.16)', boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+        const small = (label, onClick, key) =>
+          h(
+            'button',
+            {
+              key: key ?? label,
+              type: 'button',
+              onClick,
+              style: {
+                height: 22,
+                padding: '0 8px',
+                borderRadius: 7,
+                cursor: 'pointer',
+                fontSize: 11,
+                border: '1px solid rgba(255,255,255,.22)',
+                background: 'transparent',
+                color: 'inherit',
+              },
             },
-          },
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-              h('span', { style: { fontSize: 12, fontWeight: 600 } },
-                current == null ? t('speakerUnknown') : (speakerName(current) || t('speaker', { n: current }))),
+            label,
+          )
+        const row = (label, children) =>
+          h(
+            'div',
+            {
+              style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 },
+            },
+            h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label),
+            ...children,
+          )
+        const chips = speakerIds.map(id =>
+          small(id === current ? `[${id}]` : String(id), () => void assignSpeaker(speakerMenu.id, id), 'assign-' + id),
+        )
+        return h(
+          React.Fragment,
+          null,
+          h('div', { style: { position: 'fixed', inset: 0, zIndex: 30 }, onMouseDown: close }),
+          h(
+            'div',
+            {
+              style: {
+                position: 'fixed',
+                left: speakerMenu.x,
+                top: speakerMenu.y,
+                zIndex: 31,
+                width: 250,
+                padding: '8px 10px 10px',
+                borderRadius: 10,
+                fontSize: 12,
+                color: '#f2f3f5',
+                background: '#1e222c',
+                border: '1px solid rgba(255,255,255,.16)',
+                boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+              },
+            },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h(
+                'span',
+                { style: { fontSize: 12, fontWeight: 600 } },
+                current == null ? t('speakerUnknown') : speakerName(current) || t('speaker', { n: current }),
+              ),
               h('span', { style: { flex: 1 } }),
-              h('button', {
-                type: 'button', onClick: close,
-                style: { border: 'none', background: 'transparent', color: '#9aa4b2', cursor: 'pointer', fontSize: 14, padding: 0, lineHeight: 1 },
-              }, '\u00d7'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  onClick: close,
+                  style: {
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#9aa4b2',
+                    cursor: 'pointer',
+                    fontSize: 14,
+                    padding: 0,
+                    lineHeight: 1,
+                  },
+                },
+                '\u00d7',
+              ),
             ),
             current != null
-              ? h('div', { style: { marginTop: 6 } }, small(t('renameSpeaker'), () => {
-                setSpeakerMenu(null)
-                setRenaming({ id: speakerMenu.id, speaker: current, value: speakerName(current) })
-              }, 'rename'))
+              ? h(
+                  'div',
+                  { style: { marginTop: 6 } },
+                  small(
+                    t('renameSpeaker'),
+                    () => {
+                      setSpeakerMenu(null)
+                      setRenaming({ id: speakerMenu.id, speaker: current, value: speakerName(current) })
+                    },
+                    'rename',
+                  ),
+                )
               : null,
             row(t('speakerAssign'), [
               ...chips,
               small(t('speakerNew'), () => void assignSpeaker(speakerMenu.id, 'new'), 'new'),
-              current != null ? small(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear') : null,
+              current != null
+                ? small(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear')
+                : null,
             ]),
             current != null && speakerIds.filter(id => id !== current).length > 0
-              ? row(t('speakerMerge', { name: speakerName(current) || t('speaker', { n: current }) }),
-                speakerIds.filter(id => id !== current).map(id => small(
-                  t('speaker', { n: id }),
-                  () => void mergeSpeaker(current, id),
-                  'merge-' + id,
-                )))
+              ? row(
+                  t('speakerMerge', { name: speakerName(current) || t('speaker', { n: current }) }),
+                  speakerIds
+                    .filter(id => id !== current)
+                    .map(id => small(t('speaker', { n: id }), () => void mergeSpeaker(current, id), 'merge-' + id)),
+                )
               : null,
           ),
         )
@@ -2347,11 +3180,24 @@ window.__ModuleLoader__.load({
         const source = viewing ? viewing.minutes : minutes
         if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
         if (!source.trim()) {
-          return h('div', { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
+          return h(
+            'div',
+            { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
             h('div', { style: { opacity: 0.7, marginBottom: 8 } }, t('minutesEmpty')),
-            h('code', {
-              style: { display: 'block', padding: '10px 12px', borderRadius: 8, background: 'rgba(127,127,127,.12)', fontSize: 12, whiteSpace: 'pre-wrap' },
-            }, t('minutesHint')),
+            h(
+              'code',
+              {
+                style: {
+                  display: 'block',
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(127,127,127,.12)',
+                  fontSize: 12,
+                  whiteSpace: 'pre-wrap',
+                },
+              },
+              t('minutesHint'),
+            ),
           )
         }
         return renderMarkdown(source)
@@ -2359,69 +3205,155 @@ window.__ModuleLoader__.load({
 
       function renderHistory() {
         if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
-        if (history.length === 0) return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } }, t('historyEmpty'))
+        if (history.length === 0)
+          return h(
+            'div',
+            { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
+            t('historyEmpty'),
+          )
         const ids = history.map(item => item.id)
         const picked = Object.keys(selected).filter(id => selected[id])
         const allPicked = picked.length === ids.length
         const toggleAll = () => {
-          if (allPicked) { setSelected({}); return }
+          if (allPicked) {
+            setSelected({})
+            return
+          }
           const next = {}
           for (const id of ids) next[id] = true
           setSelected(next)
         }
         const pending = history.filter(item => selected[item.id])
-        return h('div', null,
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: buttonStyle, onClick: toggleAll }, allPicked ? t('selectNone') : t('selectAll')),
+        return h(
+          'div',
+          null,
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
+            h(
+              'button',
+              { type: 'button', style: buttonStyle, onClick: toggleAll },
+              allPicked ? t('selectNone') : t('selectAll'),
+            ),
             h('span', { style: { flex: 1 } }),
             h('button', { type: 'button', style: buttonStyle, onClick: loadHistory }, t('refreshHistory')),
             picked.length > 0 && !confirming
-              ? h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) }, `${t('deleteSelected')} (${picked.length})`)
+              ? h(
+                  'button',
+                  { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) },
+                  `${t('deleteSelected')} (${picked.length})`,
+                )
               : null,
           ),
           confirming
-            ? h('div', {
-              style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(248,113,113,.12)', border: '1px solid rgba(248,113,113,.35)', marginBottom: 8 },
-            },
-              h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
-              h('span', { style: { flex: 1 } }),
-              h('button', { type: 'button', style: buttonStyle, onClick: deleteSelected }, t('confirm')),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
-            )
+            ? h(
+                'div',
+                {
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'rgba(248,113,113,.12)',
+                    border: '1px solid rgba(248,113,113,.35)',
+                    marginBottom: 8,
+                  },
+                },
+                h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
+                h('span', { style: { flex: 1 } }),
+                h('button', { type: 'button', style: buttonStyle, onClick: deleteSelected }, t('confirm')),
+                h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
+              )
             : null,
-          history.map(item => h('div', {
-            key: item.id,
-            style: {
-              display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px', borderRadius: 8,
-              borderBottom: '1px solid rgba(127,127,127,.12)',
-              background: viewing && viewing.id === item.id ? 'rgba(76,111,255,.16)' : 'transparent',
-            },
-          },
-            h('input', {
-              type: 'checkbox', checked: !!selected[item.id],
-              onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
-            }),
-            h('button', {
-              type: 'button',
-              onClick: () => openMeeting(item.id),
-              style: { border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', font: 'inherit', flex: 1, padding: 0 },
-            },
-              h('div', { style: { fontSize: 13 } }, (() => {
-                const when = item.startedAt ? new Date(item.startedAt) : null
-                if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
-                return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
-              })()),
-              h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
-                t('segments', { n: item.captions })
-                + (item.durationSeconds ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}` : '')),
+          history.map(item =>
+            h(
+              'div',
+              {
+                key: item.id,
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '7px 8px',
+                  borderRadius: 8,
+                  borderBottom: '1px solid rgba(127,127,127,.12)',
+                  background: viewing && viewing.id === item.id ? 'rgba(76,111,255,.16)' : 'transparent',
+                },
+              },
+              h('input', {
+                type: 'checkbox',
+                checked: !!selected[item.id],
+                onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
+              }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => openMeeting(item.id),
+                  style: {
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    font: 'inherit',
+                    flex: 1,
+                    padding: 0,
+                  },
+                },
+                h(
+                  'div',
+                  { style: { fontSize: 13 } },
+                  (() => {
+                    const when = item.startedAt ? new Date(item.startedAt) : null
+                    if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
+                    return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
+                  })(),
+                ),
+                h(
+                  'div',
+                  { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
+                  t('segments', { n: item.captions }) +
+                    (item.durationSeconds
+                      ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}`
+                      : ''),
+                ),
+              ),
+              h(
+                'span',
+                { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
+                item.recutOf
+                  ? h(
+                      'span',
+                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } },
+                      t('recutTag'),
+                    )
+                  : null,
+                item.minutes
+                  ? h(
+                      'span',
+                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                      t('badgeMinutes'),
+                    )
+                  : null,
+                item.refined
+                  ? h(
+                      'span',
+                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                      t('badgeRefined'),
+                    )
+                  : null,
+                item.diarization
+                  ? h(
+                      'span',
+                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                      t('badgeSpeaker'),
+                    )
+                  : null,
+              ),
             ),
-            h('span', { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
-              item.recutOf ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } }, t('recutTag')) : null,
-              item.minutes ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeMinutes')) : null,
-              item.refined ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeRefined')) : null,
-              item.diarization ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeSpeaker')) : null,
-            ),
-          )),
+          ),
         )
       }
 
@@ -2433,32 +3365,105 @@ window.__ModuleLoader__.load({
         const flushTable = () => {
           if (!table) return
           const rows = table.filter(row => !/^\|[\s:|-]+\|$/.test(row))
-          out.push(h('div', { key: key++, style: { margin: '6px 0 12px' } },
-            rows.map((row, index) => {
-              const cells = row.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
-              return h('div', {
-                key: index,
-                style: {
-                  display: 'grid', gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))`, gap: 10,
-                  padding: '5px 8px', borderBottom: '1px solid rgba(127,127,127,.14)',
-                  fontWeight: index === 0 ? 600 : 400, fontSize: 13,
-                },
-              }, cells.map((cell, cellIndex) => h('span', { key: cellIndex }, inline(cell))))
-            }),
-          ))
+          out.push(
+            h(
+              'div',
+              { key: key++, style: { margin: '6px 0 12px' } },
+              rows.map((row, index) => {
+                const cells = row
+                  .replace(/^\||\|$/g, '')
+                  .split('|')
+                  .map(cell => cell.trim())
+                return h(
+                  'div',
+                  {
+                    key: index,
+                    style: {
+                      display: 'grid',
+                      gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))`,
+                      gap: 10,
+                      padding: '5px 8px',
+                      borderBottom: '1px solid rgba(127,127,127,.14)',
+                      fontWeight: index === 0 ? 600 : 400,
+                      fontSize: 13,
+                    },
+                  },
+                  cells.map((cell, cellIndex) => h('span', { key: cellIndex }, inline(cell))),
+                )
+              }),
+            ),
+          )
           table = null
         }
         for (const raw of lines) {
-          const line = raw.replace(/<a\s+id="[^"]*"><\/a>/gi, '').replace(/^\s+/, '').trimEnd()
-          if (line.startsWith('|')) { table = table || []; table.push(line.trim()); continue }
+          const line = raw
+            .replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+            .replace(/^\s+/, '')
+            .trimEnd()
+          if (line.startsWith('|')) {
+            table = table || []
+            table.push(line.trim())
+            continue
+          }
           flushTable()
-          if (!line.trim()) { out.push(h('div', { key: key++, style: { height: 6 } })); continue }
-          if (line.startsWith('# ')) out.push(h('div', { key: key++, style: { fontSize: 19, fontWeight: 700, margin: '4px 0 10px' } }, inline(line.slice(2))))
-          else if (line.startsWith('## ')) out.push(h('div', { key: key++, style: { fontSize: 15, fontWeight: 600, margin: '14px 0 6px' } }, inline(line.slice(3))))
-          else if (line.startsWith('### ')) out.push(h('div', { key: key++, style: { fontSize: 14, fontWeight: 600, margin: '10px 0 4px' } }, inline(line.slice(4))))
-          else if (line.startsWith('> ')) out.push(h('div', { key: key++, style: { opacity: 0.65, fontSize: 12, margin: '2px 0 10px', paddingLeft: 10, borderLeft: '2px solid rgba(127,127,127,.4)' } }, inline(line.slice(2))))
-          else if (line.startsWith('- ')) out.push(h('div', { key: key++, style: { display: 'flex', gap: 8, margin: '3px 0' } }, h('span', { style: { opacity: 0.5 } }, '•'), h('span', null, inline(line.slice(2)))))
-          else if (line.startsWith('---')) out.push(h('div', { key: key++, style: { borderTop: '1px solid rgba(127,127,127,.25)', margin: '14px 0' } }))
+          if (!line.trim()) {
+            out.push(h('div', { key: key++, style: { height: 6 } }))
+            continue
+          }
+          if (line.startsWith('# '))
+            out.push(
+              h(
+                'div',
+                { key: key++, style: { fontSize: 19, fontWeight: 700, margin: '4px 0 10px' } },
+                inline(line.slice(2)),
+              ),
+            )
+          else if (line.startsWith('## '))
+            out.push(
+              h(
+                'div',
+                { key: key++, style: { fontSize: 15, fontWeight: 600, margin: '14px 0 6px' } },
+                inline(line.slice(3)),
+              ),
+            )
+          else if (line.startsWith('### '))
+            out.push(
+              h(
+                'div',
+                { key: key++, style: { fontSize: 14, fontWeight: 600, margin: '10px 0 4px' } },
+                inline(line.slice(4)),
+              ),
+            )
+          else if (line.startsWith('> '))
+            out.push(
+              h(
+                'div',
+                {
+                  key: key++,
+                  style: {
+                    opacity: 0.65,
+                    fontSize: 12,
+                    margin: '2px 0 10px',
+                    paddingLeft: 10,
+                    borderLeft: '2px solid rgba(127,127,127,.4)',
+                  },
+                },
+                inline(line.slice(2)),
+              ),
+            )
+          else if (line.startsWith('- '))
+            out.push(
+              h(
+                'div',
+                { key: key++, style: { display: 'flex', gap: 8, margin: '3px 0' } },
+                h('span', { style: { opacity: 0.5 } }, '•'),
+                h('span', null, inline(line.slice(2))),
+              ),
+            )
+          else if (line.startsWith('---'))
+            out.push(
+              h('div', { key: key++, style: { borderTop: '1px solid rgba(127,127,127,.25)', margin: '14px 0' } }),
+            )
           else out.push(h('div', { key: key++, style: { margin: '4px 0' } }, inline(line)))
         }
         flushTable()
@@ -2476,15 +3481,27 @@ window.__ModuleLoader__.load({
           if (match.index > last) parts.push(text.slice(last, match.index))
           const label = match[1]
           const target = match[2]
-          parts.push(h('button', {
-            key: 'a' + index++,
-            type: 'button',
-            onClick: () => jump(target),
-            style: {
-              border: 'none', background: 'transparent', padding: 0, cursor: 'pointer',
-              color: 'var(--dsw-alias-accent, #7ea2ff)', font: 'inherit', textDecoration: 'underline', textUnderlineOffset: 2,
-            },
-          }, label))
+          parts.push(
+            h(
+              'button',
+              {
+                key: 'a' + index++,
+                type: 'button',
+                onClick: () => jump(target),
+                style: {
+                  border: 'none',
+                  background: 'transparent',
+                  padding: 0,
+                  cursor: 'pointer',
+                  color: 'var(--dsw-alias-accent, #7ea2ff)',
+                  font: 'inherit',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: 2,
+                },
+              },
+              label,
+            ),
+          )
           last = pattern.lastIndex
         }
         if (last < text.length) parts.push(text.slice(last))
@@ -2497,16 +3514,44 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'meeting: dictionaries')
         const t = ctx.locale.bind(NS)
-        ctx.effect(() => ctx.slots.register({
-          name: 'shell.overlay', id: 'dsh-meeting-mic', order: 60,
-        }, MicrophoneKeeper), 'meeting: microphone keeper')
-        ctx.effect(() => ctx.slots.register({
-          name: 'sidebar.panellist', id: 'meeting', order: 20, locale: NS,
-          label: () => t('title'),
-        }, MeetingIcon), 'meeting: sidebar entry')
-        ctx.effect(() => ctx.slots.register({
-          name: 'main', key: 'meeting', locale: NS,
-        }, MeetingPage), 'meeting: page')
+        ctx.effect(
+          () =>
+            ctx.slots.register(
+              {
+                name: 'shell.overlay',
+                id: 'dsh-meeting-mic',
+                order: 60,
+              },
+              MicrophoneKeeper,
+            ),
+          'meeting: microphone keeper',
+        )
+        ctx.effect(
+          () =>
+            ctx.slots.register(
+              {
+                name: 'sidebar.panellist',
+                id: 'meeting',
+                order: 20,
+                locale: NS,
+                label: () => t('title'),
+              },
+              MeetingIcon,
+            ),
+          'meeting: sidebar entry',
+        )
+        ctx.effect(
+          () =>
+            ctx.slots.register(
+              {
+                name: 'main',
+                key: 'meeting',
+                locale: NS,
+              },
+              MeetingPage,
+            ),
+          'meeting: page',
+        )
       },
     }
   },

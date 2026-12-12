@@ -37,9 +37,12 @@ function freePort() {
 }
 
 async function api(port, path, body) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, body === undefined
-    ? undefined
-    : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const response = await fetch(
+    `http://127.0.0.1:${port}${path}`,
+    body === undefined
+      ? undefined
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+  )
   return { status: response.status, value: await response.json() }
 }
 
@@ -70,11 +73,23 @@ async function waitForHealth(port, child) {
 
   const spokenBefore = { id: 's0001', lang: 'en', text: 'hello', at: t0 + 1, translations: {} }
   const spokenAfter = { id: 's0002', lang: 'en', text: 'later', at: t1 + 1, translations: {} }
-  assert.deepEqual(autoMissing(spokenBefore, ['zh', 'en', 'ja'], epochs), ['zh'], 'an old line does not gain a new language')
+  assert.deepEqual(
+    autoMissing(spokenBefore, ['zh', 'en', 'ja'], epochs),
+    ['zh'],
+    'an old line does not gain a new language',
+  )
   assert.deepEqual(autoMissing(spokenAfter, ['zh', 'en', 'ja'], epochs), ['zh', 'ja'], 'a later line does')
   assert.deepEqual(autoMissing(spokenBefore, ['zh', 'ja'], epochs), ['zh'], 'only the epoch of the language matters')
-  assert.deepEqual(autoMissing({ ...spokenBefore, translations: { zh: '你好' } }, ['zh'], epochs), [], 'an existing translation is not redone')
-  assert.deepEqual(autoMissing({ id: 's0003', lang: 'zh', text: '你好', at: t1 }, ['zh'], epochs), [], 'a line is never translated into its own language')
+  assert.deepEqual(
+    autoMissing({ ...spokenBefore, translations: { zh: '你好' } }, ['zh'], epochs),
+    [],
+    'an existing translation is not redone',
+  )
+  assert.deepEqual(
+    autoMissing({ id: 's0003', lang: 'zh', text: '你好', at: t1 }, ['zh'], epochs),
+    [],
+    'a line is never translated into its own language',
+  )
 
   epochs = epochsFor(['zh', 'en', 'ja'], ['zh', 'en'], epochs, t0 + 2)
   assert.equal(epochs.has('ja'), false, 'a removed target is forgotten')
@@ -113,36 +128,64 @@ const older = join(meetings, OLDER)
 mkdirSync(models, { recursive: true })
 mkdirSync(meeting, { recursive: true })
 mkdirSync(older, { recursive: true })
-writeFileSync(join(work, 'settings.json'), JSON.stringify({
-  translateTo: ['zh', 'en'],
-  translateContext: 2,
-  autoMinutes: false,
-}, null, 2))
+writeFileSync(
+  join(work, 'settings.json'),
+  JSON.stringify(
+    {
+      translateTo: ['zh', 'en'],
+      translateContext: 2,
+      autoMinutes: false,
+    },
+    null,
+    2,
+  ),
+)
 writeFileSync(join(meeting, 'transcript.jsonl'), captions.map(item => JSON.stringify(item)).join('\n') + '\n')
-writeFileSync(join(meeting, 'translations.json'), JSON.stringify({
-  s0003: { en: 'third' },
-  s0004: { zh: '第四句' },
-}, null, 2))
+writeFileSync(
+  join(meeting, 'translations.json'),
+  JSON.stringify(
+    {
+      s0003: { en: 'third' },
+      s0004: { zh: '第四句' },
+    },
+    null,
+    2,
+  ),
+)
 writeFileSync(join(older, 'transcript.jsonl'), olderCaptions.map(item => JSON.stringify(item)).join('\n') + '\n')
-writeFileSync(join(older, 'translations.json'), JSON.stringify({
-  o0001: { en: 'old one', ja: '旧一のja' },
-}, null, 2))
+writeFileSync(
+  join(older, 'translations.json'),
+  JSON.stringify(
+    {
+      o0001: { en: 'old one', ja: '旧一のja' },
+    },
+    null,
+    2,
+  ),
+)
 
 const port = await freePort()
-const engine = spawn(process.execPath, [
-  join(ROOT, 'engine', 'server.js'),
-  '--models', models,
-  '--root', meetings,
-  '--port', String(port),
-], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+const engine = spawn(
+  process.execPath,
+  [join(ROOT, 'engine', 'server.js'), '--models', models, '--root', meetings, '--port', String(port)],
+  { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+)
 
 let output = ''
-engine.stdout.on('data', data => { output += data.toString() })
-engine.stderr.on('data', data => { output += data.toString() })
+engine.stdout.on('data', data => {
+  output += data.toString()
+})
+engine.stderr.on('data', data => {
+  output += data.toString()
+})
 
 const cleanup = () => {
-  try { engine.kill() } catch {}
-  try { rmSync(work, { recursive: true, force: true }) } catch {}
+  try {
+    engine.kill()
+  } catch {}
+  try {
+    rmSync(work, { recursive: true, force: true })
+  } catch {}
 }
 
 try {
@@ -182,21 +225,31 @@ try {
 
   const rq = (await api(port, '/translate/retranslate/queue?limit=3')).value
   assert.equal(rq.active, true)
-  assert.deepEqual(rq.items.map(item => item.id), ['s0001', 's0002', 's0003'], 'oldest first')
+  assert.deepEqual(
+    rq.items.map(item => item.id),
+    ['s0001', 's0002', 's0003'],
+    'oldest first',
+  )
   assert.deepEqual(rq.items[0].langs, ['en'], 'only what the line still owes')
   assert.deepEqual(rq.items[1].langs, ['zh'])
 
   const all = (await api(port, '/translate/retranslate/queue?limit=100')).value
   const byId = new Map(all.items.map(item => [item.id, item]))
-  assert.deepEqual(byId.get('s0007').context, ['Fourth line', '第五句'], 'context keeps the recorded order and skips empty text')
+  assert.deepEqual(
+    byId.get('s0007').context,
+    ['Fourth line', '第五句'],
+    'context keeps the recorded order and skips empty text',
+  )
   assert.equal(byId.has('s0006'), false, 'a caption without text is not offered')
 
-  const stored = (await api(port, '/translate/retranslate/results', {
-    items: [
-      { id: 's0001', lang: 'en', text: 'First line (v2)' },
-      { id: 's0002', lang: 'zh', text: '第二句（v2）' },
-    ],
-  })).value
+  const stored = (
+    await api(port, '/translate/retranslate/results', {
+      items: [
+        { id: 's0001', lang: 'en', text: 'First line (v2)' },
+        { id: 's0002', lang: 'zh', text: '第二句（v2）' },
+      ],
+    })
+  ).value
   assert.equal(stored.applied, 2)
   assert.equal(stored.done, 2, 'two captions are complete')
   const saved = JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8'))
@@ -204,7 +257,9 @@ try {
   assert.equal(saved.s0003.en, 'third', 'other captions keep their translations')
   // A second entry for a finished line is ignored, so a duplicated batch cannot
   // clobber a translation the user already accepted.
-  const duplicate = (await api(port, '/translate/retranslate/results', { items: [{ id: 's0001', lang: 'en', text: 'First line (v3)' }] })).value
+  const duplicate = (
+    await api(port, '/translate/retranslate/results', { items: [{ id: 's0001', lang: 'en', text: 'First line (v3)' }] })
+  ).value
   assert.equal(duplicate.applied, 0, 'a completed line is not rewritten')
   assert.equal(JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8')).s0001.en, 'First line (v2)')
 
@@ -217,12 +272,18 @@ try {
   assert.ok(partial, 'a half-answered line stays in the queue')
   assert.deepEqual(partial.langs, ['en'], 'and only its missing language is asked for')
 
-  const reported = (await api(port, '/translate/retranslate/progress', {
-    failed: [{ id: 's0007', reason: 'model returned prose' }],
-  })).value
+  const reported = (
+    await api(port, '/translate/retranslate/progress', {
+      failed: [{ id: 's0007', reason: 'model returned prose' }],
+    })
+  ).value
   assert.equal(reported.failed, 1, 'a give-up is counted')
   const afterFailed = (await api(port, '/translate/retranslate/queue?limit=100')).value
-  assert.equal(afterFailed.items.some(item => item.id === 's0007'), false, 'a failed line leaves the queue')
+  assert.equal(
+    afterFailed.items.some(item => item.id === 's0007'),
+    false,
+    'a failed line leaves the queue',
+  )
 
   const finished = (await api(port, '/translate/retranslate/finish', {})).value
   assert.equal(finished.active, false)
@@ -236,7 +297,10 @@ try {
   assert.equal(olderStart.status, 202)
   assert.equal(olderStart.value.total, 2, 'both older captions need the other language')
   const olderQueue = (await api(port, '/translate/retranslate/queue?limit=10')).value
-  assert.deepEqual(olderQueue.items.map(item => item.id), ['o0001', 'o0002'])
+  assert.deepEqual(
+    olderQueue.items.map(item => item.id),
+    ['o0001', 'o0002'],
+  )
   assert.deepEqual(olderQueue.items[0].langs, ['en'])
   await api(port, '/translate/retranslate/results', { items: [{ id: 'o0001', lang: 'en', text: 'old one (v2)' }] })
   const olderSaved = JSON.parse(readFileSync(join(older, 'translations.json'), 'utf8'))

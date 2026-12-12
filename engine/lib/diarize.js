@@ -102,7 +102,10 @@ function kmeans(vectors, k, seed) {
     let pick = n - 1
     for (let i = 0; i < n; i++) {
       target -= closest[i] * closest[i]
-      if (target <= 0) { pick = i; break }
+      if (target <= 0) {
+        pick = i
+        break
+      }
     }
     centroids.push(Float32Array.from(vectors[pick]))
   }
@@ -120,9 +123,15 @@ function kmeans(vectors, k, seed) {
       let bestScore = -Infinity
       for (let c = 0; c < k; c++) {
         const score = dot(vectors[i], centroids[c])
-        if (score > bestScore) { bestScore = score; best = c }
+        if (score > bestScore) {
+          bestScore = score
+          best = c
+        }
       }
-      if (labels[i] !== best) { labels[i] = best; changed = true }
+      if (labels[i] !== best) {
+        labels[i] = best
+        changed = true
+      }
       counts[best] += 1
       const base = best * dim
       for (let d = 0; d < dim; d++) sums[base + d] += vectors[i][d]
@@ -219,7 +228,10 @@ function pruneSmall(vectors, labels, durations, minShare, minUnits) {
       present += 1
       const share = shares[c] / total
       const weak = share < minShare || counts[c] < minUnits
-      if (weak && share < smallestShare) { smallestShare = share; smallest = c }
+      if (weak && share < smallestShare) {
+        smallestShare = share
+        smallest = c
+      }
     }
     if (present <= 1 || smallest < 0) break
     const centroids = centroidsFor(vectors, current, k)
@@ -229,7 +241,10 @@ function pruneSmall(vectors, labels, durations, minShare, minUnits) {
     for (let c = 0; c < k; c++) {
       if (c === smallest || shares[c] <= 0) continue
       const distance = 2 - 2 * dot(from, centroidVector(centroids, c))
-      if (distance < best) { best = distance; target = c }
+      if (distance < best) {
+        best = distance
+        target = c
+      }
     }
     if (target < 0) break
     for (let i = 0; i < current.length; i++) if (current[i] === smallest) current[i] = target
@@ -257,7 +272,10 @@ function assignToCentroids(vectors, labels, k) {
     let bestScore = -Infinity
     for (let c = 0; c < k; c++) {
       const score = dot(vector, list[c])
-      if (score > bestScore) { bestScore = score; best = c }
+      if (score > bestScore) {
+        bestScore = score
+        best = c
+      }
     }
     return best
   })
@@ -273,11 +291,10 @@ function clusterUnits(vectors, durations, options) {
     return Array.from(kmeans(vectors, k, DIARIZE_DEFAULTS.seed + k * 7919))
   }
   const minUnits = Math.max(2, options.minUnits || DIARIZE_DEFAULTS.minUnits)
-  const cap = Math.max(1, Math.min(
-    Math.trunc(options.maxSpeakers) || DIARIZE_DEFAULTS.maxSpeakers,
-    n,
-    Math.floor(n / minUnits),
-  ))
+  const cap = Math.max(
+    1,
+    Math.min(Math.trunc(options.maxSpeakers) || DIARIZE_DEFAULTS.maxSpeakers, n, Math.floor(n / minUnits)),
+  )
   if (n <= 2 || cap < 2) return new Array(n).fill(0)
 
   const dist = distanceMatrix(vectors)
@@ -345,16 +362,28 @@ export function clusterEmbeddings({
 
   if (k > 1) {
     const dist = distanceMatrix(normalized)
-    qualitySilhouette = silhouette(dist, labels.map(value => value - 1), n, k)
+    qualitySilhouette = silhouette(
+      dist,
+      labels.map(value => value - 1),
+      n,
+      k,
+    )
   }
 
   // Centroid margin per unit: how clearly this caption belongs to its cluster.
-  const centroids = centroidsFor(normalized, labels.map(value => value - 1), k)
+  const centroids = centroidsFor(
+    normalized,
+    labels.map(value => value - 1),
+    k,
+  )
   const centroidList = Array.from({ length: k }, (_, index) => centroidVector(centroids, index))
   const confidences = new Array(n).fill(1)
   for (let i = 0; i < n; i++) {
     const own = labels[i] - 1
-    if (k < 2) { confidences[i] = 1; continue }
+    if (k < 2) {
+      confidences[i] = 1
+      continue
+    }
     const ownDistance = 2 - 2 * dot(normalized[i], centroidList[own])
     let other = Infinity
     for (let c = 0; c < k; c++) {
@@ -362,7 +391,10 @@ export function clusterEmbeddings({
       const distance = 2 - 2 * dot(normalized[i], centroidList[c])
       if (distance < other) other = distance
     }
-    if (!Number.isFinite(other)) { confidences[i] = 1; continue }
+    if (!Number.isFinite(other)) {
+      confidences[i] = 1
+      continue
+    }
     const margin = 1 - ownDistance / Math.max(other, 1e-6)
     confidences[i] = Math.max(0, Math.min(1, margin))
   }

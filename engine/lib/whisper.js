@@ -34,7 +34,7 @@ const BOILERPLATE = [
   /打赏/,
   /谢谢观看/,
   /感谢观看/,
-  /关注.{0,6}(公众号|频道|频道)/,
+  /关注.{0,6}(公众号|频道)/,
   /微信公众号/,
   /哔哩哔哩/,
   /bilibili/i,
@@ -42,7 +42,7 @@ const BOILERPLATE = [
   /ご視聴ありがとうございました/,
   /チャンネル登録/,
   /高評価/,
-  /^\s*[\[(（]?\s*(音乐|音楽|掌声|applause|music|silence)\s*[\])）]?\s*$/i,
+  /^\s*[[(（]?\s*(音乐|音楽|掌声|applause|music|silence)\s*[\])）]?\s*$/i,
 ]
 
 /** True when a Whisper segment looks like an inserted advert rather than speech. */
@@ -63,7 +63,21 @@ export function isHallucination(text) {
 export function transcribeWithWhisper({ models, wavPath, outPrefix, threads = 14, language = 'auto', onProgress }) {
   const { exe, model, cwd } = whisperPaths(models)
   return new Promise((resolve, reject) => {
-    const args = ['-m', model, '-f', wavPath, '-oj', '-of', outPrefix, '-l', language, '-t', String(threads), '-np', '-pp']
+    const args = [
+      '-m',
+      model,
+      '-f',
+      wavPath,
+      '-oj',
+      '-of',
+      outPrefix,
+      '-l',
+      language,
+      '-t',
+      String(threads),
+      '-np',
+      '-pp',
+    ]
     const child = spawn(exe, args, { cwd, windowsHide: true })
     let stderr = ''
     let progressBuffer = ''
@@ -100,7 +114,9 @@ export function transcribeWithWhisper({ models, wavPath, outPrefix, threads = 14
       } catch (error) {
         reject(error)
       } finally {
-        try { rmSync(outPrefix + '.json', { force: true }) } catch {}
+        try {
+          rmSync(outPrefix + '.json', { force: true })
+        } catch {}
       }
     })
   })
@@ -139,7 +155,10 @@ export function assignRefined(captions, segments) {
     let best = 0
     for (const caption of captions) {
       const overlap = Math.min(segment.t1, caption.t1) - Math.max(segment.t0, caption.t0)
-      if (overlap > best) { best = overlap; target = caption }
+      if (overlap > best) {
+        best = overlap
+        target = caption
+      }
     }
     if (!target || best <= 0) continue
     const list = buckets.get(target.id) ?? []

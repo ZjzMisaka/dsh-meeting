@@ -71,7 +71,9 @@ function stampSegment(segment, fed, previousEnd) {
     // but make the degradation visible instead of silently drifting the timeline.
     if (!warnedMissingOrigin) {
       warnedMissingOrigin = true
-      console.warn('[asr] speech segment origin is missing or implausible; caption times will drift late by the VAD silence tail')
+      console.warn(
+        '[asr] speech segment origin is missing or implausible; caption times will drift late by the VAD silence tail',
+      )
     }
     from = Math.max(0, fed - samples.length)
   }
@@ -84,20 +86,23 @@ function stampSegment(segment, fed, previousEnd) {
  * @param {{models: string, maxSegmentSeconds?: number, minSilenceSeconds?: number, threshold?: number}} options
  */
 export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeconds = 0.45, threshold = 0.5 }) {
-  const vad = new (loadPackage('sherpa-onnx-node').Vad)({
-    sileroVad: {
-      model: `${models}/vad/silero_vad.onnx`,
-      threshold,
-      minSilenceDuration: minSilenceSeconds,
-      minSpeechDuration: 0.25,
-      maxSpeechDuration: maxSegmentSeconds,
-      windowSize: FRAME,
+  const vad = new (loadPackage('sherpa-onnx-node').Vad)(
+    {
+      sileroVad: {
+        model: `${models}/vad/silero_vad.onnx`,
+        threshold,
+        minSilenceDuration: minSilenceSeconds,
+        minSpeechDuration: 0.25,
+        maxSpeechDuration: maxSegmentSeconds,
+        windowSize: FRAME,
+      },
+      sampleRate: SAMPLE_RATE,
+      numThreads: 1,
+      provider: 'cpu',
+      debug: 0,
     },
-    sampleRate: SAMPLE_RATE,
-    numThreads: 1,
-    provider: 'cpu',
-    debug: 0,
-  }, maxSegmentSeconds + minSilenceSeconds + 2)
+    maxSegmentSeconds + minSilenceSeconds + 2,
+  )
 
   let fed = 0
   let emitted = 0
@@ -143,7 +148,13 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
     return out
   }
 
-  return { feed, flush, get seconds() { return fed / SAMPLE_RATE } }
+  return {
+    feed,
+    flush,
+    get seconds() {
+      return fed / SAMPLE_RATE
+    },
+  }
 }
 
 export { SAMPLE_RATE }

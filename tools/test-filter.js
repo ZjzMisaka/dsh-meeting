@@ -29,7 +29,14 @@ for (const [text, expected] of cases) {
 const silent = new Float32Array(16000)
 const quiet = Float32Array.from({ length: 1600 }, (_, i) => Math.sin(i / 8) * 0.0005)
 const speech = Float32Array.from({ length: 1600 }, (_, i) => Math.sin(i / 8) * 0.1)
-console.log('rms silence', segmentRms(silent).toFixed(6), 'quiet', segmentRms(quiet).toFixed(6), 'speech', segmentRms(speech).toFixed(6))
+console.log(
+  'rms silence',
+  segmentRms(silent).toFixed(6),
+  'quiet',
+  segmentRms(quiet).toFixed(6),
+  'speech',
+  segmentRms(speech).toFixed(6),
+)
 if (segmentRms(silent) !== 0 || segmentRms(quiet) >= 0.002 || segmentRms(speech) <= 0.002) {
   failed++
   console.log('FAIL rms thresholds')

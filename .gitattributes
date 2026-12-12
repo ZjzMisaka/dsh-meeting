@@ -1,0 +1,8 @@
+# One checkout must produce one byte-for-byte result: LF everywhere, and the
+# binaries git would otherwise try to normalise.
+* text=auto eol=lf
+
+*.exe binary
+*.png binary
+*.ico binary
+*.wav binary

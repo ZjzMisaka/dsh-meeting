@@ -5,9 +5,11 @@ import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 
-const SENSE_VOICE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
+const SENSE_VOICE =
+  'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
 const VAD = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx'
-const EMBEDDING = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
+const EMBEDDING =
+  'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 const WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 const WHISPER_MODEL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
 // pyannote segmentation-3.0, exported to ONNX by the sherpa-onnx project. The
@@ -17,12 +19,14 @@ const SEGMENTATION = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-seg
 
 /** @param {string} models */
 export function modelStatus(models) {
-  const core = existsSync(join(models, 'sensevoice', 'model.int8.onnx'))
-    && existsSync(join(models, 'sensevoice', 'tokens.txt'))
-    && existsSync(join(models, 'vad', 'silero_vad.onnx'))
+  const core =
+    existsSync(join(models, 'sensevoice', 'model.int8.onnx')) &&
+    existsSync(join(models, 'sensevoice', 'tokens.txt')) &&
+    existsSync(join(models, 'vad', 'silero_vad.onnx'))
   const diarization = existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
-  const whisper = existsSync(join(models, 'whisper', 'Release', 'whisper-cli.exe'))
-    && existsSync(join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin'))
+  const whisper =
+    existsSync(join(models, 'whisper', 'Release', 'whisper-cli.exe')) &&
+    existsSync(join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin'))
   const segmentation = existsSync(join(models, 'segmentation', 'model.onnx'))
   return { core, diarization, whisper, segmentation }
 }
@@ -58,10 +62,16 @@ export async function downloadModels({ models, want, onProgress = () => {} }) {
   if (want.whisper) {
     const zip = join(models, 'whisper', 'whisper-blas.zip')
     if (existsSync(zip)) {
-      await run('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-Command',
-        `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${join(models, 'whisper')}' -Force`,
-      ], '解压 whisper.cpp')
+      await run(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${join(models, 'whisper')}' -Force`,
+        ],
+        '解压 whisper.cpp',
+      )
       rmSync(zip, { force: true })
     }
   }
@@ -97,23 +107,35 @@ function downloadWithPowerShell(url, temp, name, report) {
     ].join(String.fromCharCode(10))
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true })
     let stderr = ''
-    child.stderr.on('data', data => { stderr += data.toString() })
+    child.stderr.on('data', data => {
+      stderr += data.toString()
+    })
 
     let lastSize = -1
     let stalled = 0
     const timer = setInterval(() => {
-      let size = 0
-      try { size = statSync(temp).size } catch { size = 0 }
+      let size
+      try {
+        size = statSync(temp).size
+      } catch {
+        size = 0
+      }
       report({ label: name, received: size, total: 0 })
       if (size === lastSize) stalled += 1
-      else { stalled = 0; lastSize = size }
+      else {
+        stalled = 0
+        lastSize = size
+      }
       if (stalled > 120) {
         child.kill()
         reject(new Error(`下载停滞：${name}`))
       }
     }, 500)
 
-    child.on('error', error => { clearInterval(timer); reject(error) })
+    child.on('error', error => {
+      clearInterval(timer)
+      reject(error)
+    })
     child.on('exit', code => {
       clearInterval(timer)
       if (code === 0 && existsSync(temp)) resolve()
@@ -141,8 +163,12 @@ function run(command, args, label) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { windowsHide: true })
     let output = ''
-    child.stdout.on('data', data => { output += data })
-    child.stderr.on('data', data => { output += data })
+    child.stdout.on('data', data => {
+      output += data
+    })
+    child.stderr.on('data', data => {
+      output += data
+    })
     child.on('error', reject)
     child.on('exit', code => {
       if (code === 0) resolve()

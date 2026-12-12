@@ -20,7 +20,10 @@ import { createSegmenter, SAMPLE_RATE } from '../engine/lib/asr.js'
 
 const [, , wavArg = 'samples/test-two-speakers.wav', models = 'models', chunksArg = '777,3200,16000,201'] = process.argv
 const { samples } = readWav(wavArg)
-const chunkSizes = chunksArg.split(',').map(Number).filter(n => Number.isFinite(n) && n > 0)
+const chunkSizes = chunksArg
+  .split(',')
+  .map(Number)
+  .filter(n => Number.isFinite(n) && n > 0)
 console.log(`${wavArg}: ${(samples.length / SAMPLE_RATE).toFixed(2)}s @ ${SAMPLE_RATE} Hz`)
 console.log(`feeding in rotating chunk sizes: ${chunkSizes.join(', ')}`)
 
@@ -46,7 +49,10 @@ for (const [index, segment] of segments.entries()) {
   let sampleMismatch = -1
   for (let i = 0; i < segment.samples.length; i++) {
     const at = expected + i
-    if (at < 0 || at >= samples.length || samples[at] !== segment.samples[i]) { sampleMismatch = i; break }
+    if (at < 0 || at >= samples.length || samples[at] !== segment.samples[i]) {
+      sampleMismatch = i
+      break
+    }
   }
   const ordered = segment.t0 >= previousT1 - 1e-6
   previousT1 = segment.t1
@@ -58,7 +64,9 @@ for (const [index, segment] of segments.entries()) {
     console.log(`FAIL #${index + 1} t0=${segment.t0.toFixed(3)} len=${segment.samples.length}`)
     if (sampleMismatch >= 0) {
       console.log(`  first sample mismatch at segment offset ${sampleMismatch} (audio sample ${at})`)
-      console.log(`  reported window starts at ${segment.t0.toFixed(3)}s, actual audio at ${(at / SAMPLE_RATE).toFixed(3)}s`)
+      console.log(
+        `  reported window starts at ${segment.t0.toFixed(3)}s, actual audio at ${(at / SAMPLE_RATE).toFixed(3)}s`,
+      )
     }
     if (lengthError !== 0) console.log(`  t1-t0 is ${lengthError} samples off from the segment length`)
     if (!ordered) console.log(`  out of order: t0 ${segment.t0.toFixed(3)} < previous t1 ${previousT1.toFixed(3)}`)

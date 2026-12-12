@@ -48,7 +48,9 @@ export const RECUT_DEFAULTS = {
 export function speechRegions(models, samples) {
   const segmenter = createSegmenter({ models })
   const regions = []
-  const take = segments => { for (const segment of segments) regions.push({ t0: segment.t0, t1: segment.t1 }) }
+  const take = segments => {
+    for (const segment of segments) regions.push({ t0: segment.t0, t1: segment.t1 })
+  }
   for (let at = 0; at < samples.length; at += RATE) {
     take(segmenter.feed(samples.subarray(at, Math.min(samples.length, at + RATE))))
   }
@@ -92,7 +94,10 @@ export async function findChangePoints({ models, samples, onProgress = () => {} 
       let bestScore = -Infinity
       for (let c = 0; c < classes; c++) {
         const value = out.data[f * classes + c]
-        if (value > bestScore) { bestScore = value; best = c }
+        if (value > bestScore) {
+          bestScore = value
+          best = c
+        }
       }
       const set = active[best] ?? []
       voices[f] = set.length === 0 ? -1 : set.length === 1 ? set[0] : 3
@@ -153,7 +158,10 @@ export function buildSegments(regions, changePoints, options = {}) {
   const joined = []
   for (const piece of pieces) {
     const last = joined[joined.length - 1]
-    if (!last) { joined.push({ ...piece }); continue }
+    if (!last) {
+      joined.push({ ...piece })
+      continue
+    }
     const gap = piece.t0 - last.t1
     // Join only when no change point sits in the gap: a pause with a turn in it
     // is a boundary, not a hiccup.
@@ -172,7 +180,10 @@ export function transcribeSegments({ models, samples, segments, language = 'auto
     const from = Math.max(0, Math.round(segment.t0 * RATE))
     const to = Math.min(samples.length, Math.round(segment.t1 * RATE))
     const result = recognizer.transcribe(samples.subarray(from, to), language)
-    if (!result.text) { onProgress((index + 1) / segments.length); continue }
+    if (!result.text) {
+      onProgress((index + 1) / segments.length)
+      continue
+    }
     captions.push({
       seq: captions.length + 1,
       id: `s${String(captions.length + 1).padStart(4, '0')}`,

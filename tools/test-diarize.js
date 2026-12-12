@@ -23,10 +23,14 @@ console.log(`audio ${duration.toFixed(1)}s`)
 function loadCaptions() {
   if (meetingDir) {
     const file = `${meetingDir}/transcript.jsonl`
-    const captions = readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line, index) => {
-      const caption = JSON.parse(line)
-      return { id: caption.id ?? `s${String(index + 1).padStart(4, '0')}`, t0: caption.t0, t1: caption.t1 }
-    })
+    const captions = readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line, index) => {
+        const caption = JSON.parse(line)
+        return { id: caption.id ?? `s${String(index + 1).padStart(4, '0')}`, t0: caption.t0, t1: caption.t1 }
+      })
     if (captions.length > 0) return captions
   }
   const segmenter = createSegmenter({ models })
@@ -51,7 +55,9 @@ const result = runDiarization({
   wavPath,
   captions,
   forceSpeakers: expected > 0 ? expected : 0,
-  onProgress: (done, total) => { if (done === total) console.log(`embedded ${done}/${total}`) },
+  onProgress: (done, total) => {
+    if (done === total) console.log(`embedded ${done}/${total}`)
+  },
 })
 const elapsed = (performance.now() - started) / 1000
 
@@ -62,7 +68,10 @@ for (const item of result.assignments) {
   const key = item.speaker ?? 'unknown'
   counts.set(key, (counts.get(key) ?? 0) + 1)
 }
-console.log('caption counts', JSON.stringify([...counts.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))))
+console.log(
+  'caption counts',
+  JSON.stringify([...counts.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))),
+)
 for (const item of result.assignments.slice(0, 12)) {
   console.log(`  ${item.id} speaker=${item.speaker ?? '-'} confidence=${item.confidence.toFixed(2)}`)
 }

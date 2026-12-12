@@ -22,7 +22,9 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
   const totalSeconds = samples.length / 16000
   const groups = new Map()
   for (const caption of captions) {
-    const lang = String(caption.lang ?? '').replace(/^<\|(.+)\|>$/, '$1').toLowerCase()
+    const lang = String(caption.lang ?? '')
+      .replace(/^<\|(.+)\|>$/, '$1')
+      .toLowerCase()
     if (!SUPPORTED.has(lang)) continue
     const list = groups.get(lang) ?? []
     list.push([Math.max(0, caption.t0 - PAD), Math.min(totalSeconds, caption.t1 + PAD)])
@@ -71,8 +73,12 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
       } catch (error) {
         console.error(`[whisper] ${lang} run ${start.toFixed(1)}-${end.toFixed(1)} failed:`, error.message)
       } finally {
-        try { rmSync(wavPath, { force: true }) } catch {}
-        try { rmSync(join(dir, `whisper-${lang}.json`), { force: true }) } catch {}
+        try {
+          rmSync(wavPath, { force: true })
+        } catch {}
+        try {
+          rmSync(join(dir, `whisper-${lang}.json`), { force: true })
+        } catch {}
       }
     }
     done += Math.max(0.001, end - start)

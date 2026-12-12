@@ -5,24 +5,29 @@ const path = require('node:path')
 const file = path.join(__dirname, '..', 'client.js')
 const code = fs.readFileSync(file, 'utf8')
 let captured = null
-const windowStub = { __ModuleLoader__: { load: (definition) => { captured = definition } } }
+const windowStub = {
+  __ModuleLoader__: {
+    load: definition => {
+      captured = definition
+    },
+  },
+}
 
 const React = {
   createElement: () => null,
   Fragment: 'Fragment',
-  useState: (value) => [value, () => {}],
+  useState: value => [value, () => {}],
   useEffect: () => {},
-  useMemo: (fn) => fn(),
+  useMemo: fn => fn(),
   useRef: () => ({ current: null }),
-  useCallback: (fn) => fn,
+  useCallback: fn => fn,
 }
 
-const requireStub = (name) => {
+const requireStub = name => {
   if (name === 'react') return React
   throw new Error(`unexpected require(${name})`)
 }
 
-// eslint-disable-next-line no-new-func
 new Function('window', 'require', code)(windowStub, requireStub)
 if (!captured) throw new Error('module loader was not invoked')
 // The loader keys modules by package name; taking it from the manifest keeps
@@ -38,14 +43,25 @@ if (!Array.isArray(mod.inject) || !mod.inject.includes('slots') || !mod.inject.i
 let dictionaries = null
 const registrations = []
 const ctx = {
-  effect: (factory) => { const dispose = factory(); return dispose },
+  effect: factory => {
+    const dispose = factory()
+    return dispose
+  },
   locale: {
-    register: (ns, dict) => { if (ns !== 'meeting') throw new Error('wrong namespace'); dictionaries = dict },
-    bind: () => (key) => `t:${key}`,
+    register: (ns, dict) => {
+      if (ns !== 'meeting') throw new Error('wrong namespace')
+      dictionaries = dict
+    },
+    bind: () => key => `t:${key}`,
   },
   slots: {
-    inject: (owner, callback) => { registrations.push({ owner }); callback() },
-    register: (options, component) => { registrations.push({ options, component }) },
+    inject: (owner, callback) => {
+      registrations.push({ owner })
+      callback()
+    },
+    register: (options, component) => {
+      registrations.push({ options, component })
+    },
   },
 }
 mod.apply(ctx)
@@ -64,7 +80,7 @@ const used = new Set([...code.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map(match => 
 const missing = [...used].filter(key => !(key in dictionaries.zh))
 if (missing.length > 0) throw new Error(`missing dictionary keys: ${missing.join(', ')}`)
 
-const byName = (name) => registrations.find(r => r.options && r.options.name === name)
+const byName = name => registrations.find(r => r.options && r.options.name === name)
 const page = byName('main')
 if (!page || page.options.key !== 'meeting') throw new Error('missing main page registration')
 
@@ -79,5 +95,7 @@ if (typeof label !== 'string' || label.length === 0) throw new Error('sidebar la
 if (!byName('shell.overlay')) throw new Error('missing microphone keeper')
 
 entry.component({ size: 18, active: false })
-page.component({ t: (key) => key })
-console.log(`client module ok: ${captured.id} → main#${page.options.key}, sidebar "${label}", ${languages.join('+')} (${Object.keys(dictionaries.en).length} keys)`)
+page.component({ t: key => key })
+console.log(
+  `client module ok: ${captured.id} → main#${page.options.key}, sidebar "${label}", ${languages.join('+')} (${Object.keys(dictionaries.en).length} keys)`,
+)

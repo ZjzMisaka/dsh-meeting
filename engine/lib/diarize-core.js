@@ -89,7 +89,15 @@ export function assignShortCaptions(captions, labels, reachSeconds = DIARIZE_DEF
  * @param {{models: string, wavPath: string, captions: Array<{id:string,t0:number,t1:number}>,
  *          maxSpeakers?: number, minShare?: number, onProgress?: (done: number, total: number) => void}} options
  */
-export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSpeakers, minShare, onProgress = () => {} }) {
+export function runDiarization({
+  models,
+  wavPath,
+  captions,
+  maxSpeakers,
+  forceSpeakers,
+  minShare,
+  onProgress = () => {},
+}) {
   const { samples, sampleRate } = readWav(wavPath)
   const sherpa = loadPackage('sherpa-onnx-node')
   const extractor = new sherpa.SpeakerEmbeddingExtractor({
@@ -117,7 +125,7 @@ export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSp
     const unit = units[i]
     const a = Math.round(unit.t0 * sampleRate)
     const b = Math.round(unit.t1 * sampleRate)
-    let vector = null
+    let vector
     try {
       const stream = extractor.createStream()
       stream.acceptWaveform({ sampleRate, samples: samples.subarray(a, b) })
@@ -140,8 +148,13 @@ export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSp
     return {
       assignments: [],
       quality: {
-        silhouette: 0, maxShare: 0, lowConfidence: true, speakers: 0,
-        units: units.length, embedded: 0, error: failures[0] ?? null,
+        silhouette: 0,
+        maxShare: 0,
+        lowConfidence: true,
+        speakers: 0,
+        units: units.length,
+        embedded: 0,
+        error: failures[0] ?? null,
       },
       groups: [],
     }
@@ -161,7 +174,9 @@ export function runDiarization({ models, wavPath, captions, maxSpeakers, forceSp
 
   const { assignments, uncertain } = assignShortCaptions(captions, labels)
 
-  const durationsById = new Map(captions.map(caption => [caption.id, Math.max(0, (caption.t1 ?? 0) - (caption.t0 ?? 0))]))
+  const durationsById = new Map(
+    captions.map(caption => [caption.id, Math.max(0, (caption.t1 ?? 0) - (caption.t0 ?? 0))]),
+  )
   const totals = new Map()
   for (const item of assignments) {
     if (item.speaker == null) continue

@@ -29,8 +29,11 @@ function emit(segment) {
 }
 
 function fmt(s) {
-  const m = Math.floor(s / 60), sec = (s % 60).toFixed(1)
+  const m = Math.floor(s / 60),
+    sec = (s % 60).toFixed(1)
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(4, '0')}`
 }
-console.log(`\n${captions.length} segments, ${(samples.length / 16000).toFixed(1)}s audio, ${((performance.now() - started) / 1000).toFixed(1)}s wall`)
+console.log(
+  `\n${captions.length} segments, ${(samples.length / 16000).toFixed(1)}s audio, ${((performance.now() - started) / 1000).toFixed(1)}s wall`,
+)
 console.log('RTF', ((performance.now() - started) / 1000 / (samples.length / 16000)).toFixed(3))

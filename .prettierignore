@@ -1,0 +1,13 @@
+# Prose and screenshots keep their own line breaks; the source is what gets formatted.
+node_modules
+meetings*
+models
+logs
+samples
+docs
+*.md
+*.svg
+*.exe
+*.wav
+pnpm-lock.yaml
+LICENSE

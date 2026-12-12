@@ -10,7 +10,9 @@ const CJK = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/
  * @returns {boolean}
  */
 export function isMeaningfulText(raw) {
-  const text = String(raw ?? '').replace(SENSE_VOICE_TAG, '').trim()
+  const text = String(raw ?? '')
+    .replace(SENSE_VOICE_TAG, '')
+    .trim()
   if (text === '') return false
   const letters = text.replace(/[^\p{L}\p{N}]/gu, '')
   if (letters.length === 0) return false

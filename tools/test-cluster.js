@@ -74,9 +74,9 @@ for (const item of cases) {
   const ok = result.quality.speakers === item.speakers && acc > 0.9 && !result.quality.lowConfidence
   if (!ok) failed += 1
   console.log(
-    `${ok ? 'ok  ' : 'FAIL'} ${item.name}: speakers=${result.quality.speakers} (want ${item.speakers})`
-    + ` accuracy=${(acc * 100).toFixed(1)}% silhouette=${result.quality.silhouette}`
-    + ` maxShare=${result.quality.maxShare} low=${result.quality.lowConfidence}`,
+    `${ok ? 'ok  ' : 'FAIL'} ${item.name}: speakers=${result.quality.speakers} (want ${item.speakers})` +
+      ` accuracy=${(acc * 100).toFixed(1)}% silhouette=${result.quality.silhouette}` +
+      ` maxShare=${result.quality.maxShare} low=${result.quality.lowConfidence}`,
   )
 }
 
@@ -91,16 +91,23 @@ for (const item of cases) {
   const result = clusterEmbeddings({ vectors, durations: vectors.map(() => 3) })
   const guarded = result.quality.lowConfidence || result.quality.speakers === 1
   if (!guarded) failed += 1
-  console.log(`${guarded ? 'ok  ' : 'FAIL'} random vectors: speakers=${result.quality.speakers} silhouette=${result.quality.silhouette} low=${result.quality.lowConfidence}`)
+  console.log(
+    `${guarded ? 'ok  ' : 'FAIL'} random vectors: speakers=${result.quality.speakers} silhouette=${result.quality.silhouette} low=${result.quality.lowConfidence}`,
+  )
 }
 
 // Degenerate inputs stay sane.
 {
   const one = clusterEmbeddings({ vectors: [Float32Array.from({ length: 8 }, () => 1)], durations: [3] })
-  const two = clusterEmbeddings({ vectors: [Float32Array.from({ length: 8 }, () => 1), Float32Array.from({ length: 8 }, (_, i) => i)], durations: [3, 4] })
+  const two = clusterEmbeddings({
+    vectors: [Float32Array.from({ length: 8 }, () => 1), Float32Array.from({ length: 8 }, (_, i) => i)],
+    durations: [3, 4],
+  })
   const ok = one.quality.speakers === 1 && two.quality.speakers === 1 && one.labels.length === 1
   if (!ok) failed += 1
-  console.log(`${ok ? 'ok  ' : 'FAIL'} degenerate: n=1 speakers=${one.quality.speakers}, n=2 speakers=${two.quality.speakers}`)
+  console.log(
+    `${ok ? 'ok  ' : 'FAIL'} degenerate: n=1 speakers=${one.quality.speakers}, n=2 speakers=${two.quality.speakers}`,
+  )
 }
 
 // The user's failure mode: forcing fewer clusters than people must not collapse silently.
@@ -109,7 +116,9 @@ for (const item of cases) {
   const forced = clusterEmbeddings({ vectors, durations, maxSpeakers: 2 })
   const balanced = forced.quality.maxShare < 0.8
   if (!balanced) failed += 1
-  console.log(`${balanced ? 'ok  ' : 'FAIL'} cap=2 on 4 people: speakers=${forced.quality.speakers} maxShare=${forced.quality.maxShare} low=${forced.quality.lowConfidence}`)
+  console.log(
+    `${balanced ? 'ok  ' : 'FAIL'} cap=2 on 4 people: speakers=${forced.quality.speakers} maxShare=${forced.quality.maxShare} low=${forced.quality.lowConfidence}`,
+  )
 }
 
 // Short lines borrow a neighbour, but only when the two turns around them agree.
@@ -119,26 +128,44 @@ for (const item of cases) {
   const caseOf = (label, captions, labelled, id, expected, uncertainExpected) => {
     const { assignments, uncertain } = assignShortCaptions(captions, labelsOf(labelled))
     const found = assignments.find(item => item.id === id)
-    const ok = found && found.speaker === expected && (uncertainExpected === undefined || uncertain === uncertainExpected)
+    const ok =
+      found && found.speaker === expected && (uncertainExpected === undefined || uncertain === uncertainExpected)
     if (!ok) failed += 1
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: speaker=${found ? found.speaker : 'missing'} uncertain=${uncertain}`)
   }
 
-  caseOf('short line inside one turn',
+  caseOf(
+    'short line inside one turn',
     [line('a', 0, 4), line('short', 4.2, 4.6), line('b', 4.8, 9)],
-    [['a', 1], ['b', 1]], 'short', 1, 0)
-  caseOf('short line between two turns',
+    [
+      ['a', 1],
+      ['b', 1],
+    ],
+    'short',
+    1,
+    0,
+  )
+  caseOf(
+    'short line between two turns',
     [line('a', 0, 4), line('interjection', 4.2, 4.6), line('b', 4.8, 9)],
-    [['a', 1], ['b', 2]], 'interjection', null, 1)
-  caseOf('short line with one neighbour',
-    [line('short', 4.2, 4.6), line('b', 4.8, 9)],
-    [['b', 2]], 'short', 2)
-  caseOf('short line with no neighbour in reach',
+    [
+      ['a', 1],
+      ['b', 2],
+    ],
+    'interjection',
+    null,
+    1,
+  )
+  caseOf('short line with one neighbour', [line('short', 4.2, 4.6), line('b', 4.8, 9)], [['b', 2]], 'short', 2)
+  caseOf(
+    'short line with no neighbour in reach',
     [line('a', 0, 4), line('lonely', 60, 60.4)],
-    [['a', 3]], 'lonely', null, 0)
-  caseOf('short line inside a labelled turn',
-    [line('a', 0, 4), line('inside', 1.5, 2)],
-    [['a', 2]], 'inside', 2)
+    [['a', 3]],
+    'lonely',
+    null,
+    0,
+  )
+  caseOf('short line inside a labelled turn', [line('a', 0, 4), line('inside', 1.5, 2)], [['a', 2]], 'inside', 2)
 }
 
 if (failed > 0) {

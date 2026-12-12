@@ -36,6 +36,12 @@
     "sherpa-onnx-node": "1.13.8",
     "ws": "^8.23.1"
   },
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
   "optionalDependencies": {
     "onnxruntime-node": "^1.31.1"
   },
@@ -63,6 +69,11 @@
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
   }
 }
