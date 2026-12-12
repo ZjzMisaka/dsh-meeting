@@ -48,20 +48,17 @@ if (!MODELS) {
  * cannot run %1." Recording loads sherpa, so a re-cut could only ever run in an
  * engine that had never recorded anything.
  *
- * Loading ours at start-up avoids that, but it costs the DLL in every engine
- * process, so it only happens when the segmentation model is actually present.
- * Downloading the model later therefore needs a restart, which /recut reports
- * instead of failing mysteriously.
+ * Loading ours at start-up fixes the order. It also means a segmentation model
+ * downloaded later works without a restart, which is why this does not wait for
+ * the model to be present; if the package is missing or broken the engine still
+ * runs, and only the re-cut reports it.
  */
 let ortReady = false
 try {
-  if (segmentationAvailable(MODELS)) {
-    loadPackage('onnxruntime-node')
-    ortReady = true
-    console.log('[engine] onnxruntime loaded for the split pass')
-  }
+  loadPackage('onnxruntime-node')
+  ortReady = true
 } catch (error) {
-  console.warn('[engine] cannot load onnxruntime-node:', error.message)
+  console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)
 }
 
 let segmenter = null
@@ -140,7 +137,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, recutting: false, recutProgress: null, recutResult: null, speakerCount: 0, speakerQuality: null, diarizationRev: 0, transcriptRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, recutting: false, recutProgress: null, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -384,13 +381,12 @@ async function runRecut(dir) {
   const id = basename(dir)
   // The meeting id has to stay a timestamp: the history lists nothing else, and
   // every lookup validates the shape. Provenance lives in meta.json instead.
-  const outDir = freshMeetingDir()
+  const { dir: outDir, at } = freshMeetingDir()
   if (resolvePath(outDir) === resolvePath(dir)) throw new Error('refusing to overwrite the source meeting')
   if (!segmentationAvailable(MODELS)) throw new Error('segmentation model missing')
   const outId = basename(outDir)
 
   state.recutting = true
-  state.recutResult = null
   state.recutProgress = { phase: 'recut-segmenting', percent: 0 }
   const report = (phase, fraction) => {
     state.recutProgress = { phase, percent: Math.max(1, Math.min(99, Math.round(fraction * 100))) }
@@ -423,15 +419,16 @@ async function runRecut(dir) {
       catch { copyFileSync(join(dir, 'audio.wav'), audioTarget) }
     }
     writeFileSync(join(outDir, 'meta.json'), JSON.stringify({
-      startedAt: new Date().toISOString(),
+      // The id is a timestamp, so it should agree with what the list shows.
+      startedAt: at.toISOString(),
       captions: captions.length,
       note: `Re-cut of ${id}: segmentation redone over the whole recording, then transcribed again.`,
       recutOf: id,
     }, null, 2) + '\n')
 
-    state.recutResult = { id: outId, captions: captions.length, seconds: Math.round((Date.now() - started) / 1000) }
-    console.log(`[engine] re-cut ${id} -> ${outId}: ${regions.length} regions, ${points.length} change points, ${captions.length} captions, ${state.recutResult.seconds}s`)
-    return state.recutResult
+    const seconds = Math.round((Date.now() - started) / 1000)
+    console.log(`[engine] re-cut ${id} -> ${outId}: ${regions.length} regions, ${points.length} change points, ${captions.length} captions, ${seconds}s`)
+    return { id: outId, captions: captions.length, seconds }
   } finally {
     state.recutting = false
     state.recutProgress = null
@@ -476,7 +473,7 @@ function freshMeetingDir() {
     const at = new Date(now.getTime() + offset * 1000)
     const id = `${base}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
     const dir = join(ROOT, id)
-    if (!existsSync(dir)) return dir
+    if (!existsSync(dir)) return { dir, at }
   }
   throw new Error('could not find a free meeting id')
 }
@@ -694,17 +691,6 @@ function emit(segment) {
     lang: lockedLanguage ?? String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
     at: Date.now(),
   }
-  // Keep the token times when they reconstruct the text exactly: they are what
-  // lets a caption be cut later without recognising it again. A recogniser that
-  // does not supply them (or supplies a different tokenisation) simply leaves
-  // the caption unsplittable instead of risking the text.
-  const tokens = result.raw && result.raw.tokens
-  const stamps = result.raw && result.raw.timestamps
-  if (Array.isArray(tokens) && Array.isArray(stamps) && tokens.length === stamps.length
-    && tokens.length > 1 && tokens.join('') === result.text) {
-    caption.tokens = tokens
-    caption.timestamps = stamps.map(value => Number(Number(value).toFixed(3)))
-  }
   state.captions.push(caption)
   if (state.captions.length > 5000) state.captions.shift()
   appendFileSync(join(state.dir, 'transcript.jsonl'), JSON.stringify(caption) + '\n')
@@ -856,12 +842,8 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       diarizeProgress: state.diarizeProgress ?? null,
       speakerQuality: state.speakerQuality,
       diarizationRev: state.diarizationRev ?? 0,
-      // The page caches the full transcript; a split rewrites it, so it needs a
-      // revision to notice the cached copy is stale.
-      transcriptRev: state.transcriptRev ?? 0,
       recutting: state.recutting,
       recutProgress: state.recutProgress ?? null,
-      recutResult: state.recutResult ?? null,
       refining: state.refining,
       progress: state.progress ?? null,
       skipped: state.refineSkipped,
@@ -1186,8 +1168,8 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       const dir = meetingDirOf(payload)
       if (!dir) return send(400, { error: 'no meeting' })
       if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'that meeting has no audio' })
-      if (!segmentationAvailable(MODELS)) return send(200, { available: false })
-      if (!ortReady) return send(200, { available: false, reason: 'onnxruntime-unavailable' })
+      if (!segmentationAvailable(MODELS)) return send(200, { available: false, reason: 'no-model' })
+      if (!ortReady) return send(200, { available: false, reason: 'no-engine' })
       try {
         const result = await runRecut(dir)
         return send(200, { available: true, ok: true, ...result })

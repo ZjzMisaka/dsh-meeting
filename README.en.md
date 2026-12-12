@@ -16,6 +16,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; a caption that keeps failing is reported and can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
+| Re-cut | After the meeting, press **Re-cut**: the whole recording is segmented again (splitting turns and joining sentences the live pass broke) and transcribed again, saved as a new meeting with the original kept; the toolbar switches between the two versions |
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
@@ -58,6 +59,7 @@ Click **Meeting** in the sidebar, then open **⚙ Settings** at the top right an
 |---|---|---|
 | Speech recognition (SenseVoice + Silero VAD) | about 232 MB | required |
 | Speaker separation (3D-Speaker CAM++) | about 27 MB | optional |
+| Re-cut (pyannote segmentation-3.0) | about 6 MB | optional |
 | Whisper refinement (whisper.cpp + large-v3-turbo) | about 570 MB | optional |
 
 Press **Download** on a row; progress is shown in MB and the download runs inside the engine, so closing the page does not interrupt it. Without the recognition model the page tells you to download it in Settings; a missing optional part simply hides that feature.
@@ -70,6 +72,9 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 
 # Add speaker separation (about 27 MB)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
+
+# Add re-cut segmentation (about 6 MB)
+powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithSegmentation
 
 # Add Whisper refinement (about 570 MB)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithWhisper
@@ -89,12 +94,13 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
 7. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
+8. If the segmentation looks wrong (one sentence broken across two lines, or two people squeezed into one), press **Re-cut**: the whole recording is segmented and transcribed again and opens as a new meeting while the original is kept. History marks it, and the toolbar switches between the original and the re-cut.
 
 ### The page
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: brief (one paragraph; long meetings add a short per-topic outline), summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
-- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); the second row holds only that tab's actions: the search box plus separate / delete speakers, refine now and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
+- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when a saved meeting is open it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, re-cut and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
@@ -134,7 +140,7 @@ meetings/<timestamp>/
   transcript.final.jsonl final captions: text + speaker + refined
   speakers.json          speaker result: count, quality (silhouette, largest share), per-speaker totals
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
-  meta.json              start time, duration, caption count
+  meta.json              start time, duration, caption count; a re-cut also carries recutOf
   minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
 ```
 
@@ -143,6 +149,7 @@ meetings/<timestamp>/
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
 - **Microphone**: captures the microphone only by default. For remote meetings, enable Settings → Behavior → Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
+- **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. A re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s, so it under-splits rather than mis-splits), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The original meeting is kept, so you can compare or go back at any time.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
 
@@ -173,6 +180,9 @@ $node = '<path to node.exe>'
 
 # Client structure (i18n dictionaries, slot registrations)
 & $node tools\test-client.cjs
+
+# Whole-meeting re-cut (writes a new meeting directory, leaves the source alone)
+& $node tools\run-recut.js meetings\20261210-085849 models
 
 # Run the engine directly
 & $node engine\server.js --models models --root meetings --port 41871

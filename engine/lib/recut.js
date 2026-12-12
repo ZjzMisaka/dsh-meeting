@@ -97,10 +97,13 @@ export async function findChangePoints({ models, samples, onProgress = () => {} 
       const set = active[best] ?? []
       voices[f] = set.length === 0 ? -1 : set.length === 1 ? set[0] : 3
     }
-    // Runs of one voice; a handover needs both sides to be single voices.
+    // Runs of one voice, ignoring silence: a pause between two voices is exactly
+    // the case that matters here, because the join step would otherwise glue the
+    // two speakers back together on the strength of the short gap alone.
     const runs = []
     for (let f = 0; f < frameCount; f++) {
       const voice = voices[f]
+      if (voice < 0) continue
       const last = runs[runs.length - 1]
       if (last && last.voice === voice) last.length += 1
       else runs.push({ voice, length: 1, start: f })
@@ -108,7 +111,6 @@ export async function findChangePoints({ models, samples, onProgress = () => {} 
     for (let i = 1; i < runs.length; i++) {
       const before = runs[i - 1]
       const after = runs[i]
-      if (before.voice < 0 || after.voice < 0) continue
       if (before.voice === 3 || after.voice === 3) continue
       if (before.voice === after.voice) continue
       const held = Math.min(before.length, after.length) * FRAME_SECONDS
@@ -140,7 +142,8 @@ export function buildSegments(regions, changePoints, options = {}) {
   for (const region of regions) {
     let from = region.t0
     for (const cut of cuts) {
-      if (cut <= from + minSegment || cut >= region.t1 - minSegment) continue
+      if (cut >= region.t1 - minSegment) break
+      if (cut <= from + minSegment) continue
       pieces.push({ t0: from, t1: cut })
       from = cut
     }
@@ -169,25 +172,16 @@ export function transcribeSegments({ models, samples, segments, language = 'auto
     const from = Math.max(0, Math.round(segment.t0 * RATE))
     const to = Math.min(samples.length, Math.round(segment.t1 * RATE))
     const result = recognizer.transcribe(samples.subarray(from, to), language)
-    const tokens = result.raw && result.raw.tokens
-    const stamps = result.raw && result.raw.timestamps
-    const caption = {
+    if (!result.text) { onProgress((index + 1) / segments.length); continue }
+    captions.push({
       seq: captions.length + 1,
       id: `s${String(captions.length + 1).padStart(4, '0')}`,
       t0: Number(segment.t0.toFixed(2)),
       t1: Number(segment.t1.toFixed(2)),
       text: result.text,
       lang: result.lang ?? language,
-    }
-    if (Array.isArray(tokens) && Array.isArray(stamps) && tokens.length === stamps.length
-      && tokens.length > 0 && tokens.join('') === result.text) {
-      caption.tokens = tokens
-      caption.timestamps = stamps.map(value => Number(Number(value).toFixed(3)))
-    }
-    if (result.text) captions.push(caption)
+    })
     onProgress((index + 1) / segments.length)
   }
   return captions
 }
-
-export { RATE }

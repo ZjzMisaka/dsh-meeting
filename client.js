@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
         recutDone: '已生成精切版 {id}',
         recutFailed: '精切失败',
         recutNoModel: '未安装分段模型，无法精切',
-        recutNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
+        recutNoEngine: '重新精切所需的组件不可用',
         recutHint: '按整场重新切分并重新识别，结果作为一场新会议保存；原会议不变',
         openOriginal: '打开原版',
         openRecut: '打开精切版',
@@ -231,7 +231,7 @@ window.__ModuleLoader__.load({
         recutDone: 're-cut version {id} created',
         recutFailed: 'Re-cut failed',
         recutNoModel: 'segmentation model missing',
-        recutNeedsRestart: 'model installed; restart DSH to use it',
+        recutNoEngine: 'the re-cut component is unavailable',
         recutHint: 'Re-segments and re-transcribes the whole recording into a new meeting; the original is kept',
         openOriginal: 'Open original',
         openRecut: 'Open re-cut',
@@ -379,7 +379,7 @@ window.__ModuleLoader__.load({
         recutDone: '再分割版 {id} を作成しました',
         recutFailed: '再分割に失敗しました',
         recutNoModel: 'セグメンテーションモデルがありません',
-        recutNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
+        recutNoEngine: '再分割に必要なコンポーネントが使えません',
         recutHint: '録音全体を切り直して再認識し、新しい会議として保存します。元の会議は残ります',
         openOriginal: '元を開く',
         openRecut: '再分割版を開く',
@@ -515,13 +515,6 @@ window.__ModuleLoader__.load({
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
-        // A split rewrites the transcript itself; without this the cached copy
-        // would merge the old lines back in and the cut would look like nothing
-        // happened.
-        if ((engineStore.state.transcriptRev ?? 0) !== (value.transcriptRev ?? 0)) {
-          engineStore.fullDir = null
-          engineStore.fullCaptions = []
-        }
         if (engineStore.fullDir && value.dir !== engineStore.fullDir) {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
@@ -581,7 +574,7 @@ window.__ModuleLoader__.load({
         try {
           const message = JSON.parse(String(event.data))
           if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations'
-            || message.type === 'speakers' || message.type === 'diarization' || message.type === 'transcript')) {
+            || message.type === 'speakers' || message.type === 'diarization')) {
             engineRefreshSoon()
           }
         } catch {}
@@ -918,9 +911,6 @@ window.__ModuleLoader__.load({
       const [confirming, setConfirming] = React.useState(false)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
       const [speakerNote, setSpeakerNote] = React.useState('')
-      // Captions the split pass offered: id → { tokenIndex, handoverSeconds, clean }.
-      // A clean entry can be cut in one click; a flagged one only warns, because
-      // the model knows a second voice is there but not where it starts.
       // The re-cut runs in the engine, which reports progress through /state; the
       // page only needs somewhere to put the result line.
       const [recutNote, setRecutNote] = React.useState('')
@@ -940,13 +930,13 @@ window.__ModuleLoader__.load({
       const currentMeetingId = viewing
         ? viewing.id
         : (state.dir ? String(state.dir).split(/[\\/]/).pop() : null)
-      const recutPair = React.useMemo(() => {
+      const recutPair = (() => {
         if (!currentMeetingId) return null
         const source = viewing && viewing.recutOf
         if (source) return { id: source, label: t('openOriginal') }
         const derived = (history || []).find(meeting => meeting.recutOf === currentMeetingId)
         return derived ? { id: derived.id, label: t('openRecut') } : null
-      }, [currentMeetingId, viewing, history, t])
+      })()
       const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
       // An engine from before the manual-separation change has no /diarize route.
       const supportsDiarize = state.diarizationRev !== undefined
@@ -1281,7 +1271,7 @@ window.__ModuleLoader__.load({
           })
           const payload = await response.json()
           if (payload.available === false) {
-            setRecutNote(payload.reason === 'onnxruntime-unavailable' ? t('recutNeedsRestart') : t('recutNoModel'))
+            setRecutNote(payload.reason === 'no-engine' ? t('recutNoEngine') : t('recutNoModel'))
             return
           }
           if (!response.ok) throw new Error(payload.error || 'recut failed')
