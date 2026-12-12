@@ -36,6 +36,14 @@ const FRAME_SECONDS = WINDOW_SECONDS / 589
 export const RECUT_DEFAULTS = {
   /** A pause shorter than this does not end a turn, so the two sides are joined. */
   mergeGapSeconds: 0.7,
+  /**
+   * Ceiling on a joined segment. Pauses chain: four regions joined across three
+   * short gaps became one 35 s stretch, and a single decode of that long a
+   * window drops a third of the words. Must stay above the VAD's own maximum
+   * region (about 14.45 s, not the configured 12): a lower ceiling would have to
+   * cut inside one region, which is worse than not cutting at all.
+   */
+  maxMergedSeconds: 15,
   /** A voice change has to hold this long on both sides to be a real turn. */
   minVoiceRunSeconds: 0.7,
   /** Two change points closer than this describe the same turn. */
@@ -143,6 +151,7 @@ export async function findChangePoints({ models, samples, onProgress = () => {} 
 export function buildSegments(regions, changePoints, options = {}) {
   const mergeGap = options.mergeGapSeconds ?? RECUT_DEFAULTS.mergeGapSeconds
   const minSegment = options.minSegmentSeconds ?? RECUT_DEFAULTS.minSegmentSeconds
+  const maxMerged = options.maxMergedSeconds ?? RECUT_DEFAULTS.maxMergedSeconds
   const cuts = [...changePoints].sort((a, b) => a - b)
 
   const pieces = []
@@ -166,9 +175,10 @@ export function buildSegments(regions, changePoints, options = {}) {
     }
     const gap = piece.t0 - last.t1
     // Join only when no change point sits in the gap: a pause with a turn in it
-    // is a boundary, not a hiccup.
+    // is a boundary, not a hiccup. The length ceiling keeps a chain of short
+    // pauses from building a segment that recognition cannot handle in one pass.
     const turnInGap = cuts.some(cut => cut > last.t1 - 0.05 && cut < piece.t0 + 0.05)
-    if (gap <= mergeGap && !turnInGap) last.t1 = piece.t1
+    if (gap <= mergeGap && !turnInGap && piece.t1 - last.t0 <= maxMerged) last.t1 = piece.t1
     else joined.push({ ...piece })
   }
   return joined.filter(segment => segment.t1 - segment.t0 >= minSegment)
