@@ -80,12 +80,24 @@ try {
     String(loopback.headers.get('access-control-allow-origin')),
   )
 
+  // The desktop window is not an http page: DSH serves it from its own scheme, and
+  // refusing that origin is what made a working engine look offline.
+  const app = await request('/health', { headers: { origin: 'dsh-app://dsh' } })
+  check(
+    "the app's own scheme is echoed",
+    app.headers.get('access-control-allow-origin') === 'dsh-app://dsh',
+    String(app.headers.get('access-control-allow-origin')),
+  )
+
   const foreign = await request('/health', { headers: { origin: 'https://evil.example' } })
   check(
     'foreign origin gets no CORS grant',
     foreign.headers.get('access-control-allow-origin') === null,
     String(foreign.headers.get('access-control-allow-origin')),
   )
+
+  const nullOrigin = await request('/health', { headers: { origin: 'null' } })
+  check('an opaque (null) origin gets no CORS grant', nullOrigin.headers.get('access-control-allow-origin') === null)
 
   const preflight = await request('/state', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } })
   check('foreign preflight gets no CORS grant', preflight.headers.get('access-control-allow-origin') === null)
@@ -126,6 +138,7 @@ try {
     'ingest socket refuses a foreign origin',
     (await probeSocket({ origin: 'https://evil.example' })) === 'rejected',
   )
+  check("ingest socket accepts the app's own scheme", (await probeSocket({ origin: 'dsh-app://dsh' })) === 'open')
   check('ingest socket accepts a client that sends no origin', (await probeSocket({})) === 'open')
 } finally {
   child.kill()

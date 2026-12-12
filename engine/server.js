@@ -17,6 +17,7 @@ import { segmentationAvailable } from './lib/recut.js'
 import { pcm16ToFloat } from './capture.js'
 import { allowedOrigin, corsHeadersFor, flattenRoutes, matchPattern, sendJson } from './http.js'
 import { createRuntime } from './runtime.js'
+import { killStaleSidecars } from './sidecars.js'
 import { statusRoutes } from './routes/status.js'
 import { captionRoutes } from './routes/captions.js'
 import { translateRoutes } from './routes/translate.js'
@@ -221,6 +222,9 @@ function onIngestFrame(socket, data, isBinary) {
 
 runtime.capture.loadLatestMeeting()
 migrateMinutes(ROOT)
+// An engine killed hard cannot run shutdown(), and Windows does not reap a child
+// with its parent, so a previous overlay can still be on screen here.
+killStaleSidecars(PORT)
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(
@@ -235,6 +239,13 @@ process.on('SIGINT', shutdown)
 function shutdown() {
   try {
     runtime.capture.stop()
+  } catch {}
+  // The sidecars are separate processes: without this they outlive the engine and
+  // keep drawing captions nobody can stop, because the page that owned the stop
+  // button is gone with us.
+  try {
+    runtime.sidecars.ensureOverlay(false)
+    runtime.sidecars.ensureSystemAudio(false)
   } catch {}
   server.close()
   process.exit(0)

@@ -6,17 +6,35 @@
  */
 
 /**
- * The page runs on another loopback port, so it needs CORS. A page served from
- * the open internet does not, and must not be able to read transcripts from here.
+ * Who may read this engine. Two callers do:
+ *
+ * - the DSH desktop window, whose page origin is the app's own privileged scheme
+ *   (`dsh-app://…`, registered as a standard/secure/cors scheme by Electron), and
+ * - a browser pointed at the loopback dev URL, when DSH is used that way.
+ *
+ * Anything else — including a page on the open internet — gets no CORS grant.
+ * `Origin: null` (a sandboxed iframe, a `file://` page) is deliberately refused:
+ * echoing it would let any site that sandboxes an iframe read transcripts. A
+ * deployment with a different origin can name it in DSH_MEETING_ALLOW_ORIGIN.
  */
-const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+$/
+const ALLOWED_ORIGIN = /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+|dsh-app:\/\/.*)$/
 const EXTRA_ORIGIN = process.env.DSH_MEETING_ALLOW_ORIGIN ?? ''
+/** Origins already reported, so a refused page cannot flood the engine log. */
+const reportedOrigins = new Set()
 
 /** The value to echo in `access-control-allow-origin`, or '' for a foreign caller. */
 export function allowedOrigin(req) {
   const origin = req.headers.origin
   if (!origin) return ''
-  return LOOPBACK_ORIGIN.test(origin) || origin === EXTRA_ORIGIN ? origin : ''
+  if (origin === EXTRA_ORIGIN) return origin
+  if (ALLOWED_ORIGIN.test(origin)) return origin
+  // One line per distinct origin: this is how a future origin surprise is found
+  // instead of guessed at (a wrong scheme here reads as "engine is not running").
+  if (!reportedOrigins.has(origin) && reportedOrigins.size < 20) {
+    reportedOrigins.add(origin)
+    console.warn(`[engine] refusing a request from origin ${origin}`)
+  }
+  return ''
 }
 
 /** The CORS headers for one caller: the page's own loopback origin, or nothing. */

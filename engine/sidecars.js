@@ -6,7 +6,35 @@
  * handle null, and a stale child's exit must never clear a newer reference.
  */
 import { existsSync } from 'node:fs'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+
+/**
+ * Kill sidecars left behind by an engine that died without a shutdown: a hard kill
+ * skips every exit path, and Windows does not reap a child with its parent.
+ *
+ * Only processes whose command line names this engine's own port are touched, so
+ * a second instance on another port is never affected.
+ *
+ * @param {number} port the port this engine is about to listen on
+ */
+export function killStaleSidecars(port) {
+  if (process.platform !== 'win32') return
+  const ownsPort = `$_.CommandLine -match '--(?:port|engine-port) ${port}(?![0-9])'`
+  const script =
+    "Get-CimInstance Win32_Process -Filter \"Name='MeetingOverlay.exe' or Name='SystemAudio.exe'\" | " +
+    `Where-Object { ${ownsPort} } | ` +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
+  try {
+    spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      stdio: 'ignore',
+      windowsHide: true,
+      timeout: 10000,
+    })
+  } catch {
+    // No PowerShell is a normal Windows-with-restrictions case; a stale overlay is
+    // then closed by hand, which is what happened before this sweep existed.
+  }
+}
 
 /**
  * Build the sidecar service for one runtime.
