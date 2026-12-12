@@ -58,6 +58,7 @@ export async function proposeSplits({
   minCaptionSeconds = SPLIT_DEFAULTS.minCaptionSeconds,
   minHandoverSeconds = SPLIT_DEFAULTS.minHandoverSeconds,
   onProgress = () => {},
+  onCandidate = () => {},
 }) {
   const modelPath = join(models, 'segmentation', 'model.onnx')
   if (!existsSync(modelPath)) return []
@@ -100,10 +101,17 @@ export async function proposeSplits({
     return voices
   }
 
-  /** Longest sustained A-then-B switch inside this window, in frames. */
+  /**
+   * Longest sustained A-then-B switch whose boundary falls inside the caption.
+   *
+   * The two runs must be adjacent single voices with no silence between them.
+   * A looser version that drops silence first was used for scoring and detects
+   * slightly more captions, but it also picks boundaries in the middle of a
+   * phrase; since the point here is to *locate* the cut, the stricter rule wins.
+   */
   const longestHandover = (voices, fromFrame, toFrame) => {
     const runs = []
-    for (let f = fromFrame; f <= toFrame; f++) {
+    for (let f = 0; f < voices.length; f++) {
       const voice = voices[f]
       const last = runs[runs.length - 1]
       if (last && last.voice === voice) last.length += 1
@@ -113,9 +121,10 @@ export async function proposeSplits({
     for (let i = 1; i < runs.length; i++) {
       const before = runs[i - 1]
       const after = runs[i]
-      // Overlap (3) and silence (-1) cannot be the boundary of a clean handover.
+      // Silence (-1) and overlap (3) cannot bound a clean handover.
       if (before.voice < 0 || after.voice < 0 || before.voice === 3 || after.voice === 3) continue
       if (before.voice === after.voice) continue
+      if (after.start < fromFrame || after.start > toFrame) continue
       const length = Math.min(before.length, after.length)
       if (length > best.length) best = { length, boundary: after.start }
     }
@@ -161,6 +170,7 @@ export async function proposeSplits({
     }
 
     if (bestCut) out.push({ ...bestCut, cutAt: Number(bestCut.cutAt.toFixed(3)) })
+    onCandidate({ id: caption.id, seconds: caption.t1 - caption.t0, found: bestCut })
     onProgress(index + 1, eligible.length)
   }
 

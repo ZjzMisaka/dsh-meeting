@@ -11,9 +11,9 @@ import { join } from 'node:path'
 import { proposeSplits, segmentationAvailable, SPLIT_DEFAULTS } from '../engine/lib/split-proposal.js'
 import { cutCaption } from '../engine/lib/resegment.js'
 
-const [, , meetingDir, models = 'models', offsetArg = '0', minArg = String(SPLIT_DEFAULTS.minCaptionSeconds)] = process.argv
+const [, , meetingDir, models = 'models', offsetArg = '0', minArg = String(SPLIT_DEFAULTS.minCaptionSeconds), handoverArg = String(SPLIT_DEFAULTS.minHandoverSeconds)] = process.argv
 if (!meetingDir) {
-  console.error('usage: run-split-proposals.js <meeting-dir> <models> [offset] [minSeconds]')
+  console.error('usage: run-split-proposals.js <meeting-dir> <models> [offset] [minSeconds] [minHandoverSeconds]')
   process.exit(2)
 }
 if (!segmentationAvailable(models)) {
@@ -33,6 +33,13 @@ const proposals = await proposeSplits({
   captions,
   offset: Number(offsetArg),
   minCaptionSeconds: Number(minArg),
+  minHandoverSeconds: Number(handoverArg),
+  onCandidate: ({ id, seconds, found }) => {
+    const detail = found
+      ? `hop ${found.handoverSeconds.toFixed(2)}s cut@${found.cutAt.toFixed(2)} token ${found.tokenIndex}`
+      : 'no handover'
+    console.log(`  ${id} ${seconds.toFixed(1)}s  ${detail}`)
+  },
   onProgress: (done, total) => { if (done % 10 === 0 || done === total) process.stderr.write(`  ${done}/${total}\n`) },
 })
 const elapsed = ((Date.now() - started) / 1000).toFixed(1)
