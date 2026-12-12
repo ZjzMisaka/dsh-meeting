@@ -21,7 +21,15 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const hooks = { cursor: 0, states: [], refs: [], effects: [], ran: new Set(), cleanups: [] }
 const React = {
   Fragment: 'Fragment',
-  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+  // Function components are rendered inline, so the tree this test walks is the
+  // one React would have produced. `React.memo` wrappers ({ $$typeof, type })
+  // are unwrapped first. Views hold no hooks, so invoking one leaves the hook
+  // cursor alone; a view that called a hook would corrupt the caller's order.
+  createElement: (type, props, ...children) => {
+    const component = typeof type === 'function' ? type : type && type.$$typeof ? type.type : null
+    if (typeof component === 'function') return component({ ...props, children })
+    return { type, props: props ?? {}, children }
+  },
   useState(initial) {
     const index = hooks.cursor++
     if (!(index in hooks.states)) hooks.states[index] = typeof initial === 'function' ? initial() : initial

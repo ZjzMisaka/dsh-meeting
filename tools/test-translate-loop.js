@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -287,6 +287,9 @@ writeFileSync(
   JSON.stringify({ name: 'dsh-meeting-host-test', private: true, type: 'module' }, null, 2),
 )
 writeFileSync(join(hostDir, 'index.js'), patched)
+// The entry point is the only file imported, but it now wires the modules in host/,
+// so the throwaway host needs that tree as well.
+cpSync(join(ROOT, 'host'), join(hostDir, 'host'), { recursive: true })
 symlinkSync(join(ROOT, 'node_modules'), join(hostDir, 'node_modules'), 'junction')
 
 const poisoned = new Map()

@@ -1,0 +1,38 @@
+/**
+ * Settings: one document, read whole and patched in place.
+ *
+ * A patch may change the overlay's geometry, which is the only reason this route
+ * touches a process: the sidecar reads its flags once, at spawn.
+ */
+import { readJsonBody, sendJson } from '../http.js'
+
+export const settingsRoutes = [
+  {
+    method: 'GET',
+    pattern: '/settings',
+    handler: (ctx, req, res) => sendJson(req, res, 200, ctx.settings),
+  },
+  {
+    method: '*',
+    pattern: '/settings',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, patch => {
+        const { state, settings } = ctx
+        const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
+        ctx.settingsStore.patch(patch)
+        // A language turned on from now on only covers lines spoken from now on.
+        // That is what keeps a settings change from turning a finished meeting
+        // (or its earlier lines) into automatic work.
+        ctx.translate.retarget(previousTargets)
+        ctx.settingsStore.save()
+        if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && ctx.overlayProcess) {
+          const wasRecording = state.status === 'recording'
+          ctx.overlayProcess.kill()
+          ctx.overlayProcess = null
+          if (wasRecording) ctx.sidecars.ensureOverlay(true)
+        }
+        sendJson(req, res, 200, settings)
+      })
+    },
+  },
+]

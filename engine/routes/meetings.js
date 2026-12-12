@@ -1,0 +1,132 @@
+/**
+ * Saved meetings: the history list, one meeting's detail, one caption's audio
+ * clip, and deletion.
+ *
+ * The clip route is registered before the detail route on purpose: both are GETs
+ * under `/meetings/`, and the detail route's matcher accepts anything after the
+ * slash, so it would otherwise swallow `/meetings/<id>/clip`.
+ */
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { readWavClip } from '../lib/wav.js'
+import { corsHeadersFor, decodeSegment, readJsonBody, sendJson } from '../http.js'
+
+const MEETINGS_PREFIX = '/meetings/'
+const CLIP_SUFFIX = '/clip'
+
+/** `/meetings/<id>/clip` — the id may itself contain slashes, which is the client's error to see. */
+function matchClip(pathname) {
+  if (!pathname.startsWith(MEETINGS_PREFIX) || !pathname.endsWith(CLIP_SUFFIX)) return null
+  return { id: pathname.slice(MEETINGS_PREFIX.length, -CLIP_SUFFIX.length) }
+}
+
+/** `/meetings/<anything>` — deliberately greedy, so a bad id still answers as a bad id. */
+function matchMeeting(pathname) {
+  if (!pathname.startsWith(MEETINGS_PREFIX)) return null
+  return { id: pathname.slice(MEETINGS_PREFIX.length) }
+}
+
+export const meetingRoutes = [
+  {
+    method: 'GET',
+    pattern: '/meetings',
+    handler: (ctx, req, res) => {
+      const ids = ctx.store.listIds()
+      return sendJson(req, res, 200, { meetings: ids.sort().reverse().map(id => ctx.store.summary(id)) })
+    },
+  },
+  {
+    method: 'GET',
+    match: matchClip,
+    handler: (ctx, req, res, params, url) => {
+      const id = decodeSegment(params.id)
+      if (!id) return sendJson(req, res, 400, { error: 'bad-meeting-id' })
+      const dir = ctx.store.meetingDir(id)
+      if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+      const audio = join(dir, ctx.files.audio)
+      if (!existsSync(audio)) return sendJson(req, res, 404, { error: 'no-audio' })
+      const t0 = Number(url.searchParams.get('t0') ?? 0)
+      const t1 = Number(url.searchParams.get('t1') ?? t0)
+      if (!Number.isFinite(t0) || !Number.isFinite(t1)) return sendJson(req, res, 400, { error: 'bad-range' })
+      // Half a second of lead-in and tail so the line does not start or end clipped.
+      const start = Math.max(0, Math.min(t0, t1) - 0.5)
+      const end = Math.max(t0, t1) + 0.5
+      try {
+        const clip = readWavClip(audio, start, end)
+        res.writeHead(200, {
+          'content-type': 'audio/wav',
+          'content-length': clip.buffer.length,
+          ...corsHeadersFor(req),
+          'cache-control': 'no-store',
+        })
+        return res.end(clip.buffer)
+      } catch (error) {
+        console.error('[engine] clip failed:', error.message)
+        return sendJson(req, res, 400, { error: 'cannot-read-audio' })
+      }
+    },
+  },
+  {
+    method: 'GET',
+    match: matchMeeting,
+    handler: (ctx, req, res, params) => {
+      const id = decodeSegment(params.id)
+      if (!id) return sendJson(req, res, 400, { error: 'bad-meeting-id' })
+      const dir = ctx.store.meetingDir(id)
+      if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+      let minutes = null
+      try {
+        minutes = readFileSync(join(dir, ctx.files.minutes), 'utf8')
+      } catch {}
+      const captions = ctx.store.readCaptions(dir)
+      ctx.diarization.applyNames(dir, captions)
+      ctx.translate.applyTo(dir, captions)
+      const report = ctx.store.readSpeakerReport(dir)
+      return sendJson(req, res, 200, {
+        meeting: ctx.store.summary(id),
+        captions,
+        minutes,
+        speakers: report
+          ? { count: report.count ?? 0, quality: report.quality ?? null, groups: report.groups ?? [] }
+          : null,
+      })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/meetings/delete',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        const { state } = ctx
+        const ids = payload.ids ?? []
+        if (!Array.isArray(ids) || ids.length === 0) return sendJson(req, res, 400, { error: 'nothing-to-delete' })
+        if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
+        const deleted = []
+        const failed = []
+        for (const id of ids) {
+          const dir = ctx.store.meetingDir(id)
+          if (!dir) {
+            failed.push(id)
+            continue
+          }
+          try {
+            rmSync(dir, { recursive: true, force: true })
+            deleted.push(id)
+            // A job writing into a deleted directory would fail on every batch.
+            if (state.retranslate?.dir === dir) ctx.translate.cancel('the meeting was deleted')
+            if (state.dir === dir) {
+              state.dir = null
+              state.captions = []
+              state.seq = 0
+              state.speakerCount = 0
+            }
+          } catch {
+            failed.push(id)
+          }
+        }
+        console.log(`[engine] deleted ${deleted.length} meetings, ${failed.length} failed`)
+        return sendJson(req, res, 200, { deleted, failed })
+      })
+    },
+  },
+]

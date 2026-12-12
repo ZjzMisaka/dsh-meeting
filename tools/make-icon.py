@@ -1,6 +1,16 @@
-"""Render a 180x180 PNG version of icon.svg for the plugin storefront."""
+"""Render a 180x180 PNG version of icon.svg for the plugin storefront.
+
+    python tools/make-icon.py
+
+Writes ``assets/icon-180.png`` next to this checkout, not to a fixed path, so it
+works wherever the repository is cloned.
+"""
+
+from pathlib import Path
 
 from PIL import Image, ImageDraw
+
+OUT = Path(__file__).resolve().parent.parent / "assets" / "icon-180.png"
 
 SIZE = 180
 SS = 4  # supersampling factor
@@ -37,5 +47,6 @@ rounded(draw, 14, 50, 18, 4, 2, (34, 197, 94, 255))
 rounded(draw, 36, 50, 14, 4, 2, (34, 197, 94, 140))
 
 icon = canvas.resize((SIZE, SIZE), Image.LANCZOS)
-icon.save(r"F:\_programming\deepseek\dsh-meeting\assets\icon-180.png", "PNG")
-print("written", icon.size)
+OUT.parent.mkdir(parents=True, exist_ok=True)
+icon.save(OUT, "PNG")
+print("written", OUT, icon.size)

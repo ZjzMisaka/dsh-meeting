@@ -23,12 +23,16 @@ if ($WithDiarization) { New-Item -ItemType Directory -Force -Path (Join-Path $Mo
 if ($WithSegmentation) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'segmentation') | Out-Null }
 if ($WithWhisper) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'whisper') | Out-Null }
 
-$SenseVoice = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
-$SileroVad = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx'
-$Embedding = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
-$WhisperBin = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
-$WhisperModel = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
-$Segmentation = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx'
+# The download locations live next to the engine that also uses them, so the
+# script and the in-app model panel cannot drift apart.
+$Urls = Get-Content (Join-Path $PSScriptRoot '..\engine\lib\model-urls.json') -Raw | ConvertFrom-Json
+
+$SenseVoice = $Urls.senseVoice
+$SileroVad = $Urls.vad
+$Embedding = $Urls.embedding
+$WhisperBin = $Urls.whisperBin
+$WhisperModel = $Urls.whisperModel
+$Segmentation = $Urls.segmentation
 
 function Get-File([string]$Url, [string]$Path, [string]$Label) {
   if (Test-Path $Path) {

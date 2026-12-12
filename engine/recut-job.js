@@ -1,0 +1,162 @@
+/**
+ * The re-cut: re-segment a finished recording over the whole file, transcribe the
+ * new segments, and write the result out as a sibling meeting.
+ *
+ * The source meeting is never touched, so a re-cut that reads worse can simply be
+ * deleted. This module also carries the one-time minutes cleanup that has to run
+ * before the engine serves a request.
+ */
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve as resolvePath } from 'node:path'
+import {
+  buildSegments,
+  findChangePoints,
+  segmentationAvailable,
+  speechRegions,
+  transcribeSegments,
+} from './lib/recut.js'
+import { readWav } from './lib/wav.js'
+import { MEETING_FILES, freshMeetingDir, meetingName } from './meeting-files.js'
+
+/**
+ * Older minutes ended with a transcript block the engine appended itself.
+ * New minutes are text only, so drop that block where it is provably ours:
+ * the legacy heading immediately followed by our `<a id="sNNNN">` lines.
+ *
+ * @param {string} text
+ * @returns {string|null} the cleaned text, or null when there is nothing to strip
+ */
+export function stripLegacyTranscriptBlock(text) {
+  const headings = ['## 全文转写', '## 全文文字起こし', '## Full transcript']
+  for (const heading of headings) {
+    const marker = `\n${heading}\n`
+    const at = text.indexOf(marker)
+    if (at < 0) continue
+    const rest = text.slice(at + marker.length).replace(/^\s*\n/, '')
+    if (!/^<a id="s\d{4}"><\/a>/.test(rest)) continue
+    return `${text.slice(0, at).replace(/\s+$/, '')}\n`
+  }
+  return null
+}
+
+/**
+ * One-time cleanup of the minutes files written by older versions.
+ *
+ * @param {string} root
+ */
+export function migrateMinutes(root) {
+  let changed = 0
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[0-9]{8}-[0-9]{6}$/.test(entry.name)) continue
+      const file = join(root, entry.name, MEETING_FILES.minutes)
+      if (!existsSync(file)) continue
+      try {
+        const text = readFileSync(file, 'utf8')
+        const stripped = stripLegacyTranscriptBlock(text)
+        if (stripped === null) continue
+        writeFileSync(file, stripped)
+        changed += 1
+      } catch {}
+    }
+  } catch {}
+  if (changed > 0) console.log(`[engine] removed the legacy transcript block from ${changed} minutes file(s)`)
+}
+
+/**
+ * Build the re-cut service for one runtime.
+ *
+ * @param {object} runtime
+ */
+export function createRecut(runtime) {
+  const service = {}
+
+  /**
+   * Re-cut a finished meeting and write it out as a new one.
+   *
+   * @param {string} dir
+   * @returns {Promise<{id: string, captions: number, seconds: number}>}
+   */
+  service.run = async dir => {
+    const { state } = runtime
+    const id = meetingName(dir)
+    // The meeting id has to stay a timestamp: the history lists nothing else, and
+    // every lookup validates the shape. Provenance lives in meta.json instead.
+    const { dir: outDir, at } = freshMeetingDir(runtime.root)
+    if (resolvePath(outDir) === resolvePath(dir)) throw new Error('refusing to overwrite the source meeting')
+    if (!segmentationAvailable(runtime.models)) throw new Error('segmentation model missing')
+    const outId = basename(outDir)
+
+    state.recutting = true
+    state.recutProgress = { phase: 'recut-segmenting', percent: 0 }
+    const report = (phase, fraction) => {
+      state.recutProgress = { phase, percent: Math.max(1, Math.min(99, Math.round(fraction * 100))) }
+      runtime.broadcast({
+        type: 'status',
+        status: state.status,
+        dir: state.dir,
+        recutting: true,
+        progress: state.recutProgress,
+      })
+    }
+    const started = Date.now()
+    try {
+      const { samples } = readWav(join(dir, MEETING_FILES.audio))
+      const regions = speechRegions(runtime.models, samples)
+      report('recut-segmenting', 0.04)
+      const points = await findChangePoints({
+        models: runtime.models,
+        samples,
+        onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
+      })
+      const segments = buildSegments(regions, points)
+      const captions = transcribeSegments({
+        models: runtime.models,
+        samples,
+        segments,
+        onProgress: fraction => report('recut-transcribing', 0.5 + fraction * 0.48),
+      })
+      if (captions.length === 0) throw new Error('the re-cut produced no captions')
+
+      mkdirSync(outDir, { recursive: true })
+      writeFileSync(
+        join(outDir, MEETING_FILES.transcript),
+        captions.map(caption => JSON.stringify(caption)).join('\n') + '\n',
+      )
+      const audioTarget = join(outDir, MEETING_FILES.audio)
+      if (!existsSync(audioTarget)) {
+        try {
+          linkSync(join(dir, MEETING_FILES.audio), audioTarget)
+        } catch {
+          copyFileSync(join(dir, MEETING_FILES.audio), audioTarget)
+        }
+      }
+      writeFileSync(
+        join(outDir, MEETING_FILES.meta),
+        JSON.stringify(
+          {
+            // The id is a timestamp, so it should agree with what the list shows.
+            startedAt: at.toISOString(),
+            captions: captions.length,
+            note: `Re-cut of ${id}: segmentation redone over the whole recording, then transcribed again.`,
+            recutOf: id,
+          },
+          null,
+          2,
+        ) + '\n',
+      )
+
+      const seconds = Math.round((Date.now() - started) / 1000)
+      console.log(
+        `[engine] re-cut ${id} -> ${outId}: ${regions.length} regions, ${points.length} change points, ${captions.length} captions, ${seconds}s`,
+      )
+      return { id: outId, captions: captions.length, seconds }
+    } finally {
+      state.recutting = false
+      state.recutProgress = null
+      runtime.broadcast({ type: 'status', status: state.status, dir: state.dir, recutting: false, progress: null })
+    }
+  }
+
+  return service
+}

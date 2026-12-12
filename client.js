@@ -554,6 +554,8 @@ window.__ModuleLoader__.load({
     /** Compact variant for the speaker menu. */
     const smallButtonStyle = { height: 22, padding: '0 8px', borderRadius: 7, fontSize: 11 }
     const ACCENT = 'var(--dsw-alias-accent, #4c6fff)'
+    /** `React.memo` when the host has it; the test stubs do not. */
+    const memo = component => (React.memo ? React.memo(component) : component)
 
     /** The three languages the engine speaks; `short` labels the chips and tags. */
     const LANGS = [
@@ -791,7 +793,7 @@ window.__ModuleLoader__.load({
     }
 
     /** The engine snapshot, re-rendering the caller whenever a poll changes it. */
-    function useEngine() {
+    function useEngineState() {
       const [state, setState] = React.useState(engineStore.state)
       React.useEffect(() => engineSubscribe(setState), [])
       return state
@@ -1087,7 +1089,7 @@ window.__ModuleLoader__.load({
 
     /** Invisible keeper: keeps the microphone streaming even when the page is closed. */
     function MicrophoneKeeper() {
-      const state = useEngine()
+      const state = useEngineState()
       useMicrophone(state.status === 'recording')
       return null
     }
@@ -1116,196 +1118,1970 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ── page ──
-    /** The meeting panel: transcript, minutes, history and the settings dialog. */
-    function MeetingPage(props) {
-      const t = tr(props)
-      const state = useEngine()
-      // ── session state ──
-      const [tab, setTab] = React.useState('transcript')
-      const [minutes, setMinutes] = React.useState(null)
-      const [minutesHint, setMinutesHint] = React.useState('')
+    // ── ui helpers ──
+    // Props in, elements out, at module scope: these were rebuilt as closures on
+    // every render of the page, and they never needed anything but their props.
+    const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
+    const field = (label, control) =>
+      h(
+        'div',
+        { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+        h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+        control,
+      )
+    const divider = () =>
+      h('span', {
+        style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
+      })
+
+    /**
+     * One toolbar/menu button. `size: 'small'` is the speaker-menu variant;
+     * `ariaLabel` is for glyph-only labels, where `title` is not announced.
+     */
+    const actionButton = (label, onClick, options = {}) =>
+      h(
+        'button',
+        {
+          key: options.key,
+          type: 'button',
+          onClick,
+          disabled: options.disabled === true,
+          title: options.title ?? options.ariaLabel,
+          'aria-label': options.ariaLabel,
+          style: {
+            ...buttonStyle,
+            ...(options.size === 'small' ? smallButtonStyle : null),
+            ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
+          },
+        },
+        label,
+      )
+    const smallButton = (label, onClick, key) => actionButton(label, onClick, { key, size: 'small' })
+
+    /** One tab of the page toolbar (transcript / minutes / history). */
+    const pageTabButton = ({ label, value, active, onSelect }) =>
+      h(
+        'button',
+        {
+          key: value,
+          type: 'button',
+          onClick: () => onSelect(value),
+          style: {
+            ...buttonStyle,
+            border: `1px solid ${active ? ACCENT : 'rgba(127,127,127,.3)'}`,
+            background: active ? 'rgba(76,111,255,.14)' : 'transparent',
+            fontWeight: active ? 600 : 400,
+          },
+        },
+        label,
+      )
+
+    /** One tab of the settings dialog. */
+    const settingsTabButton = ({ id, label, active, onSelect }) =>
+      h(
+        'button',
+        {
+          key: id,
+          type: 'button',
+          onClick: () => onSelect(id),
+          style: {
+            ...buttonStyle,
+            border: 'none',
+            borderRadius: 0,
+            padding: '5px 10px',
+            borderBottom: `2px solid ${active ? ACCENT : 'transparent'}`,
+            fontWeight: active ? 600 : 400,
+            opacity: active ? 1 : 0.7,
+          },
+        },
+        label,
+      )
+
+    /** The auto option plus one entry per supported language. */
+    const languageOptions = autoLabel => [
+      h('option', { key: 'auto', value: 'auto', style: optionStyle }, autoLabel),
+      ...LANGS.map(lang => h('option', { key: lang.code, value: lang.code, style: optionStyle }, lang.name)),
+    ]
+
+    /**
+     * A number field. `commitOnBlur` is for values that are typed digit by
+     * digit: saving on every keystroke would send "1" and clamp it back,
+     * fighting the user.
+     */
+    const numberInput = (value, step, min, max, onchange, commitOnBlur = false) =>
+      h('input', {
+        type: 'number',
+        step,
+        min,
+        max,
+        ...(commitOnBlur
+          ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
+          : { value, onChange: event => onchange(Number(event.target.value)) }),
+        style: { ...selectStyle, width: 78 },
+      })
+
+    /** One row of the model list: name, installed state, download button. */
+    const modelRow = ({ t, modelKey, label, size, installed, offline, onDownload }) =>
+      h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '7px 0',
+            borderBottom: '1px solid rgba(255,255,255,.08)',
+          },
+        },
+        h('span', { style: { flex: 1 } }, label),
+        h(
+          'span',
+          { style: { fontSize: 12, color: installed ? '#86efac' : '#fbbf24' } },
+          installed ? t('installed') : t('missing'),
+        ),
+        installed
+          ? null
+          : h(
+              'button',
+              {
+                type: 'button',
+                style: { ...buttonStyle, opacity: offline ? 0.5 : 1 },
+                disabled: offline,
+                title: offline ? t('engineOfflineHint') : undefined,
+                onClick: () => onDownload(modelKey),
+              },
+              `${t('download')} ${size}`,
+            ),
+      )
+
+    const EFFORT_LEVELS = [
+      ['auto', 'effortAuto'],
+      ['off', 'effortOff'],
+      ['low', 'effortLow'],
+      ['high', 'effortHigh'],
+      ['max', 'effortMax'],
+    ]
+    const CONTEXT_LEVELS = [0, 1, 2, 3, 4, 5]
+
+    /** Model picker over the routes the host advertises. */
+    const modelSelect = ({ t, value, settingKey, routes, onPatch }) =>
+      h(
+        'select',
+        {
+          value,
+          onChange: event => void onPatch({ [settingKey]: event.target.value }),
+          title: t(settingKey),
+          style: { ...selectStyle, maxWidth: 160 },
+        },
+        h('option', { value: 'auto', style: optionStyle }, t('autoModel')),
+        (routes || []).map(item =>
+          h(
+            'option',
+            {
+              key: `${item.provider}|${item.model}`,
+              value: `${item.provider}|${item.model}`,
+              style: optionStyle,
+            },
+            item.name || item.model,
+          ),
+        ),
+      )
+
+    /** Reasoning-level picker; the same five levels for every model. */
+    const effortSelect = ({ t, value, settingKey, onPatch }) =>
+      h(
+        'select',
+        {
+          value,
+          onChange: event => void onPatch({ [settingKey]: event.target.value }),
+          title: t(settingKey),
+          style: { ...selectStyle, maxWidth: 160 },
+        },
+        EFFORT_LEVELS.map(([level, label]) => h('option', { key: level, value: level, style: optionStyle }, t(label))),
+      )
+
+    /** How many preceding captions go along as translation context. */
+    const contextSelect = ({ t, value, settingKey, onPatch }) =>
+      h(
+        'select',
+        {
+          value: String(value),
+          onChange: event => void onPatch({ [settingKey]: Number(event.target.value) }),
+          title: t(settingKey),
+          style: { ...selectStyle, maxWidth: 160 },
+        },
+        CONTEXT_LEVELS.map(n =>
+          h(
+            'option',
+            { key: n, value: String(n), style: optionStyle },
+            n === 0 ? t('contextOff') : t('contextLines', { n }),
+          ),
+        ),
+      )
+
+    /** Label, level and a one-line note on the latency/quality tradeoff. */
+    const effortRow = ({ t, label, hint, settingKey, value, onPatch }) =>
+      h(
+        'div',
+        { style: { marginBottom: 10 } },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+          effortSelect({ t, value, settingKey, onPatch }),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
+      )
+
+    /** Same layout as the effort rows: label, control, one-line note. */
+    const contextRow = ({ t, label, hint, settingKey, value, onPatch }) =>
+      h(
+        'div',
+        { style: { marginBottom: 10 } },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
+          contextSelect({ t, value, settingKey, onPatch }),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
+      )
+
+    /** Engine skip codes, said in the page's language. */
+    const skippedReason = (t, skipped) => {
+      if (!skipped) return ''
+      if (skipped.code === 'off') return t('reasonOff')
+      if (skipped.code === 'no-model') return t('reasonNoModel')
+      if (skipped.code === 'too-long') return t('reasonTooLong', { minutes: skipped.minutes, max: skipped.max })
+      return t('reasonFailed')
+    }
+
+    /** The translations of one caption, tagged and in a stable language order. */
+    const translationLines = caption => {
+      const map = caption.translations || {}
+      const order = LANGS.map(lang => lang.code)
+      return Object.keys(map)
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(lang =>
+          h(
+            'div',
+            {
+              key: domKey('t', lang),
+              style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
+            },
+            h('span', { style: { opacity: 0.65, marginRight: 4 } }, LANG_TAGS[lang] || lang),
+            map[lang],
+          ),
+        )
+    }
+
+    /** Wrap every occurrence of `query` in a highlight, keeping the text intact. */
+    const highlightMatches = (text, query) => {
+      const value = String(text || '')
+      if (!query) return value
+      const lower = value.toLowerCase()
+      const parts = []
+      let last = 0
+      let at = lower.indexOf(query)
+      let key = 0
+      while (at >= 0) {
+        if (at > last) parts.push(value.slice(last, at))
+        parts.push(
+          h(
+            'mark',
+            {
+              key: domKey('m', key++),
+              style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
+            },
+            value.slice(at, at + query.length),
+          ),
+        )
+        last = at + query.length
+        at = lower.indexOf(query, last)
+      }
+      if (parts.length === 0) return value
+      if (last < value.length) parts.push(value.slice(last))
+      return parts
+    }
+
+    /** Inline markdown: only minutes anchors, turned into jump buttons. */
+    const inline = (text, onJump) => {
+      text = stripAnchors(text)
+      const parts = []
+      const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
+      let last = 0
+      let match
+      let index = 0
+      while ((match = pattern.exec(text)) !== null) {
+        if (match.index > last) parts.push(text.slice(last, match.index))
+        const label = match[1]
+        const target = match[2]
+        parts.push(
+          h(
+            'button',
+            {
+              key: domKey('a', index++),
+              type: 'button',
+              onClick: () => onJump(target),
+              style: {
+                border: 'none',
+                background: 'transparent',
+                padding: 0,
+                cursor: 'pointer',
+                color: ACCENT,
+                font: 'inherit',
+                textDecoration: 'underline',
+                textUnderlineOffset: 2,
+              },
+            },
+            label,
+          ),
+        )
+        last = pattern.lastIndex
+      }
+      if (last < text.length) parts.push(text.slice(last))
+      return parts.length ? parts : text
+    }
+
+    /** Render the markdown subset the engine writes: headings, tables, bullets. */
+    const renderMarkdown = (markdown, onJump) => {
+      const lines = markdown.split('\n')
+      const out = []
+      let key = 0
+      let table = null
+      const flushTable = () => {
+        if (!table) return
+        const rows = table.filter(row => !/^\|[\s:|-]+\|$/.test(row))
+        out.push(
+          h(
+            'div',
+            { key: key++, style: { margin: '6px 0 12px' } },
+            rows.map((row, index) => {
+              const cells = row
+                .replace(/^\||\|$/g, '')
+                .split('|')
+                .map(cell => cell.trim())
+              return h(
+                'div',
+                {
+                  key: index,
+                  style: {
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))`,
+                    gap: 10,
+                    padding: '5px 8px',
+                    borderBottom: '1px solid rgba(127,127,127,.14)',
+                    fontWeight: index === 0 ? 600 : 400,
+                    fontSize: 13,
+                  },
+                },
+                cells.map((cell, cellIndex) => h('span', { key: cellIndex }, inline(cell, onJump))),
+              )
+            }),
+          ),
+        )
+        table = null
+      }
+      for (const raw of lines) {
+        const line = stripAnchors(raw).replace(/^\s+/, '').trimEnd()
+        if (line.startsWith('|')) {
+          table = table || []
+          table.push(line.trim())
+          continue
+        }
+        flushTable()
+        if (!line.trim()) {
+          out.push(h('div', { key: key++, style: { height: 6 } }))
+          continue
+        }
+        if (line.startsWith('# '))
+          out.push(
+            h(
+              'div',
+              { key: key++, style: { fontSize: 19, fontWeight: 700, margin: '4px 0 10px' } },
+              inline(line.slice(2), onJump),
+            ),
+          )
+        else if (line.startsWith('## '))
+          out.push(
+            h(
+              'div',
+              { key: key++, style: { fontSize: 15, fontWeight: 600, margin: '14px 0 6px' } },
+              inline(line.slice(3), onJump),
+            ),
+          )
+        else if (line.startsWith('### '))
+          out.push(
+            h(
+              'div',
+              { key: key++, style: { fontSize: 14, fontWeight: 600, margin: '10px 0 4px' } },
+              inline(line.slice(4), onJump),
+            ),
+          )
+        else if (line.startsWith('> '))
+          out.push(
+            h(
+              'div',
+              {
+                key: key++,
+                style: {
+                  opacity: 0.65,
+                  fontSize: 12,
+                  margin: '2px 0 10px',
+                  paddingLeft: 10,
+                  borderLeft: '2px solid rgba(127,127,127,.4)',
+                },
+              },
+              inline(line.slice(2), onJump),
+            ),
+          )
+        else if (line.startsWith('- '))
+          out.push(
+            h(
+              'div',
+              { key: key++, style: { display: 'flex', gap: 8, margin: '3px 0' } },
+              h('span', { style: { opacity: 0.5 } }, '•'),
+              h('span', null, inline(line.slice(2), onJump)),
+            ),
+          )
+        else if (line.startsWith('---'))
+          out.push(h('div', { key: key++, style: { borderTop: '1px solid rgba(127,127,127,.25)', margin: '14px 0' } }))
+        else out.push(h('div', { key: key++, style: { margin: '4px 0' } }, inline(line, onJump)))
+      }
+      flushTable()
+      return out
+    }
+
+    // ── views ──
+    // A view is a hook-free function component: it takes props and returns
+    // elements, so it owns no state and reacts only to what it is handed.
+    /** One caption row: play button, id, speaker chip, text, translations, refined. */
+    function CaptionRow({
+      t,
+      caption,
+      query,
+      highlight,
+      currentMatchId,
+      playingId,
+      speakerIds,
+      isRenaming,
+      renameValue,
+      refinedOpen,
+      onPlay,
+      onRenameInput,
+      onRenameCommit,
+      onRenameCancel,
+      onOpenSpeakerMenu,
+      onToggleRefined,
+    }) {
+      return h(
+        'div',
+        {
+          key: caption.id,
+          id: domKey('mtg', caption.id),
+          style: {
+            display: 'flex',
+            gap: 10,
+            padding: '3px 6px',
+            borderRadius: 6,
+            alignItems: 'baseline',
+            background:
+              highlight === caption.id
+                ? 'rgba(76,111,255,.22)'
+                : currentMatchId === caption.id
+                  ? 'rgba(250,204,21,.12)'
+                  : 'transparent',
+            transition: 'background .2s',
+          },
+        },
+        h(
+          'button',
+          {
+            type: 'button',
+            title: playingId === caption.id ? t('stopClip') : t('playClip'),
+            'aria-label': playingId === caption.id ? t('stopClip') : t('playClip'),
+            onClick: () => onPlay(caption),
+            style: {
+              flex: '0 0 auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              border: 'none',
+              background: 'transparent',
+              color: 'inherit',
+              font: 'inherit',
+              padding: 0,
+              cursor: 'pointer',
+              fontSize: 11,
+              fontVariantNumeric: 'tabular-nums',
+              opacity: playingId === caption.id ? 0.95 : 0.55,
+            },
+          },
+          h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '■' : '▶'),
+          fmtTime(caption.t0),
+        ),
+        h(
+          'span',
+          { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } },
+          caption.id,
+        ),
+        caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0
+          ? isRenaming
+            ? h('input', {
+                autoFocus: true,
+                list: NAME_LIST_ID,
+                value: renameValue,
+                placeholder: t('speakerPlaceholder'),
+                onChange: event => onRenameInput(event.target.value),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') void onRenameCommit()
+                  if (event.key === 'Escape') onRenameCancel()
+                },
+                onBlur: () => void onRenameCommit(),
+                style: {
+                  width: 96,
+                  height: 22,
+                  borderRadius: 7,
+                  fontSize: 11,
+                  padding: '0 6px',
+                  background: 'rgba(127,127,127,.12)',
+                  color: 'inherit',
+                  border: '1px solid rgba(127,127,127,.35)',
+                },
+              })
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  title: t('speakerHint'),
+                  onClick: event => onOpenSpeakerMenu(caption, event),
+                  style: {
+                    flex: '0 0 auto',
+                    fontSize: 11,
+                    padding: '0 7px',
+                    borderRadius: 9,
+                    cursor: 'pointer',
+                    background: 'rgba(127,127,127,.18)',
+                    border: 'none',
+                    color: 'inherit',
+                    font: 'inherit',
+                    opacity: caption.speaker == null ? 0.55 : 0.85,
+                  },
+                },
+                caption.speaker == null
+                  ? t('speakerUnknown')
+                  : caption.speakerName || t('speaker', { n: caption.speaker }),
+              )
+          : null,
+        h(
+          'div',
+          { style: { flex: 1, minWidth: 0 } },
+          h('div', null, highlightMatches(caption.text, query)),
+          ...translationLines(caption),
+          caption.refined
+            ? h(
+                'div',
+                { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => onToggleRefined(caption.id),
+                    title: t('showRefined'),
+                    'aria-label': t('showRefined'),
+                    'aria-expanded': refinedOpen,
+                    style: {
+                      ...buttonStyle,
+                      height: 19,
+                      minWidth: 22,
+                      padding: '0 5px',
+                      fontSize: 10.5,
+                      opacity: 0.7,
+                      borderColor: 'rgba(127,127,127,.25)',
+                    },
+                  },
+                  t('refinedShort'),
+                ),
+                refinedOpen
+                  ? h('div', { style: { fontSize: 13, color: '#a7f3d0', opacity: 0.95 } }, caption.refined)
+                  : null,
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** Rows are props-only, so a tick that changes nothing re-renders nothing. */
+    const MemoCaptionRow = memo(CaptionRow)
+
+    /** The caption list, or the reason there is none. */
+    function TranscriptView({ t, captions, status, renaming, showRefined, openRefined, ...row }) {
+      if (captions.length === 0) {
+        return h(
+          'div',
+          { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
+          status === 'offline' ? t('engineDown') : t('emptyTranscript'),
+        )
+      }
+      return captions.map(caption => {
+        const isRenaming = Boolean(renaming && renaming.id === caption.id)
+        return h(MemoCaptionRow, {
+          key: caption.id,
+          t,
+          caption,
+          ...row,
+          isRenaming,
+          renameValue: isRenaming ? renaming.value : '',
+          refinedOpen: Boolean(showRefined || openRefined[caption.id]),
+        })
+      })
+    }
+
+    /** The minutes of the meeting on screen, rendered from markdown. */
+    function MinutesPane({ t, minutes, viewing, onJump }) {
+      const source = viewing ? viewing.minutes : minutes
+      if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+      if (!source.trim()) {
+        return h(
+          'div',
+          { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
+          h('div', { style: { opacity: 0.7, marginBottom: 8 } }, t('minutesEmpty')),
+          h(
+            'code',
+            {
+              style: {
+                display: 'block',
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'rgba(127,127,127,.12)',
+                fontSize: 12,
+                whiteSpace: 'pre-wrap',
+              },
+            },
+            t('minutesHint'),
+          ),
+        )
+      }
+      return renderMarkdown(source, onJump)
+    }
+
+    /** Saved meetings: open one, or multi-select and delete. */
+    function HistoryPane({
+      t,
+      history,
+      viewing,
+      selected,
+      setSelected,
+      confirming,
+      setConfirming,
+      onOpen,
+      onDelete,
+      onRefresh,
+    }) {
+      if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+      if (history.length === 0)
+        return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } }, t('historyEmpty'))
+      const ids = history.map(item => item.id)
+      const picked = Object.keys(selected).filter(id => selected[id])
+      const allPicked = picked.length === ids.length
+      const toggleAll = () => {
+        if (allPicked) {
+          setSelected({})
+          return
+        }
+        const next = {}
+        for (const id of ids) next[id] = true
+        setSelected(next)
+      }
+      const pending = history.filter(item => selected[item.id])
+      return h(
+        'div',
+        null,
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
+          h(
+            'button',
+            { type: 'button', style: buttonStyle, onClick: toggleAll },
+            allPicked ? t('selectNone') : t('selectAll'),
+          ),
+          h('span', { style: { flex: 1 } }),
+          h('button', { type: 'button', style: buttonStyle, onClick: onRefresh }, t('refreshHistory')),
+          picked.length > 0 && !confirming
+            ? h(
+                'button',
+                { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) },
+                `${t('deleteSelected')} (${picked.length})`,
+              )
+            : null,
+        ),
+        confirming
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(248,113,113,.12)',
+                  border: '1px solid rgba(248,113,113,.35)',
+                  marginBottom: 8,
+                },
+              },
+              h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
+              h('span', { style: { flex: 1 } }),
+              h('button', { type: 'button', style: buttonStyle, onClick: onDelete }, t('confirm')),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
+            )
+          : null,
+        history.map(item =>
+          h(
+            'div',
+            {
+              key: item.id,
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '7px 8px',
+                borderRadius: 8,
+                borderBottom: '1px solid rgba(127,127,127,.12)',
+                background: viewing && viewing.id === item.id ? 'rgba(76,111,255,.16)' : 'transparent',
+              },
+            },
+            h('input', {
+              type: 'checkbox',
+              checked: !!selected[item.id],
+              'aria-label': t('selectMeeting'),
+              onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => onOpen(item.id),
+                style: {
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  font: 'inherit',
+                  flex: 1,
+                  padding: 0,
+                },
+              },
+              h(
+                'div',
+                { style: { fontSize: 13 } },
+                (() => {
+                  const when = item.startedAt ? new Date(item.startedAt) : null
+                  if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
+                  return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
+                })(),
+              ),
+              h(
+                'div',
+                { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
+                t('segments', { n: item.captions }) +
+                  (item.durationSeconds ? ` · ${fmtTime(item.durationSeconds)}` : ''),
+              ),
+            ),
+            h(
+              'span',
+              { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
+              item.recutOf
+                ? h(
+                    'span',
+                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } },
+                    t('recutTag'),
+                  )
+                : null,
+              item.minutes
+                ? h(
+                    'span',
+                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                    t('badgeMinutes'),
+                  )
+                : null,
+              item.refined
+                ? h(
+                    'span',
+                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                    t('badgeRefined'),
+                  )
+                : null,
+              item.diarization
+                ? h(
+                    'span',
+                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                    t('badgeSpeaker'),
+                  )
+                : null,
+            ),
+          ),
+        ),
+      )
+    }
+
+    /** The speaker popover: rename, reassign this caption, or merge speakers. */
+    function SpeakerMenu({ t, menu, speakerIds, lookupSpeakerName, onClose, onAssign, onMerge, onRename }) {
+      if (!menu) return null
+      const current = menu.speaker
+      const close = onClose
+      const menuRow = (label, children) =>
+        h(
+          'div',
+          {
+            style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 },
+          },
+          h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label),
+          ...children,
+        )
+      const chips = speakerIds.map(id =>
+        smallButton(id === current ? `[${id}]` : String(id), () => onAssign(menu.id, id), domKey('assign', id)),
+      )
+      return h(
+        React.Fragment,
+        null,
+        h('div', { style: { position: 'fixed', inset: 0, zIndex: 30 }, onMouseDown: close }),
+        h(
+          'div',
+          {
+            style: {
+              position: 'fixed',
+              left: menu.x,
+              top: menu.y,
+              zIndex: 31,
+              width: 250,
+              padding: '8px 10px 10px',
+              borderRadius: 10,
+              fontSize: 12,
+              color: '#f2f3f5',
+              background: '#1e222c',
+              border: '1px solid rgba(255,255,255,.16)',
+              boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h(
+              'span',
+              { style: { fontSize: 12, fontWeight: 600 } },
+              current == null ? t('speakerUnknown') : lookupSpeakerName(current) || t('speaker', { n: current }),
+            ),
+            h('span', { style: { flex: 1 } }),
+            h(
+              'button',
+              {
+                type: 'button',
+                title: t('close'),
+                'aria-label': t('close'),
+                onClick: close,
+                style: {
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#9aa4b2',
+                  cursor: 'pointer',
+                  fontSize: 14,
+                  padding: 0,
+                  lineHeight: 1,
+                },
+              },
+              '×',
+            ),
+          ),
+          current != null
+            ? h(
+                'div',
+                { style: { marginTop: 6 } },
+                smallButton(t('renameSpeaker'), () => onRename(menu.id, current, lookupSpeakerName(current)), 'rename'),
+              )
+            : null,
+          menuRow(t('speakerAssign'), [
+            ...chips,
+            smallButton(t('speakerNew'), () => onAssign(menu.id, 'new'), 'new'),
+            current != null ? smallButton(t('speakerClear'), () => onAssign(menu.id, 'none'), 'clear') : null,
+          ]),
+          current != null && speakerIds.filter(id => id !== current).length > 0
+            ? menuRow(
+                t('speakerMerge', { name: lookupSpeakerName(current) || t('speaker', { n: current }) }),
+                speakerIds
+                  .filter(id => id !== current)
+                  .map(id => smallButton(t('speaker', { n: id }), () => onMerge(current, id), domKey('merge', id))),
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** Whether this tab and meeting offer any per-meeting action at all. */
+    const hasMeetingActions = (tab, captions) => tab !== 'history' && captions.length > 0
+
+    /** Only the actions that belong to the tab on screen. */
+    function MeetingActions({
+      t,
+      tab,
+      state,
+      captions,
+      viewing,
+      recording,
+      supportsDiarize,
+      speakerIds,
+      confirmDiarizeDelete,
+      setConfirmDiarizeDelete,
+      retranslate,
+      retranslateActive,
+      onDiarize,
+      onDeleteDiarization,
+      onRefine,
+      onRecut,
+      onStartRetranslate,
+      onCopyTranscript,
+      onRequestMinutes,
+      onRefreshMinutes,
+      onCopyMinutes,
+    }) {
+      if (!hasMeetingActions(tab, captions)) return null
+      const buttons = []
+      if (tab === 'transcript') {
+        const busy = state.diarizing || state.refining
+        const canDiarize = !recording && supportsDiarize && !busy
+        const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
+        if (canDiarize) {
+          buttons.push(
+            actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), onDiarize, { key: 'diarize' }),
+          )
+        }
+        if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
+          if (confirmDiarizeDelete) {
+            buttons.push(
+              h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')),
+            )
+            buttons.push(actionButton(t('confirm'), onDeleteDiarization, { key: 'confirm' }))
+            buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
+          } else {
+            buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
+          }
+        }
+        if (canRefine) buttons.push(actionButton(t('refineNow'), onRefine, { key: 'refine' }))
+        // A re-cut reads the saved audio and writes a second meeting, so it
+        // only makes sense once the recording has stopped.
+        if (!recording) {
+          buttons.push(
+            actionButton(state.recutting ? t('recutting') : t('recut'), onRecut, {
+              key: 'recut',
+              disabled: !!state.recutting,
+              title: t('recutHint'),
+            }),
+          )
+        }
+        // Retranslation is manual by design: it is the only way a finished
+        // meeting gains a language added later, or gets a better pass.
+        if (!recording) {
+          buttons.push(
+            actionButton(
+              retranslateActive
+                ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
+                : t('retranslate'),
+              () => void onStartRetranslate(),
+              { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
+            ),
+          )
+        }
+        buttons.push(actionButton(t('copy'), onCopyTranscript, { key: 'copy' }))
+      } else if (tab === 'minutes') {
+        buttons.push(
+          actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
+            key: 'generate',
+            disabled: !!state.minutesGenerating,
+          }),
+        )
+        buttons.push(actionButton(t('refresh'), onRefreshMinutes, { key: 'refresh' }))
+        buttons.push(actionButton(t('copy'), onCopyMinutes, { key: 'copy' }))
+      }
+      if (buttons.length === 0) return null
+      return h(React.Fragment, null, ...buttons)
+    }
+
+    /** Progress, warnings and errors: one slim line, only when there is something to say. */
+    function StatusStrip({
+      t,
+      state,
+      recording,
+      tab,
+      speakerNote,
+      recutNote,
+      retranslateNote,
+      minutesHint,
+      failedTranslations,
+      failedDetail,
+      pendingTranslations,
+      missingTranslations,
+      retranslate,
+      retranslateActive,
+      onRetryTranslations,
+      onCancelRetranslate,
+      onStartRetranslate,
+    }) {
+      const busy = state.diarizing || state.refining
+      const minutesTab = tab === 'minutes'
+      const items = []
+      if (state.diarizing) {
+        items.push(
+          h(
+            'span',
+            { key: 'diarizing', style: { color: '#f59e0b' } },
+            state.diarizeProgress && state.diarizeProgress.total > 0
+              ? t('diarizingProgress', {
+                  n: Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100)),
+                })
+              : t('diarizing'),
+          ),
+        )
+      }
+      if (!state.diarizing && state.speakerQuality && state.speakerQuality.rejected) {
+        items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
+      }
+      if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
+      if (state.recutting) {
+        const percent = (state.recutProgress && state.recutProgress.percent) || 0
+        items.push(h('span', { key: 'recut', style: { color: '#38bdf8' } }, t('recutting') + ` ${percent}%`))
+      }
+      if (recutNote) items.push(h('span', { key: 'recut-note', style: { color: '#fbbf24' } }, recutNote))
+      if (state.refining) {
+        items.push(
+          h(
+            'span',
+            { key: 'refining', style: { color: '#38bdf8' } },
+            t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 }),
+          ),
+        )
+      }
+      if (!busy && state.skipped && state.skipped.code !== 'off') {
+        items.push(
+          h(
+            'span',
+            { key: 'skipped', style: { opacity: 0.6 } },
+            t('skipped', { reason: skippedReason(t, state.skipped) }),
+          ),
+        )
+      }
+      if (!recording && failedTranslations > 0) {
+        items.push(
+          h(
+            'span',
+            {
+              key: 'failed',
+              style: { color: '#f87171' },
+              title: failedDetail
+                .map(
+                  item =>
+                    `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`,
+                )
+                .join('\n'),
+            },
+            t('translatingFailed', { n: failedTranslations }),
+          ),
+        )
+        items.push(
+          h(
+            'button',
+            { key: 'retry', type: 'button', style: buttonStyle, onClick: onRetryTranslations },
+            t('retryTranslate'),
+          ),
+        )
+      }
+      if (!recording && pendingTranslations > 0) {
+        items.push(
+          h(
+            'span',
+            { key: 'pending', style: { color: '#fbbf24' } },
+            t('translatingPending', { n: pendingTranslations }),
+          ),
+        )
+      }
+      // Manual retranslation: progress, the remaining gaps, and its failures.
+      if (retranslateActive) {
+        items.push(
+          h(
+            'span',
+            { key: 'retranslate-run', style: { color: '#38bdf8' } },
+            t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 }),
+          ),
+        )
+        items.push(
+          h(
+            'button',
+            { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: onCancelRetranslate },
+            t('retranslateCancel'),
+          ),
+        )
+      }
+      if (!retranslateActive && missingTranslations > 0) {
+        items.push(
+          h(
+            'span',
+            {
+              key: 'missing',
+              style: { color: '#fbbf24' },
+              title: t('retranslateHint'),
+            },
+            t('retranslateMissing', { n: missingTranslations }),
+          ),
+        )
+        if (!recording) {
+          items.push(
+            h(
+              'button',
+              {
+                key: 'retranslate',
+                type: 'button',
+                style: buttonStyle,
+                onClick: () => void onStartRetranslate(),
+              },
+              t('retranslate'),
+            ),
+          )
+        }
+      }
+      if (!retranslateActive && retranslate && (retranslate.failed || 0) > 0) {
+        items.push(
+          h(
+            'span',
+            {
+              key: 'retranslate-failed',
+              style: { color: '#f87171' },
+              title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
+            },
+            t('retranslateFailed', { n: retranslate.failed }),
+          ),
+        )
+      }
+      if (retranslateNote) {
+        items.push(h('span', { key: 'retranslate-note', style: { color: '#f87171' } }, retranslateNote))
+      }
+      if (minutesTab && minutesHint) {
+        items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
+      }
+      if (items.length === 0) return null
+      return h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '6px 20px',
+            borderBottom: '1px solid rgba(127,127,127,.12)',
+            background: 'rgba(127,127,127,.04)',
+            fontSize: 12,
+          },
+        },
+        ...items,
+      )
+    }
+
+    /** The page toolbar: identity · tabs · this meeting · global. */
+    function MeetingToolbar({
+      t,
+      tab,
+      onSelectTab,
+      state,
+      recording,
+      captions,
+      viewing,
+      onBackToCurrent,
+      recutPair,
+      onOpenMeeting,
+      showRefined,
+      onSetShowRefined,
+      control,
+      onOpenSettings,
+    }) {
+      return h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '10px 20px',
+            borderBottom: '1px solid rgba(127,127,127,.2)',
+            flexWrap: 'wrap',
+          },
+        },
+        h('span', {
+          style: {
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            flex: '0 0 auto',
+            background: recording ? '#22c55e' : '#94a3b8',
+          },
+        }),
+        h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
+        h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
+        viewing
+          ? h(
+              React.Fragment,
+              null,
+              h('span', { style: { fontSize: 12, opacity: 0.75 } }, `${t('viewingHistory')} ${viewing.id}`),
+              h('button', { type: 'button', style: buttonStyle, onClick: onBackToCurrent }, t('backToCurrent')),
+            )
+          : null,
+        recutPair
+          ? h(
+              'button',
+              {
+                type: 'button',
+                style: buttonStyle,
+                title: t('recutHint'),
+                onClick: () => void onOpenMeeting(recutPair.id),
+              },
+              recutPair.label,
+            )
+          : null,
+        recording && state.remoteAudioPort
+          ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
+          : null,
+        divider(),
+        pageTabButton({
+          label: t('transcript'),
+          value: 'transcript',
+          active: tab === 'transcript',
+          onSelect: onSelectTab,
+        }),
+        pageTabButton({ label: t('minutes'), value: 'minutes', active: tab === 'minutes', onSelect: onSelectTab }),
+        pageTabButton({ label: t('history'), value: 'history', active: tab === 'history', onSelect: onSelectTab }),
+        h('span', { style: { flex: 1 } }),
+        h(
+          'label',
+          {
+            style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
+          },
+          h('input', {
+            type: 'checkbox',
+            checked: showRefined,
+            onChange: event => onSetShowRefined(event.target.checked),
+          }),
+          t('showRefined'),
+        ),
+        viewing
+          ? null
+          : recording
+            ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
+            : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
+        h(
+          'button',
+          {
+            type: 'button',
+            style: buttonStyle,
+            title: t('settings'),
+            onClick: onOpenSettings,
+          },
+          `⚙ ${t('settings')}`,
+        ),
+      )
+    }
+
+    /** Second row: the transcript search and the actions for the meeting on screen. */
+    function MeetingSearchRow({
+      t,
+      showSearch,
+      search,
+      query,
+      occurrences,
+      safeMatchIndex,
+      onSearch,
+      onStep,
+      onClear,
+      actions,
+    }) {
+      return h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '8px 20px',
+            borderBottom: '1px solid rgba(127,127,127,.12)',
+          },
+        },
+        showSearch
+          ? h(
+              React.Fragment,
+              null,
+              h('input', {
+                type: 'text',
+                value: search,
+                placeholder: t('searchPlaceholder'),
+                onChange: event => onSearch(event.target.value),
+                onKeyDown: event => {
+                  if (event.nativeEvent && event.nativeEvent.isComposing) return
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    onStep(event.shiftKey ? -1 : 1)
+                  }
+                  if (event.key === 'Escape') onSearch('')
+                },
+                style: {
+                  width: 240,
+                  height: 26,
+                  borderRadius: 7,
+                  fontSize: 12,
+                  padding: '0 8px',
+                  background: 'rgba(127,127,127,.10)',
+                  color: 'inherit',
+                  border: '1px solid rgba(127,127,127,.3)',
+                },
+              }),
+              query
+                ? h(
+                    'span',
+                    { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
+                    occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
+                  )
+                : null,
+              query
+                ? actionButton('◀', () => onStep(-1), {
+                    key: 'prev',
+                    title: t('searchPrev'),
+                    ariaLabel: t('searchPrev'),
+                  })
+                : null,
+              query
+                ? actionButton('▶', () => onStep(1), {
+                    key: 'next',
+                    title: t('searchNext'),
+                    ariaLabel: t('searchNext'),
+                  })
+                : null,
+              query
+                ? actionButton('×', () => onSearch(''), {
+                    key: 'clear',
+                    title: t('searchClear'),
+                    ariaLabel: t('searchClear'),
+                  })
+                : null,
+            )
+          : null,
+        showSearch && actions ? divider() : null,
+        actions,
+        h('span', { style: { flex: 1 } }),
+      )
+    }
+
+    /** Footer: the engine address, the open folder and the overlay state. */
+    function PageFooter({ t, state }) {
+      return h(
+        'div',
+        {
+          style: {
+            padding: '6px 20px',
+            borderTop: '1px solid rgba(127,127,127,.2)',
+            fontSize: 11,
+            opacity: 0.55,
+            display: 'flex',
+            gap: 14,
+          },
+        },
+        h('span', null, t('engineLabel', { port: PORT })),
+        state.dir ? h('span', null, String(state.dir).split(/[\\/]/).pop()) : null,
+        h('span', null, t('overlayOn')),
+      )
+    }
+
+    /** Settings dialog shell: backdrop, panel, header, tab bar and the active tab. */
+    function SettingsDialog({
+      t,
+      settings,
+      settingsTab,
+      onSelectTab,
+      onClose,
+      state,
+      targets,
+      onToggleTarget,
+      onPatch,
+      downloadNote,
+      onDownload,
+      nameBook,
+      onRemoveName,
+      speakerIds,
+      lookupSpeakerName,
+      speakerCountText,
+      onMergeSpeaker,
+      modelInstalled,
+    }) {
+      return h(
+        'div',
+        {
+          style: {
+            position: 'absolute',
+            inset: 0,
+            zIndex: 20,
+            background: 'rgba(8,10,16,.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+          onMouseDown: event => {
+            if (event.target === event.currentTarget) onClose()
+          },
+          role: 'presentation',
+        },
+        h(
+          'div',
+          {
+            style: {
+              width: 'min(600px, 92%)',
+              maxHeight: '84%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: '#1e222c',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.16)',
+              borderRadius: 14,
+              boxShadow: '0 24px 70px rgba(0,0,0,.55)',
+            },
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': t('settings'),
+            onKeyDown: event => {
+              if (event.key === 'Escape') onClose()
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
+            h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
+            h('span', { style: { flex: 1 } }),
+            h('button', { type: 'button', style: buttonStyle, autoFocus: true, onClick: onClose }, t('close')),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
+            settingsTabButton({
+              id: 'models',
+              label: t('tabModels'),
+              active: settingsTab === 'models',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
+              id: 'minutes',
+              label: t('tabMinutes'),
+              active: settingsTab === 'minutes',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
+              id: 'translate',
+              label: t('tabTranslate'),
+              active: settingsTab === 'translate',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
+              id: 'speakers',
+              label: t('tabSpeakers'),
+              active: settingsTab === 'speakers',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
+              id: 'overlay',
+              label: t('tabOverlay'),
+              active: settingsTab === 'overlay',
+              onSelect: onSelectTab,
+            }),
+          ),
+          h(
+            'div',
+            { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
+            settingsTab === 'models'
+              ? h(SettingsModels, { t, settings, state, onPatch, downloadNote, onDownload, modelInstalled })
+              : null,
+            settingsTab === 'minutes' ? h(SettingsMinutes, { t, settings, state, onPatch }) : null,
+            settingsTab === 'translate'
+              ? h(SettingsTranslate, { t, settings, state, targets, onToggleTarget, onPatch })
+              : null,
+            settingsTab === 'overlay' ? h(SettingsOverlay, { t, settings, onPatch }) : null,
+            settingsTab === 'speakers'
+              ? h(SettingsSpeakers, {
+                  t,
+                  settings,
+                  onPatch,
+                  nameBook,
+                  onRemoveName,
+                  speakerIds,
+                  lookupSpeakerName,
+                  speakerCountText,
+                  onMergeSpeaker,
+                })
+              : null,
+          ),
+        ),
+      )
+    }
+
+    /** The models tab: download state and the four local models. */
+    function SettingsModels({ t, settings, state, onPatch, downloadNote, onDownload, modelInstalled }) {
+      const progress =
+        state.download && state.download.active
+          ? state.download.total > 0
+            ? Math.round((state.download.received / state.download.total) * 100) + '%'
+            : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB'
+          : null
+      const offline = state.status === 'offline'
+      return h(
+        React.Fragment,
+        null,
+        section(t('modelsTitle')),
+        modelRow({
+          t,
+          modelKey: 'core',
+          label: t('modelCore'),
+          size: '232 MB',
+          installed: modelInstalled('core'),
+          offline,
+          onDownload,
+        }),
+        modelRow({
+          t,
+          modelKey: 'diarization',
+          label: t('modelDiarization'),
+          size: '34 MB',
+          installed: modelInstalled('diarization'),
+          offline,
+          onDownload,
+        }),
+        modelRow({
+          t,
+          modelKey: 'segmentation',
+          label: t('modelSegmentation'),
+          size: '6 MB',
+          installed: modelInstalled('segmentation'),
+          offline,
+          onDownload,
+        }),
+        modelRow({
+          t,
+          modelKey: 'whisper',
+          label: t('modelWhisper'),
+          size: '570 MB',
+          installed: modelInstalled('whisper'),
+          offline,
+          onDownload,
+        }),
+        progress !== null
+          ? h(
+              'div',
+              { style: { fontSize: 12, marginTop: 8 } },
+              `${t('downloading')} ${state.download.label || ''} ${progress}`,
+            )
+          : null,
+        downloadNote ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote) : null,
+        section(t('meetingLanguage')),
+        field(
+          t('meetingLanguage'),
+          h(
+            'select',
+            {
+              value: settings.meetingLanguage || 'auto',
+              onChange: event => void onPatch({ meetingLanguage: event.target.value }),
+              style: selectStyle,
+            },
+            languageOptions(t('meetingLanguageAuto')),
+          ),
+        ),
+        section(t('behavior')),
+        field(
+          t('refineMax'),
+          numberInput(settings.refineMaxMinutes ?? 30, 1, 5, 240, value => void onPatch({ refineMaxMinutes: value })),
+        ),
+        field(
+          t('threadsLabel'),
+          numberInput(settings.threads ?? 14, 1, 1, 32, value => void onPatch({ threads: value })),
+        ),
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.remoteMeeting === true,
+            onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
+          }),
+          t('remoteMeetingLabel'),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
+      )
+    }
+
+    /** The minutes tab: auto-generation, language, model and the extra prompt. */
+    function SettingsMinutes({ t, settings, state, onPatch }) {
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.autoMinutes !== false,
+            onChange: event => void onPatch({ autoMinutes: event.target.checked }),
+          }),
+          t('autoMinutes'),
+        ),
+        field(
+          t('minutesLanguage'),
+          h(
+            'select',
+            {
+              value: settings.minutesLanguage || 'auto',
+              onChange: event => void onPatch({ minutesLanguage: event.target.value }),
+              style: selectStyle,
+            },
+            languageOptions(t('autoLanguage')),
+          ),
+        ),
+        state.llmRoutes && state.llmRoutes.length > 0
+          ? h(
+              React.Fragment,
+              null,
+              field(
+                t('minutesModel'),
+                modelSelect({
+                  t,
+                  value: settings.minutesModel || 'auto',
+                  settingKey: 'minutesModel',
+                  routes: state.llmRoutes,
+                  onPatch,
+                }),
+              ),
+              effortRow({
+                t,
+                label: t('minutesEffort'),
+                hint: t('minutesEffortHint'),
+                settingKey: 'minutesEffort',
+                value: settings.minutesEffort || 'auto',
+                onPatch,
+              }),
+            )
+          : null,
+        h(
+          'div',
+          { style: { marginTop: 10 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+            h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('minutesPromptLabel')),
+            h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
+          ),
+          h('textarea', {
+            defaultValue: settings.minutesPrompt ?? '',
+            placeholder: t('minutesPromptPlaceholder'),
+            rows: 8,
+            onBlur: event => void onPatch({ minutesPrompt: event.target.value }),
+            style: {
+              width: '100%',
+              boxSizing: 'border-box',
+              resize: 'vertical',
+              minHeight: 120,
+              borderRadius: 7,
+              fontSize: 12,
+              padding: '6px 8px',
+              lineHeight: 1.5,
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
+            },
+          }),
+        ),
+      )
+    }
+
+    /** The translation tab: targets, the live model, and the retranslation job. */
+    function SettingsTranslate({ t, settings, state, targets, onToggleTarget, onPatch }) {
+      return h(
+        React.Fragment,
+        null,
+        section(t('translateTargets')),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 6 } },
+          ...LANGS.map(lang =>
+            h(
+              'button',
+              {
+                key: lang.code,
+                type: 'button',
+                onClick: () => onToggleTarget(lang.code),
+                style: {
+                  ...buttonStyle,
+                  minWidth: 40,
+                  border: `1px solid ${targets.includes(lang.code) ? ACCENT : 'rgba(127,127,127,.3)'}`,
+                  background: targets.includes(lang.code) ? 'rgba(76,111,255,.18)' : 'transparent',
+                },
+              },
+              lang.short,
+            ),
+          ),
+        ),
+        state.llmRoutes && state.llmRoutes.length > 0
+          ? h(
+              React.Fragment,
+              null,
+              section(t('tabTranslate')),
+              field(
+                t('translateModel'),
+                modelSelect({
+                  t,
+                  value: settings.translateModel || 'auto',
+                  settingKey: 'translateModel',
+                  routes: state.llmRoutes,
+                  onPatch,
+                }),
+              ),
+              effortRow({
+                t,
+                label: t('translateEffort'),
+                hint: t('translateEffortHint'),
+                settingKey: 'translateEffort',
+                value: settings.translateEffort || 'off',
+                onPatch,
+              }),
+              contextRow({
+                t,
+                label: t('translateContext'),
+                hint: t('translateContextHint'),
+                settingKey: 'translateContext',
+                value: settings.translateContext ?? 2,
+                onPatch,
+              }),
+              // A language added here is not backfilled: the lines spoken
+              // before it existed are left to the retranslation button.
+              section(t('retranslate')),
+              h('div', { style: { fontSize: 11, color: '#7f8896', marginBottom: 8 } }, t('retranslateHint')),
+              field(
+                t('retranslateModel'),
+                modelSelect({
+                  t,
+                  value: settings.retranslateModel || 'auto',
+                  settingKey: 'retranslateModel',
+                  routes: state.llmRoutes,
+                  onPatch,
+                }),
+              ),
+              effortRow({
+                t,
+                label: t('retranslateEffort'),
+                hint: t('retranslateEffortHint'),
+                settingKey: 'retranslateEffort',
+                value: settings.retranslateEffort || 'auto',
+                onPatch,
+              }),
+              field(
+                t('retranslateBudget'),
+                numberInput(
+                  settings.retranslateBudget ?? 8000,
+                  500,
+                  500,
+                  32000,
+                  value => void onPatch({ retranslateBudget: value }),
+                  true,
+                ),
+              ),
+              h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158 } }, t('retranslateBudgetHint')),
+            )
+          : null,
+      )
+    }
+
+    /** The overlay tab: size, line count and whether it can be dragged. */
+    function SettingsOverlay({ t, settings, onPatch }) {
+      return h(
+        React.Fragment,
+        null,
+        field(
+          t('overlayScaleLabel'),
+          numberInput(settings.overlayScale ?? 1, 0.1, 0.6, 1.5, value => void onPatch({ overlayScale: value })),
+        ),
+        field(
+          t('overlayLinesLabel'),
+          numberInput(settings.overlayLines ?? 3, 1, 2, 5, value => void onPatch({ overlayLines: value })),
+        ),
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.overlayDrag === true,
+            onChange: event => void onPatch({ overlayDrag: event.target.checked }),
+          }),
+          t('overlayDragLabel'),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
+      )
+    }
+
+    /** The speakers tab: expected count, per-speaker merge, and the name book. */
+    function SettingsSpeakers({
+      t,
+      settings,
+      onPatch,
+      nameBook,
+      onRemoveName,
+      speakerIds,
+      lookupSpeakerName,
+      speakerCountText,
+      onMergeSpeaker,
+    }) {
+      return h(
+        React.Fragment,
+        null,
+        h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
+          numberInput(settings.expectedSpeakers ?? 0, 1, 0, 20, value => void onPatch({ expectedSpeakers: value })),
+          h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
+        ),
+        section(t('tabSpeakers')),
+        speakerIds.length === 0
+          ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
+          : speakerIds.map(speaker =>
+              h(
+                'div',
+                {
+                  key: domKey('sp', speaker),
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '4px 0',
+                    fontSize: 12.5,
+                  },
+                },
+                h('span', { style: { minWidth: 96 } }, lookupSpeakerName(speaker) || t('speaker', { n: speaker })),
+                h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
+                h('span', { style: { flex: 1 } }),
+                speakerIds.length > 1
+                  ? h(
+                      'select',
+                      {
+                        value: '',
+                        onChange: event => {
+                          const target = Number(event.target.value)
+                          if (target > 0) void onMergeSpeaker(speaker, target)
+                        },
+                        style: { ...selectStyle, height: 24, fontSize: 11 },
+                      },
+                      h(
+                        'option',
+                        { value: '', style: { background: '#1e222c' } },
+                        t('speakerMerge', { name: lookupSpeakerName(speaker) || speaker }),
+                      ),
+                      speakerIds
+                        .filter(other => other !== speaker)
+                        .map(other =>
+                          h(
+                            'option',
+                            {
+                              key: other,
+                              value: String(other),
+                              style: { background: '#1e222c' },
+                            },
+                            t('speaker', { n: other }),
+                          ),
+                        ),
+                    )
+                  : null,
+              ),
+            ),
+        section(t('nameBook')),
+        h(
+          'div',
+          { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+          nameBook.length === 0
+            ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
+            : nameBook.map(name =>
+                h(
+                  'span',
+                  {
+                    key: name,
+                    style: {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      fontSize: 12,
+                      padding: '2px 8px',
+                      borderRadius: 9,
+                      background: 'rgba(255,255,255,.08)',
+                    },
+                  },
+                  name,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      title: t('removeName'),
+                      'aria-label': t('removeName'),
+                      onClick: () => void onRemoveName(name),
+                      style: {
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#9aa4b2',
+                        cursor: 'pointer',
+                        fontSize: 13,
+                        lineHeight: 1,
+                        padding: 0,
+                      },
+                    },
+                    '×',
+                  ),
+                ),
+              ),
+        ),
+      )
+    }
+
+    // ── hooks ──
+    // Every hook below is called unconditionally, in a fixed order: the offline
+    // render test drives one render pass with a React stub that indexes hooks by
+    // call order, so a conditional or reordered hook breaks it.
+
+    /** Copy text; resolves false when the clipboard refuses (no permission, no API). */
+    const writeClipboard = async text => {
+      if (!text || !navigator.clipboard) return false
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    /** Engine settings, the derived translation targets, and the one writer. */
+    function useSettings() {
       const [settings, setSettings] = React.useState({
         autoMinutes: true,
         refineMaxMinutes: 30,
         translateTo: [],
       })
-      const [highlight, setHighlight] = React.useState(null)
-      const [showRefined, setShowRefined] = React.useState(false)
-      const [showSettings, setShowSettings] = React.useState(false)
-      const [settingsTab, setSettingsTab] = React.useState('models')
-      const [downloadNote, setDownloadNote] = React.useState(null)
-      const [history, setHistory] = React.useState(null)
-      const [selected, setSelected] = React.useState({})
-      const [viewing, setViewing] = React.useState(null)
-      const [confirming, setConfirming] = React.useState(false)
-      const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
-      const [speakerNote, setSpeakerNote] = React.useState('')
-      // The re-cut runs in the engine, which reports progress through /state; the
-      // page only needs somewhere to put the result line.
-      const [recutNote, setRecutNote] = React.useState('')
-      const [speakerMenu, setSpeakerMenu] = React.useState(null)
-      const [renaming, setRenaming] = React.useState(null)
-      const [nameBook, setNameBook] = React.useState([])
-      const [openRefined, setOpenRefined] = React.useState({})
-      const [playingId, setPlayingId] = React.useState(null)
-      const [search, setSearch] = React.useState('')
-      const [matchIndex, setMatchIndex] = React.useState(0)
-      const listRef = React.useRef(null)
-      const audioRef = React.useRef(null)
-      /** Pending `jump()` timers, cleared when the page goes away. */
-      const jumpTimers = React.useRef([])
-      // ── derived view data ──
-      const recording = state.status === 'recording'
-      const captions = viewing ? viewing.captions : state.captions || []
-      // A re-cut is a meeting of its own, so the way back to the other version is
-      // a meeting switch rather than a mode inside one transcript.
-      const currentMeetingId = viewing ? viewing.id : state.dir ? String(state.dir).split(/[\\/]/).pop() : null
-      const recutPair = (() => {
-        if (!currentMeetingId) return null
-        const source = viewing && viewing.recutOf
-        if (source) return { id: source, label: t('openOriginal') }
-        const derived = (history || []).find(meeting => meeting.recutOf === currentMeetingId)
-        return derived ? { id: derived.id, label: t('openRecut') } : null
-      })()
-      const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort(
-        (a, b) => a - b,
-      )
-      /**
-       * One scan per render instead of one per caption row: the first name given
-       * to a speaker, and how many captions that speaker owns.
-       */
-      const speakerIndex = new Map()
-      for (const caption of captions) {
-        if (caption.speaker == null) continue
-        const entry = speakerIndex.get(caption.speaker) ?? { name: '', count: 0 }
-        entry.count += 1
-        if (!entry.name && caption.speakerName) entry.name = caption.speakerName
-        speakerIndex.set(caption.speaker, entry)
-      }
-      const lookupSpeakerName = speaker => speakerIndex.get(speaker)?.name ?? ''
-      const speakerCountText = speaker => t('segments', { n: speakerIndex.get(speaker)?.count ?? 0 })
-      // An engine from before the manual-separation change has no /diarize route,
-      // and one built without the model reports diarization: false.
-      const supportsDiarize = state.diarizationRev !== undefined && state.diarization !== false
-      /** Whether the engine reports a downloaded model for `name`. */
-      const modelInstalled = name => state.models?.[name] === true
-      /** Transcript search: one entry per occurrence, in reading order. */
-      const query = search.trim().toLowerCase()
-      const occurrences = []
-      if (query) {
-        for (const caption of captions) {
-          const text = String(caption.text || '').toLowerCase()
-          let at = text.indexOf(query)
-          while (at >= 0) {
-            occurrences.push({ id: caption.id, at })
-            at = text.indexOf(query, at + query.length)
-          }
-        }
-      }
-      const safeMatchIndex = occurrences.length > 0 ? Math.min(matchIndex, occurrences.length - 1) : 0
-      const currentMatchId = occurrences.length > 0 ? occurrences[safeMatchIndex].id : null
-      const targets = Array.isArray(settings.translateTo)
-        ? settings.translateTo
-        : settings.translateTo && settings.translateTo !== 'off'
-          ? [settings.translateTo]
-          : []
-
-      // Translation progress over the whole meeting, as reported by the engine.
-      const translation = state.translation && typeof state.translation === 'object' ? state.translation : null
-      const failedTranslations = translation && typeof translation.failed === 'number' ? translation.failed : 0
-      const failedDetail = translation && Array.isArray(translation.failedItems) ? translation.failedItems : []
-      const statusTargets = Array.isArray(state.translateTo) ? state.translateTo : targets
-
-      const pendingTranslations =
-        !recording && !viewing && statusTargets.length > 0
-          ? translation && typeof translation.waiting === 'number'
-            ? translation.waiting
-            : (state.captions || []).reduce((count, caption) => {
-                const map = caption.translations || {}
-                const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
-                return count + (missing ? 1 : 0)
-              }, 0)
-          : 0
-
-      // Manual retranslation: its own job, model and progress. The engine owns the
-      // state so a page reload does not lose the run.
-      const retranslate = state.retranslate && typeof state.retranslate === 'object' ? state.retranslate : null
-      const retranslateActive = Boolean(retranslate && retranslate.active)
-      const [retranslateNote, setRetranslateNote] = React.useState('')
-      /**
-       * What the retranslation button would cover: a line is missing when any
-       * current target is absent, whichever language was added when. Counted on
-       * the meeting on screen, which may be a saved one rather than the live one.
-       */
-      const countMissing = list =>
-        (Array.isArray(list) ? list : []).reduce((count, caption) => {
-          const map = caption.translations || {}
-          const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
-          return count + (missing ? 1 : 0)
-        }, 0)
-      const missingTranslations =
-        viewing || !translation
-          ? countMissing(captions)
-          : typeof translation.missing === 'number'
-            ? translation.missing
-            : countMissing(captions)
-
-      const reasonText = skipped => {
-        if (!skipped) return ''
-        if (skipped.code === 'off') return t('reasonOff')
-        if (skipped.code === 'no-model') return t('reasonNoModel')
-        if (skipped.code === 'too-long') return t('reasonTooLong', { minutes: skipped.minutes, max: skipped.max })
-        return t('reasonFailed')
-      }
-
-      // ── loaders ──
-      const loadMinutes = React.useCallback(async () => {
-        const value = await getJson('/minutes')
-        const text = (value && value.minutes) || ''
-        setMinutes(text)
-        return text
-      }, [])
-
-      // ── effects ──
       React.useEffect(() => {
         void getJson('/settings').then(value => {
           if (value) setSettings(value)
         })
       }, [])
-
-      // The name book feeds the rename datalist; it is fetched once per page.
-      React.useEffect(() => {
-        void loadRegistry()
-      }, [])
-
-      React.useEffect(() => {
-        if (tab === 'history') void loadHistory()
-      }, [tab])
-
-      // Keep the minutes tab live while auto-generation runs.
-      React.useEffect(() => {
-        if (tab !== 'minutes' || viewing) return undefined
-        void loadMinutes()
-        const id = setInterval(() => {
-          void loadMinutes()
-        }, 3000)
-        return () => clearInterval(id)
-      }, [tab, loadMinutes])
-
-      React.useEffect(() => {
-        const node = listRef.current
-        // While a search is active the view follows the matches, not the tail.
-        if (node && tab === 'transcript' && !query) node.scrollTop = node.scrollHeight
-      }, [captions.length, tab])
-
-      React.useEffect(() => {
-        if (!query || occurrences.length === 0) return
-        const node = document.getElementById(domKey('mtg', occurrences[safeMatchIndex].id))
-        if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      }, [matchIndex, query])
-
-      // ── actions ──
+      const targets = Array.isArray(settings.translateTo)
+        ? settings.translateTo
+        : settings.translateTo && settings.translateTo !== 'off'
+          ? [settings.translateTo]
+          : []
       const patchSettings = async patch => {
         setSettings(previous => ({ ...previous, ...patch }))
         try {
@@ -1317,198 +3093,94 @@ window.__ModuleLoader__.load({
           setSettings(await response.json())
         } catch {}
       }
-
       const toggleTarget = lang => {
         const next = targets.includes(lang) ? targets.filter(item => item !== lang) : [...targets, lang]
         void patchSettings({ translateTo: next })
       }
+      return { settings, targets, patchSettings, toggleTarget }
+    }
 
-      const refineNow = () => fetch(`http://127.0.0.1:${PORT}/refine`, { method: 'POST' }).catch(() => {})
-      /** Clears the failure list and retries the captions it lists. */
-      const retryTranslations = () => {
-        void fetch(`http://127.0.0.1:${PORT}/translate/retry`, { method: 'POST' })
-          .then(() => engineRefreshSoon())
-          .catch(() => {})
+    /** The saved-meeting book: the list, the one on screen, its selection, loaders. */
+    function useMeetingBook(tab, setTab) {
+      const [history, setHistory] = React.useState(null)
+      const [viewing, setViewing] = React.useState(null)
+      const [selected, setSelected] = React.useState({})
+      const [confirming, setConfirming] = React.useState(false)
+
+      const loadHistory = async () => {
+        const value = await getJson('/meetings')
+        setHistory(value ? (value.meetings ?? []) : [])
       }
-
-      /** Engine error codes, said in the page's language. */
-      const retranslateErrorText = code =>
-        ({
-          'meeting-recording': t('retranslateRecording'),
-          'nothing-to-translate': t('retranslateNothing'),
-          'no-targets': t('retranslateNoTargets'),
-          'already-running': t('retranslateAlready'),
-        })[code] ?? String(code || 'engine error')
 
       /**
-       * Retranslate the meeting on screen with the retranslation model. This is
-       * the only path that fills a language added after the meeting, or redoes a
-       * translation; nothing about it is automatic.
+       * Load one saved meeting into `viewing`. `open` also switches to the
+       * transcript tab; the return value is its minutes, so a caller can wait
+       * for the text to change.
        */
-      const startRetranslate = async () => {
-        setRetranslateNote('')
+      const loadMeeting = async (id, options = {}) => {
         try {
-          const body = viewing ? { id: viewing.id, langs: targets } : { langs: targets }
-          const response = await fetch(`http://127.0.0.1:${PORT}/translate/retranslate/start`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
+          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
+            cache: 'no-store',
           })
-          if (!response.ok) {
-            let code = ''
-            try {
-              code = (await response.json()).error || ''
-            } catch {}
-            setRetranslateNote(t('retranslateNote', { reason: retranslateErrorText(code) }))
-            return
+          if (!response.ok) return null
+          const value = await response.json()
+          const next = {
+            id,
+            captions: value.captions ?? [],
+            minutes: value.minutes ?? '',
+            recutOf: (value.meeting && value.meeting.recutOf) || null,
           }
-          engineRefreshSoon()
-        } catch (error) {
-          setRetranslateNote(t('retranslateNote', { reason: String((error && error.message) || error) }))
-        }
-      }
-
-      const cancelRetranslate = () => {
-        void fetch(`http://127.0.0.1:${PORT}/translate/retranslate/cancel`, { method: 'POST' })
-          .then(() => engineRefreshSoon())
-          .catch(() => {})
-      }
-
-      /** Scroll to a segment and flash it; the timers die with the page. */
-      const jump = segmentId => {
-        setTab('transcript')
-        setHighlight(segmentId)
-        jumpTimers.current.push(
-          setTimeout(() => {
-            const node = document.getElementById(domKey('mtg', segmentId))
-            if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          }, 60),
-          setTimeout(() => setHighlight(null), 2200),
-        )
-      }
-
-      // A copy that fails (no permission, no clipboard API) stays silent, but it
-      // must not leave an unhandled rejection behind.
-      const writeClipboard = async text => {
-        if (!text || !navigator.clipboard) return false
-        try {
-          await navigator.clipboard.writeText(text)
-          return true
+          setViewing(next)
+          if (options.open === true) setTab('transcript')
+          return next.minutes
         } catch {
-          return false
+          return null
         }
       }
 
-      const copyTranscript = () => void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
-
-      const copyMinutes = () => {
-        const source = viewing ? viewing.minutes : minutes
-        void writeClipboard(String(source || ''))
+      const deleteSelected = async () => {
+        const ids = Object.keys(selected).filter(id => selected[id])
+        if (ids.length === 0) return
+        await postAction('/meetings/delete', { ids })
+        setSelected({})
+        setConfirming(false)
+        if (viewing && ids.includes(viewing.id)) setViewing(null)
+        void loadHistory()
       }
 
-      const stepMatch = delta => {
-        if (occurrences.length === 0) return
-        setMatchIndex((safeMatchIndex + delta + occurrences.length) % occurrences.length)
-      }
-
-      const updateSearch = value => {
-        setSearch(value)
-        setMatchIndex(0)
-      }
-
-      /** The meeting folder id: the one being viewed, or the current one. */
-      const clipMeetingId = () => {
-        if (viewing) return viewing.id
-        if (!state.dir) return null
-        return String(state.dir).split(/[\\/]/).pop() || null
-      }
-
-      const stopPlayback = () => {
-        const audio = audioRef.current
-        if (audio) {
-          audio.onended = null
-          audio.onerror = null
-          try {
-            audio.pause()
-          } catch {}
-          audio.removeAttribute?.('src')
-          try {
-            audio.load()
-          } catch {}
-        }
-        audioRef.current = null
-        setPlayingId(null)
-      }
-
-      /** Play one caption; the engine slices the recording so the line ends by itself. */
-      const playCaption = caption => {
-        if (playingId === caption.id) {
-          stopPlayback()
-          return
-        }
-        const id = clipMeetingId()
-        if (!id) return
-        stopPlayback()
-        const url =
-          `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip` +
-          `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
-        const audio = new Audio(url)
-        audioRef.current = audio
-        audio.onended = () => {
-          if (audioRef.current === audio) {
-            audioRef.current = null
-            setPlayingId(null)
-          }
-        }
-        audio.onerror = () => {
-          if (audioRef.current === audio) {
-            audioRef.current = null
-            setPlayingId(null)
-          }
-        }
-        setPlayingId(caption.id)
-        const started = audio.play()
-        if (started && typeof started.catch === 'function') {
-          started.catch(() => {
-            if (audioRef.current === audio) {
-              audioRef.current = null
-              setPlayingId(null)
-            }
-          })
-        }
-      }
-
-      // A different meeting starts from a clean slate: no clip, no open refined rows.
-      React.useEffect(() => {
-        setOpenRefined({})
-        stopPlayback()
-        return () => {
-          const audio = audioRef.current
-          if (audio) {
-            try {
-              audio.pause()
-            } catch {}
-          }
-          audioRef.current = null
-        }
-      }, [viewing && viewing.id, state.dir])
+      /** Open a saved meeting from the history list. */
+      const openMeeting = id => void loadMeeting(id, { open: true })
 
       React.useEffect(() => {
-        const timers = jumpTimers.current
-        return () => {
-          for (const timer of timers) clearTimeout(timer)
-        }
+        if (tab === 'history') void loadHistory()
+      }, [tab])
+
+      return {
+        history,
+        viewing,
+        setViewing,
+        selected,
+        setSelected,
+        confirming,
+        setConfirming,
+        loadHistory,
+        loadMeeting,
+        openMeeting,
+        deleteSelected,
+      }
+    }
+
+    /** The minutes of the meeting on screen, and the one big generation call. */
+    function useMinutes(t, tab, viewing, loadMeeting) {
+      const [minutes, setMinutes] = React.useState(null)
+      const [minutesHint, setMinutesHint] = React.useState('')
+
+      const loadMinutes = React.useCallback(async () => {
+        const value = await getJson('/minutes')
+        const text = (value && value.minutes) || ''
+        setMinutes(text)
+        return text
       }, [])
-
-      const loadRegistry = async () => {
-        const value = await getJson('/speakers/registry')
-        if (value) setNameBook(value.names ?? [])
-      }
-
-      const removeName = async name => {
-        const value = await postAction('/speakers/registry/remove', { name })
-        if (value) setNameBook(value.names ?? [])
-      }
 
       const requestMinutes = async () => {
         setMinutesHint('')
@@ -1559,7 +3231,54 @@ window.__ModuleLoader__.load({
         setMinutesHint(t('minutesFailed'))
       }
 
-      const commitRename = async () => {
+      /** Minutes belong to the meeting on screen, not only to the live one. */
+      const refreshMinutes = () => {
+        if (viewing) void loadMeeting(viewing.id)
+        else void loadMinutes()
+      }
+
+      const copyMinutes = () => {
+        const source = viewing ? viewing.minutes : minutes
+        void writeClipboard(String(source || ''))
+      }
+
+      // Keep the minutes tab live while auto-generation runs.
+      React.useEffect(() => {
+        if (tab !== 'minutes' || viewing) return undefined
+        void loadMinutes()
+        const id = setInterval(() => {
+          void loadMinutes()
+        }, 3000)
+        return () => clearInterval(id)
+      }, [tab, loadMinutes])
+
+      return { minutes, minutesHint, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
+    }
+
+    /** Speaker names, the speaker menu, and every way of rewriting a speaker. */
+    function useSpeakers(t, viewing, loadMeeting) {
+      const [nameBook, setNameBook] = React.useState([])
+      const [speakerMenu, setSpeakerMenu] = React.useState(null)
+      const [renaming, setRenaming] = React.useState(null)
+      const [speakerNote, setSpeakerNote] = React.useState('')
+      const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+
+      const loadRegistry = async () => {
+        const value = await getJson('/speakers/registry')
+        if (value) setNameBook(value.names ?? [])
+      }
+
+      // The name book feeds the rename datalist; it is fetched once per page.
+      React.useEffect(() => {
+        void loadRegistry()
+      }, [])
+
+      const removeName = async name => {
+        const value = await postAction('/speakers/registry/remove', { name })
+        if (value) setNameBook(value.names ?? [])
+      }
+
+      const commitRename = React.useCallback(async () => {
         if (!renaming) return
         await postAction('/speakers/rename', {
           id: viewing ? viewing.id : undefined,
@@ -1569,7 +3288,24 @@ window.__ModuleLoader__.load({
         setRenaming(null)
         void loadRegistry()
         if (viewing) void loadMeeting(viewing.id, { open: true })
-      }
+      }, [renaming, viewing])
+
+      /** Typing in the rename field; stable so caption rows can skip a re-render. */
+      const renameInput = React.useCallback(value => setRenaming(previous => ({ ...previous, value })), [])
+      const cancelRename = React.useCallback(() => setRenaming(null), [])
+
+      /** Open the popover under the chip that was pressed, inside the viewport. */
+      const openSpeakerMenu = React.useCallback((caption, event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        const width = 250
+        const height = 200
+        setSpeakerMenu({
+          id: caption.id,
+          speaker: caption.speaker ?? null,
+          x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - width - 8)),
+          y: Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 800) - height - 8)),
+        })
+      }, [])
 
       /** Speaker separation is explicit: run it, re-run it, or delete the result. */
       const diarizeNow = async () => {
@@ -1602,6 +3338,103 @@ window.__ModuleLoader__.load({
         setSpeakerMenu(null)
         await postAction('/diarize/delete', viewing ? { id: viewing.id } : {})
         if (viewing) void loadMeeting(viewing.id)
+      }
+
+      const assignSpeaker = async (captionId, speaker) => {
+        setSpeakerMenu(null)
+        await postAction('/speakers/assign', { ...(viewing ? { id: viewing.id } : {}), captionId, speaker })
+        if (viewing) void loadMeeting(viewing.id)
+      }
+
+      const mergeSpeaker = async (from, to) => {
+        setSpeakerMenu(null)
+        await postAction('/speakers/merge', { ...(viewing ? { id: viewing.id } : {}), from, to })
+        if (viewing) void loadMeeting(viewing.id)
+      }
+
+      /** Start editing a speaker name from the menu. */
+      const startRename = (captionId, speaker, value) => {
+        setSpeakerMenu(null)
+        setRenaming({ id: captionId, speaker, value })
+      }
+
+      return {
+        nameBook,
+        speakerMenu,
+        setSpeakerMenu,
+        renaming,
+        setRenaming,
+        speakerNote,
+        confirmDiarizeDelete,
+        setConfirmDiarizeDelete,
+        removeName,
+        commitRename,
+        renameInput,
+        cancelRename,
+        openSpeakerMenu,
+        diarizeNow,
+        deleteDiarization,
+        assignSpeaker,
+        mergeSpeaker,
+        startRename,
+      }
+    }
+
+    /** Engine jobs the page only starts, cancels or retries: minutes, re-cut, retranslate. */
+    function useJobs(t, viewing, loadMeeting, loadHistory, targets) {
+      const [recutNote, setRecutNote] = React.useState('')
+      const [retranslateNote, setRetranslateNote] = React.useState('')
+
+      /** Clears the failure list and retries the captions it lists. */
+      const retryTranslations = () => {
+        void fetch(`http://127.0.0.1:${PORT}/translate/retry`, { method: 'POST' })
+          .then(() => engineRefreshSoon())
+          .catch(() => {})
+      }
+
+      const refineNow = () => fetch(`http://127.0.0.1:${PORT}/refine`, { method: 'POST' }).catch(() => {})
+
+      /** Engine error codes, said in the page's language. */
+      const retranslateErrorText = code =>
+        ({
+          'meeting-recording': t('retranslateRecording'),
+          'nothing-to-translate': t('retranslateNothing'),
+          'no-targets': t('retranslateNoTargets'),
+          'already-running': t('retranslateAlready'),
+        })[code] ?? String(code || 'engine error')
+
+      /**
+       * Retranslate the meeting on screen with the retranslation model. This is
+       * the only path that fills a language added after the meeting, or redoes a
+       * translation; nothing about it is automatic.
+       */
+      const startRetranslate = async () => {
+        setRetranslateNote('')
+        try {
+          const body = viewing ? { id: viewing.id, langs: targets } : { langs: targets }
+          const response = await fetch(`http://127.0.0.1:${PORT}/translate/retranslate/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (!response.ok) {
+            let code = ''
+            try {
+              code = (await response.json()).error || ''
+            } catch {}
+            setRetranslateNote(t('retranslateNote', { reason: retranslateErrorText(code) }))
+            return
+          }
+          engineRefreshSoon()
+        } catch (error) {
+          setRetranslateNote(t('retranslateNote', { reason: String((error && error.message) || error) }))
+        }
+      }
+
+      const cancelRetranslate = () => {
+        void fetch(`http://127.0.0.1:${PORT}/translate/retranslate/cancel`, { method: 'POST' })
+          .then(() => engineRefreshSoon())
+          .catch(() => {})
       }
 
       /**
@@ -1644,82 +3477,187 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const assignSpeaker = async (captionId, speaker) => {
-        setSpeakerMenu(null)
-        await postAction('/speakers/assign', { ...(viewing ? { id: viewing.id } : {}), captionId, speaker })
-        if (viewing) void loadMeeting(viewing.id)
-      }
+      return { recutNote, retranslateNote, retryTranslations, refineNow, startRetranslate, cancelRetranslate, recutNow }
+    }
 
-      const mergeSpeaker = async (from, to) => {
-        setSpeakerMenu(null)
-        await postAction('/speakers/merge', { ...(viewing ? { id: viewing.id } : {}), from, to })
-        if (viewing) void loadMeeting(viewing.id)
-      }
+    /** Transcript search, playback, refined rows, and the scroll that follows them. */
+    function useTranscriptView(t, tab, state, viewing, captions, setTab) {
+      const [search, setSearch] = React.useState('')
+      const [matchIndex, setMatchIndex] = React.useState(0)
+      const [highlight, setHighlight] = React.useState(null)
+      const [showRefined, setShowRefined] = React.useState(false)
+      const [openRefined, setOpenRefined] = React.useState({})
+      const [playingId, setPlayingId] = React.useState(null)
+      const audioRef = React.useRef(null)
+      /** Pending `jump()` timers, cleared when the page goes away. */
+      const jumpTimers = React.useRef([])
 
-      const loadHistory = async () => {
-        const value = await getJson('/meetings')
-        setHistory(value ? (value.meetings ?? []) : [])
-      }
-
-      /**
-       * Load one saved meeting into `viewing`. `open` also switches to the
-       * transcript tab; the return value is its minutes, so a caller can wait
-       * for the text to change.
-       */
-      const loadMeeting = async (id, options = {}) => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
-            cache: 'no-store',
-          })
-          if (!response.ok) return null
-          const value = await response.json()
-          const next = {
-            id,
-            captions: value.captions ?? [],
-            minutes: value.minutes ?? '',
-            recutOf: (value.meeting && value.meeting.recutOf) || null,
+      /** Transcript search: one entry per occurrence, in reading order. */
+      const query = search.trim().toLowerCase()
+      const occurrences = []
+      if (query) {
+        for (const caption of captions) {
+          const text = String(caption.text || '').toLowerCase()
+          let at = text.indexOf(query)
+          while (at >= 0) {
+            occurrences.push({ id: caption.id, at })
+            at = text.indexOf(query, at + query.length)
           }
-          setViewing(next)
-          if (options.open === true) setTab('transcript')
-          return next.minutes
-        } catch {
-          return null
         }
       }
+      const safeMatchIndex = occurrences.length > 0 ? Math.min(matchIndex, occurrences.length - 1) : 0
+      const currentMatchId = occurrences.length > 0 ? occurrences[safeMatchIndex].id : null
+      const showSearch = tab === 'transcript' && captions.length > 0
 
-      // A finished separation or a manual speaker edit changes the saved meeting too.
-      React.useEffect(() => {
-        if (viewing) void loadMeeting(viewing.id)
-      }, [state.diarizationRev])
-
-      // While a viewed meeting generates minutes, keep refreshing until it finishes.
-      React.useEffect(() => {
-        if (tab !== 'minutes' || !viewing) return undefined
-        void loadMeeting(viewing.id)
-        if (!state.minutesGenerating) return undefined
-        const id = setInterval(() => {
-          void loadMeeting(viewing.id)
-        }, 2000)
-        return () => clearInterval(id)
-      }, [tab, viewing && viewing.id, state.minutesGenerating])
-
-      // A retranslation of a viewed meeting writes that meeting's own file, so the
-      // page follows the job instead of waiting for the next manual refresh.
-      React.useEffect(() => {
-        if (!viewing || !retranslate) return
-        if (retranslate.meetingId !== viewing.id) return
-        void loadMeeting(viewing.id)
-      }, [retranslate && retranslate.rev, retranslate && retranslate.active, viewing && viewing.id])
-
-      const deleteSelected = async () => {
-        const ids = Object.keys(selected).filter(id => selected[id])
-        if (ids.length === 0) return
-        await postAction('/meetings/delete', { ids })
-        setSelected({})
-        setConfirming(false)
-        if (viewing && ids.includes(viewing.id)) setViewing(null)
-        void loadHistory()
+      /** The meeting folder id: the one being viewed, or the current one. */
+      const clipMeetingId = () => {
+        if (viewing) return viewing.id
+        if (!state.dir) return null
+        return String(state.dir).split(/[\\/]/).pop() || null
       }
+
+      const stopPlayback = () => {
+        const audio = audioRef.current
+        if (audio) {
+          audio.onended = null
+          audio.onerror = null
+          try {
+            audio.pause()
+          } catch {}
+          audio.removeAttribute?.('src')
+          try {
+            audio.load()
+          } catch {}
+        }
+        audioRef.current = null
+        setPlayingId(null)
+      }
+
+      /** Play one caption; the engine slices the recording so the line ends by itself. */
+      const playCaption = React.useCallback(
+        caption => {
+          if (playingId === caption.id) {
+            stopPlayback()
+            return
+          }
+          const id = clipMeetingId()
+          if (!id) return
+          stopPlayback()
+          const url =
+            `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip` +
+            `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
+          const audio = new Audio(url)
+          audioRef.current = audio
+          audio.onended = () => {
+            if (audioRef.current === audio) {
+              audioRef.current = null
+              setPlayingId(null)
+            }
+          }
+          audio.onerror = () => {
+            if (audioRef.current === audio) {
+              audioRef.current = null
+              setPlayingId(null)
+            }
+          }
+          setPlayingId(caption.id)
+          const started = audio.play()
+          if (started && typeof started.catch === 'function') {
+            started.catch(() => {
+              if (audioRef.current === audio) {
+                audioRef.current = null
+                setPlayingId(null)
+              }
+            })
+          }
+        },
+        [playingId, viewing, state.dir],
+      )
+
+      /** Scroll to a segment and flash it; the timers die with the page. */
+      const jump = segmentId => {
+        setTab('transcript')
+        setHighlight(segmentId)
+        jumpTimers.current.push(
+          setTimeout(() => {
+            const node = document.getElementById(domKey('mtg', segmentId))
+            if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          }, 60),
+          setTimeout(() => setHighlight(null), 2200),
+        )
+      }
+
+      const stepMatch = delta => {
+        if (occurrences.length === 0) return
+        setMatchIndex((safeMatchIndex + delta + occurrences.length) % occurrences.length)
+      }
+
+      const updateSearch = value => {
+        setSearch(value)
+        setMatchIndex(0)
+      }
+
+      const toggleRefined = React.useCallback(
+        id => setOpenRefined(previous => ({ ...previous, [id]: !previous[id] })),
+        [],
+      )
+
+      const copyTranscript = () => void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
+
+      // A different meeting starts from a clean slate: no clip, no open refined rows.
+      React.useEffect(() => {
+        setOpenRefined({})
+        stopPlayback()
+        return () => {
+          const audio = audioRef.current
+          if (audio) {
+            try {
+              audio.pause()
+            } catch {}
+          }
+          audioRef.current = null
+        }
+      }, [viewing && viewing.id, state.dir])
+
+      React.useEffect(() => {
+        const timers = jumpTimers.current
+        return () => {
+          for (const timer of timers) clearTimeout(timer)
+        }
+      }, [])
+
+      React.useEffect(() => {
+        if (!query || occurrences.length === 0) return
+        const node = document.getElementById(domKey('mtg', occurrences[safeMatchIndex].id))
+        if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }, [matchIndex, query])
+
+      return {
+        query,
+        occurrences,
+        safeMatchIndex,
+        currentMatchId,
+        showSearch,
+        search,
+        updateSearch,
+        stepMatch,
+        highlight,
+        jump,
+        playingId,
+        playCaption,
+        showRefined,
+        setShowRefined,
+        openRefined,
+        toggleRefined,
+        copyTranscript,
+      }
+    }
+
+    /** The settings dialog: open state, active tab, and model downloads. */
+    function usePanel(t, state) {
+      const [showSettings, setShowSettings] = React.useState(false)
+      const [settingsTab, setSettingsTab] = React.useState('models')
+      const [downloadNote, setDownloadNote] = React.useState(null)
 
       const downloadPart = async part => {
         if (state.status === 'offline') {
@@ -1738,1094 +3676,259 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** Settings dialog: five tabs over the engine settings; every change POSTs. */
-      const renderSettings = () => {
-        const progress =
-          state.download && state.download.active
-            ? state.download.total > 0
-              ? Math.round((state.download.received / state.download.total) * 100) + '%'
-              : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB'
-            : null
-        /** One row of the model list: name, installed state, download button. */
-        const modelRow = (key, label, size) => {
-          const installed = modelInstalled(key)
-          return h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 0',
-                borderBottom: '1px solid rgba(255,255,255,.08)',
-              },
-            },
-            h('span', { style: { flex: 1 } }, label),
-            h(
-              'span',
-              { style: { fontSize: 12, color: installed ? '#86efac' : '#fbbf24' } },
-              installed ? t('installed') : t('missing'),
-            ),
-            installed
-              ? null
-              : h(
-                  'button',
-                  {
-                    type: 'button',
-                    style: { ...buttonStyle, opacity: state.status === 'offline' ? 0.5 : 1 },
-                    disabled: state.status === 'offline',
-                    title: state.status === 'offline' ? t('engineOfflineHint') : undefined,
-                    onClick: () => downloadPart(key),
-                  },
-                  `${t('download')} ${size}`,
-                ),
-          )
-        }
-        const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
-        const field = (label, control) =>
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-            control,
-          )
-        /** The auto option plus one entry per supported language. */
-        const languageOptions = autoLabel => [
-          h('option', { key: 'auto', value: 'auto', style: optionStyle }, autoLabel),
-          ...LANGS.map(lang => h('option', { key: lang.code, value: lang.code, style: optionStyle }, lang.name)),
-        ]
-        /**
-         * A number field. `commitOnBlur` is for values that are typed digit by
-         * digit: saving on every keystroke would send "1" and clamp it back,
-         * fighting the user.
-         */
-        const numberInput = (value, step, min, max, onchange, commitOnBlur = false) =>
-          h('input', {
-            type: 'number',
-            step,
-            min,
-            max,
-            ...(commitOnBlur
-              ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
-              : { value, onChange: event => onchange(Number(event.target.value)) }),
-            style: { ...selectStyle, width: 78 },
-          })
-        const settingsTabButton = (id, label) =>
-          h(
-            'button',
-            {
-              key: id,
-              type: 'button',
-              onClick: () => setSettingsTab(id),
-              style: {
-                ...buttonStyle,
-                border: 'none',
-                borderRadius: 0,
-                padding: '5px 10px',
-                borderBottom: `2px solid ${settingsTab === id ? ACCENT : 'transparent'}`,
-                fontWeight: settingsTab === id ? 600 : 400,
-                opacity: settingsTab === id ? 1 : 0.7,
-              },
-            },
-            label,
-          )
-        return h(
-          'div',
-          {
-            style: {
-              position: 'absolute',
-              inset: 0,
-              zIndex: 20,
-              background: 'rgba(8,10,16,.45)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            },
-            onMouseDown: event => {
-              if (event.target === event.currentTarget) setShowSettings(false)
-            },
-            role: 'presentation',
-          },
-          h(
-            'div',
-            {
-              style: {
-                width: 'min(600px, 92%)',
-                maxHeight: '84%',
-                display: 'flex',
-                flexDirection: 'column',
-                background: '#1e222c',
-                color: '#f2f3f5',
-                border: '1px solid rgba(255,255,255,.16)',
-                borderRadius: 14,
-                boxShadow: '0 24px 70px rgba(0,0,0,.55)',
-              },
-              role: 'dialog',
-              'aria-modal': 'true',
-              'aria-label': t('settings'),
-              onKeyDown: event => {
-                if (event.key === 'Escape') setShowSettings(false)
-              },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
-              h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
-              h('span', { style: { flex: 1 } }),
-              h(
-                'button',
-                { type: 'button', style: buttonStyle, autoFocus: true, onClick: () => setShowSettings(false) },
-                t('close'),
-              ),
-            ),
-            h(
-              'div',
-              { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
-              settingsTabButton('models', t('tabModels')),
-              settingsTabButton('minutes', t('tabMinutes')),
-              settingsTabButton('translate', t('tabTranslate')),
-              settingsTabButton('speakers', t('tabSpeakers')),
-              settingsTabButton('overlay', t('tabOverlay')),
-            ),
-            h(
-              'div',
-              { style: { padding: '4px 20px 20px', overflowY: 'auto', minHeight: 280 } },
+      return { showSettings, setShowSettings, settingsTab, setSettingsTab, downloadNote, downloadPart }
+    }
 
-              settingsTab === 'models'
-                ? h(
-                    React.Fragment,
-                    null,
-                    section(t('modelsTitle')),
-                    modelRow('core', t('modelCore'), '232 MB'),
-                    modelRow('diarization', t('modelDiarization'), '34 MB'),
-                    modelRow('segmentation', t('modelSegmentation'), '6 MB'),
-                    modelRow('whisper', t('modelWhisper'), '570 MB'),
-                    progress !== null
-                      ? h(
-                          'div',
-                          { style: { fontSize: 12, marginTop: 8 } },
-                          `${t('downloading')} ${state.download.label || ''} ${progress}`,
-                        )
-                      : null,
-                    downloadNote
-                      ? h('div', { style: { fontSize: 12, color: '#f87171', marginTop: 6 } }, downloadNote)
-                      : null,
-                    section(t('meetingLanguage')),
-                    field(
-                      t('meetingLanguage'),
-                      h(
-                        'select',
-                        {
-                          value: settings.meetingLanguage || 'auto',
-                          onChange: event => void patchSettings({ meetingLanguage: event.target.value }),
-                          style: selectStyle,
-                        },
-                        languageOptions(t('meetingLanguageAuto')),
-                      ),
-                    ),
-                    section(t('behavior')),
-                    field(
-                      t('refineMax'),
-                      numberInput(
-                        settings.refineMaxMinutes ?? 30,
-                        1,
-                        5,
-                        240,
-                        value => void patchSettings({ refineMaxMinutes: value }),
-                      ),
-                    ),
-                    field(
-                      t('threadsLabel'),
-                      numberInput(settings.threads ?? 14, 1, 1, 32, value => void patchSettings({ threads: value })),
-                    ),
-                    h(
-                      'label',
-                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: settings.remoteMeeting === true,
-                        onChange: event => void patchSettings({ remoteMeeting: event.target.checked }),
-                      }),
-                      t('remoteMeetingLabel'),
-                    ),
-                    h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
-                  )
-                : null,
+    /**
+     * The whole page session: one hook per concern, plus the derived view data
+     * they need. Views get values and callbacks from here, never raw setters.
+     */
+    function useMeetingSession(t, state) {
+      const [tab, setTab] = React.useState('transcript')
+      const book = useMeetingBook(tab, setTab)
+      const config = useSettings()
+      const captions = book.viewing ? book.viewing.captions : state.captions || []
+      const speakers = useSpeakers(t, book.viewing, book.loadMeeting)
+      const minutes = useMinutes(t, tab, book.viewing, book.loadMeeting)
+      const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets)
+      const view = useTranscriptView(t, tab, state, book.viewing, captions, setTab)
+      const panel = usePanel(t, state)
 
-              settingsTab === 'minutes'
-                ? h(
-                    React.Fragment,
-                    null,
-                    h(
-                      'label',
-                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 10px' } },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: settings.autoMinutes !== false,
-                        onChange: event => void patchSettings({ autoMinutes: event.target.checked }),
-                      }),
-                      t('autoMinutes'),
-                    ),
-                    field(
-                      t('minutesLanguage'),
-                      h(
-                        'select',
-                        {
-                          value: settings.minutesLanguage || 'auto',
-                          onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
-                          style: selectStyle,
-                        },
-                        languageOptions(t('autoLanguage')),
-                      ),
-                    ),
-                    state.llmRoutes && state.llmRoutes.length > 0
-                      ? h(
-                          React.Fragment,
-                          null,
-                          field(t('minutesModel'), modelSelect(settings.minutesModel || 'auto', 'minutesModel')),
-                          effortRow(
-                            t('minutesEffort'),
-                            t('minutesEffortHint'),
-                            'minutesEffort',
-                            settings.minutesEffort || 'auto',
-                          ),
-                        )
-                      : null,
-                    h(
-                      'div',
-                      { style: { marginTop: 10 } },
-                      h(
-                        'div',
-                        { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
-                        h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('minutesPromptLabel')),
-                        h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('minutesPromptHint')),
-                      ),
-                      h('textarea', {
-                        defaultValue: settings.minutesPrompt ?? '',
-                        placeholder: t('minutesPromptPlaceholder'),
-                        rows: 8,
-                        onBlur: event => void patchSettings({ minutesPrompt: event.target.value }),
-                        style: {
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          resize: 'vertical',
-                          minHeight: 120,
-                          borderRadius: 7,
-                          fontSize: 12,
-                          padding: '6px 8px',
-                          lineHeight: 1.5,
-                          background: 'rgba(255,255,255,.06)',
-                          color: '#f2f3f5',
-                          border: '1px solid rgba(255,255,255,.22)',
-                        },
-                      }),
-                    ),
-                  )
-                : null,
-
-              settingsTab === 'translate'
-                ? h(
-                    React.Fragment,
-                    null,
-                    section(t('translateTargets')),
-                    h(
-                      'div',
-                      { style: { display: 'flex', gap: 6 } },
-                      ...LANGS.map(lang =>
-                        h(
-                          'button',
-                          {
-                            key: lang.code,
-                            type: 'button',
-                            onClick: () => toggleTarget(lang.code),
-                            style: {
-                              ...buttonStyle,
-                              minWidth: 40,
-                              border: `1px solid ${targets.includes(lang.code) ? ACCENT : 'rgba(127,127,127,.3)'}`,
-                              background: targets.includes(lang.code) ? 'rgba(76,111,255,.18)' : 'transparent',
-                            },
-                          },
-                          lang.short,
-                        ),
-                      ),
-                    ),
-                    state.llmRoutes && state.llmRoutes.length > 0
-                      ? h(
-                          React.Fragment,
-                          null,
-                          section(t('tabTranslate')),
-                          field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
-                          effortRow(
-                            t('translateEffort'),
-                            t('translateEffortHint'),
-                            'translateEffort',
-                            settings.translateEffort || 'off',
-                          ),
-                          contextRow(
-                            t('translateContext'),
-                            t('translateContextHint'),
-                            'translateContext',
-                            settings.translateContext ?? 2,
-                          ),
-                          // A language added here is not backfilled: the lines spoken
-                          // before it existed are left to the retranslation button.
-                          section(t('retranslate')),
-                          h(
-                            'div',
-                            { style: { fontSize: 11, color: '#7f8896', marginBottom: 8 } },
-                            t('retranslateHint'),
-                          ),
-                          field(
-                            t('retranslateModel'),
-                            modelSelect(settings.retranslateModel || 'auto', 'retranslateModel'),
-                          ),
-                          effortRow(
-                            t('retranslateEffort'),
-                            t('retranslateEffortHint'),
-                            'retranslateEffort',
-                            settings.retranslateEffort || 'auto',
-                          ),
-                          field(
-                            t('retranslateBudget'),
-                            numberInput(
-                              settings.retranslateBudget ?? 8000,
-                              500,
-                              500,
-                              32000,
-                              value => void patchSettings({ retranslateBudget: value }),
-                              true,
-                            ),
-                          ),
-                          h(
-                            'div',
-                            { style: { fontSize: 11, color: '#7f8896', marginLeft: 158 } },
-                            t('retranslateBudgetHint'),
-                          ),
-                        )
-                      : null,
-                  )
-                : null,
-
-              settingsTab === 'overlay'
-                ? h(
-                    React.Fragment,
-                    null,
-                    field(
-                      t('overlayScaleLabel'),
-                      numberInput(
-                        settings.overlayScale ?? 1,
-                        0.1,
-                        0.6,
-                        1.5,
-                        value => void patchSettings({ overlayScale: value }),
-                      ),
-                    ),
-                    field(
-                      t('overlayLinesLabel'),
-                      numberInput(
-                        settings.overlayLines ?? 3,
-                        1,
-                        2,
-                        5,
-                        value => void patchSettings({ overlayLines: value }),
-                      ),
-                    ),
-                    h(
-                      'label',
-                      { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 8 } },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: settings.overlayDrag === true,
-                        onChange: event => void patchSettings({ overlayDrag: event.target.checked }),
-                      }),
-                      t('overlayDragLabel'),
-                    ),
-                    h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
-                  )
-                : null,
-
-              settingsTab === 'speakers'
-                ? h(
-                    React.Fragment,
-                    null,
-                    h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
-                    h(
-                      'div',
-                      { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-                      h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
-                      numberInput(
-                        settings.expectedSpeakers ?? 0,
-                        1,
-                        0,
-                        20,
-                        value => void patchSettings({ expectedSpeakers: value }),
-                      ),
-                      h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
-                    ),
-                    section(t('tabSpeakers')),
-                    speakerIds.length === 0
-                      ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
-                      : speakerIds.map(speaker =>
-                          h(
-                            'div',
-                            {
-                              key: domKey('sp', speaker),
-                              style: {
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                padding: '4px 0',
-                                fontSize: 12.5,
-                              },
-                            },
-                            h(
-                              'span',
-                              { style: { minWidth: 96 } },
-                              lookupSpeakerName(speaker) || t('speaker', { n: speaker }),
-                            ),
-                            h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
-                            h('span', { style: { flex: 1 } }),
-                            speakerIds.length > 1
-                              ? h(
-                                  'select',
-                                  {
-                                    value: '',
-                                    onChange: event => {
-                                      const target = Number(event.target.value)
-                                      if (target > 0) void mergeSpeaker(speaker, target)
-                                    },
-                                    style: { ...selectStyle, height: 24, fontSize: 11 },
-                                  },
-                                  h(
-                                    'option',
-                                    { value: '', style: { background: '#1e222c' } },
-                                    t('speakerMerge', { name: lookupSpeakerName(speaker) || speaker }),
-                                  ),
-                                  speakerIds
-                                    .filter(other => other !== speaker)
-                                    .map(other =>
-                                      h(
-                                        'option',
-                                        {
-                                          key: other,
-                                          value: String(other),
-                                          style: { background: '#1e222c' },
-                                        },
-                                        t('speaker', { n: other }),
-                                      ),
-                                    ),
-                                )
-                              : null,
-                          ),
-                        ),
-                    section(t('nameBook')),
-                    h(
-                      'div',
-                      { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-                      nameBook.length === 0
-                        ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('nameBookEmpty'))
-                        : nameBook.map(name =>
-                            h(
-                              'span',
-                              {
-                                key: name,
-                                style: {
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  fontSize: 12,
-                                  padding: '2px 8px',
-                                  borderRadius: 9,
-                                  background: 'rgba(255,255,255,.08)',
-                                },
-                              },
-                              name,
-                              h(
-                                'button',
-                                {
-                                  type: 'button',
-                                  title: t('removeName'),
-                                  'aria-label': t('removeName'),
-                                  onClick: () => void removeName(name),
-                                  style: {
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: '#9aa4b2',
-                                    cursor: 'pointer',
-                                    fontSize: 13,
-                                    lineHeight: 1,
-                                    padding: 0,
-                                  },
-                                },
-                                '×',
-                              ),
-                            ),
-                          ),
-                    ),
-                  )
-                : null,
-            ),
-          ),
-        )
-      }
-
-      /** Model picker over the routes the host advertises; `key` is the setting name. */
-      const modelSelect = (value, key) =>
-        h(
-          'select',
-          {
-            value,
-            onChange: event => void patchSettings({ [key]: event.target.value }),
-            title: t(key),
-            style: { ...selectStyle, maxWidth: 160 },
-          },
-          h('option', { value: 'auto', style: optionStyle }, t('autoModel')),
-          (state.llmRoutes || []).map(item =>
-            h(
-              'option',
-              {
-                key: `${item.provider}|${item.model}`,
-                value: `${item.provider}|${item.model}`,
-                style: optionStyle,
-              },
-              item.name || item.model,
-            ),
-          ),
-        )
-
-      const EFFORT_LEVELS = [
-        ['auto', 'effortAuto'],
-        ['off', 'effortOff'],
-        ['low', 'effortLow'],
-        ['high', 'effortHigh'],
-        ['max', 'effortMax'],
-      ]
-
-      /** Reasoning-level picker; the same five levels for every model. */
-      const effortSelect = (value, key) =>
-        h(
-          'select',
-          {
-            value,
-            onChange: event => void patchSettings({ [key]: event.target.value }),
-            title: t(key),
-            style: { ...selectStyle, maxWidth: 160 },
-          },
-          EFFORT_LEVELS.map(([level, label]) =>
-            h(
-              'option',
-              {
-                key: level,
-                value: level,
-                style: optionStyle,
-              },
-              t(label),
-            ),
-          ),
-        )
-
-      /** Label, level and a one-line note on the latency/quality tradeoff. */
-      const effortRow = (label, hint, key, value) =>
-        h(
-          'div',
-          { style: { marginBottom: 10 } },
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-            effortSelect(value, key),
-          ),
-          h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
-        )
-
-      const CONTEXT_LEVELS = [0, 1, 2, 3, 4, 5]
-
-      /** How many preceding captions go along as translation context. */
-      const contextSelect = (value, key) =>
-        h(
-          'select',
-          {
-            value: String(value),
-            onChange: event => void patchSettings({ [key]: Number(event.target.value) }),
-            title: t(key),
-            style: { ...selectStyle, maxWidth: 160 },
-          },
-          CONTEXT_LEVELS.map(n =>
-            h(
-              'option',
-              {
-                key: n,
-                value: String(n),
-                style: optionStyle,
-              },
-              n === 0 ? t('contextOff') : t('contextLines', { n }),
-            ),
-          ),
-        )
-
-      /** Same layout as the effort rows: label, control, one-line note. */
-      const contextRow = (label, hint, key, value) =>
-        h(
-          'div',
-          { style: { marginBottom: 10 } },
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
-            contextSelect(value, key),
-          ),
-          h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
-        )
-
-      /** One tab of the page toolbar (transcript / minutes / history). */
-      const pageTabButton = (label, key) => {
-        const active = tab === key
-        return h(
-          'button',
-          {
-            key,
-            type: 'button',
-            onClick: () => setTab(key),
-            style: {
-              ...buttonStyle,
-              border: `1px solid ${active ? ACCENT : 'rgba(127,127,127,.3)'}`,
-              background: active ? 'rgba(76,111,255,.14)' : 'transparent',
-              fontWeight: active ? 600 : 400,
-            },
-          },
-          label,
-        )
-      }
-
+      // ── derived view data ──
+      const recording = state.status === 'recording'
+      // A re-cut is a meeting of its own, so the way back to the other version is
+      // a meeting switch rather than a mode inside one transcript.
+      const currentMeetingId = book.viewing
+        ? book.viewing.id
+        : state.dir
+          ? String(state.dir).split(/[\\/]/).pop()
+          : null
+      const recutPair = (() => {
+        if (!currentMeetingId) return null
+        const source = book.viewing && book.viewing.recutOf
+        if (source) return { id: source, label: t('openOriginal') }
+        const derived = (book.history || []).find(meeting => meeting.recutOf === currentMeetingId)
+        return derived ? { id: derived.id, label: t('openRecut') } : null
+      })()
+      // Stable across an idle poll, so a memoised caption row can skip the render.
+      const speakerIds = React.useMemo(
+        () =>
+          [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b),
+        [captions],
+      )
       /**
-       * One toolbar/menu button. `size: 'small'` is the speaker-menu variant;
-       * `ariaLabel` is for glyph-only labels, where `title` is not announced.
+       * One scan per render instead of one per caption row: the first name given
+       * to a speaker, and how many captions that speaker owns.
        */
-      const actionButton = (label, onClick, options = {}) =>
-        h(
-          'button',
-          {
-            key: options.key,
-            type: 'button',
-            onClick,
-            disabled: options.disabled === true,
-            title: options.title ?? options.ariaLabel,
-            'aria-label': options.ariaLabel,
-            style: {
-              ...buttonStyle,
-              ...(options.size === 'small' ? smallButtonStyle : null),
-              ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
-            },
-          },
-          label,
-        )
-
-      const smallButton = (label, onClick, key) => actionButton(label, onClick, { key, size: 'small' })
-
-      /** Minutes belong to the meeting on screen, not only to the live one. */
-      const refreshMinutes = () => {
-        if (viewing) void loadMeeting(viewing.id)
-        else void loadMinutes()
+      const speakerIndex = new Map()
+      for (const caption of captions) {
+        if (caption.speaker == null) continue
+        const entry = speakerIndex.get(caption.speaker) ?? { name: '', count: 0 }
+        entry.count += 1
+        if (!entry.name && caption.speakerName) entry.name = caption.speakerName
+        speakerIndex.set(caption.speaker, entry)
       }
+      const lookupSpeakerName = speaker => speakerIndex.get(speaker)?.name ?? ''
+      const speakerCountText = speaker => t('segments', { n: speakerIndex.get(speaker)?.count ?? 0 })
+      // An engine from before the manual-separation change has no /diarize route,
+      // and one built without the model reports diarization: false.
+      const supportsDiarize = state.diarizationRev !== undefined && state.diarization !== false
+      /** Whether the engine reports a downloaded model for `name`. */
+      const modelInstalled = name => state.models?.[name] === true
 
-      /** Only the actions that belong to the tab on screen. */
-      function renderMeetingButtons() {
-        if (tab === 'history' || captions.length === 0) return null
-        const buttons = []
-        if (tab === 'transcript') {
-          const busy = state.diarizing || state.refining
-          const canDiarize = !recording && supportsDiarize && !busy
-          const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
-          if (canDiarize) {
-            buttons.push(
-              actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), diarizeNow, { key: 'diarize' }),
-            )
-          }
-          if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
-            if (confirmDiarizeDelete) {
-              buttons.push(
-                h(
-                  'span',
-                  { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } },
-                  t('diarizeDeleteConfirm'),
-                ),
-              )
-              buttons.push(actionButton(t('confirm'), deleteDiarization, { key: 'confirm' }))
-              buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
-            } else {
-              buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
-            }
-          }
-          if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
-          // A re-cut reads the saved audio and writes a second meeting, so it
-          // only makes sense once the recording has stopped.
-          if (!recording) {
-            buttons.push(
-              actionButton(state.recutting ? t('recutting') : t('recut'), recutNow, {
-                key: 'recut',
-                disabled: !!state.recutting,
-                title: t('recutHint'),
-              }),
-            )
-          }
-          // Retranslation is manual by design: it is the only way a finished
-          // meeting gains a language added later, or gets a better pass.
-          if (!recording) {
-            buttons.push(
-              actionButton(
-                retranslateActive
-                  ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
-                  : t('retranslate'),
-                () => void startRetranslate(),
-                { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
-              ),
-            )
-          }
-          buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
-        } else if (tab === 'minutes') {
-          buttons.push(
-            actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), requestMinutes, {
-              key: 'generate',
-              disabled: !!state.minutesGenerating,
-            }),
-          )
-          buttons.push(actionButton(t('refresh'), refreshMinutes, { key: 'refresh' }))
-          buttons.push(actionButton(t('copy'), copyMinutes, { key: 'copy' }))
-        }
-        if (buttons.length === 0) return null
-        return h(React.Fragment, null, ...buttons)
+      // Translation progress over the whole meeting, as reported by the engine.
+      const translation = state.translation && typeof state.translation === 'object' ? state.translation : null
+      const failedTranslations = translation && typeof translation.failed === 'number' ? translation.failed : 0
+      const failedDetail = translation && Array.isArray(translation.failedItems) ? translation.failedItems : []
+      const statusTargets = Array.isArray(state.translateTo) ? state.translateTo : config.targets
+
+      const pendingTranslations =
+        !recording && !book.viewing && statusTargets.length > 0
+          ? translation && typeof translation.waiting === 'number'
+            ? translation.waiting
+            : (state.captions || []).reduce((count, caption) => {
+                const map = caption.translations || {}
+                const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+                return count + (missing ? 1 : 0)
+              }, 0)
+          : 0
+
+      // Manual retranslation: its own job, model and progress. The engine owns the
+      // state so a page reload does not lose the run.
+      const retranslate = state.retranslate && typeof state.retranslate === 'object' ? state.retranslate : null
+      const retranslateActive = Boolean(retranslate && retranslate.active)
+      /**
+       * What the retranslation button would cover: a line is missing when any
+       * current target is absent, whichever language was added when. Counted on
+       * the meeting on screen, which may be a saved one rather than the live one.
+       */
+      const countMissing = list =>
+        (Array.isArray(list) ? list : []).reduce((count, caption) => {
+          const map = caption.translations || {}
+          const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+          return count + (missing ? 1 : 0)
+        }, 0)
+      const missingTranslations =
+        book.viewing || !translation
+          ? countMissing(captions)
+          : typeof translation.missing === 'number'
+            ? translation.missing
+            : countMissing(captions)
+
+      // A retranslation of a viewed meeting writes that meeting's own file, so the
+      // page follows the job instead of waiting for the next manual refresh.
+      React.useEffect(() => {
+        if (!book.viewing || !retranslate) return
+        if (retranslate.meetingId !== book.viewing.id) return
+        void book.loadMeeting(book.viewing.id)
+      }, [retranslate && retranslate.rev, retranslate && retranslate.active, book.viewing && book.viewing.id])
+
+      return {
+        tab,
+        setTab,
+        captions,
+        recording,
+        recutPair,
+        speakerIds,
+        lookupSpeakerName,
+        speakerCountText,
+        supportsDiarize,
+        modelInstalled,
+        failedTranslations,
+        failedDetail,
+        pendingTranslations,
+        retranslate,
+        retranslateActive,
+        missingTranslations,
+        book,
+        config,
+        minutes,
+        speakers,
+        jobs,
+        view,
+        panel,
       }
+    }
 
-      /** Progress, warnings and errors: one slim line, only when there is something to say. */
-      function renderStatusStrip() {
-        const busy = state.diarizing || state.refining
-        const minutesTab = tab === 'minutes'
-        const items = []
-        if (state.diarizing) {
-          items.push(
-            h(
-              'span',
-              { key: 'diarizing', style: { color: '#f59e0b' } },
-              state.diarizeProgress && state.diarizeProgress.total > 0
-                ? t('diarizingProgress', {
-                    n: Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100)),
-                  })
-                : t('diarizing'),
-            ),
-          )
-        }
-        if (!state.diarizing && state.speakerQuality && state.speakerQuality.rejected) {
-          items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
-        }
-        if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
-        if (state.recutting) {
-          const percent = (state.recutProgress && state.recutProgress.percent) || 0
-          items.push(h('span', { key: 'recut', style: { color: '#38bdf8' } }, t('recutting') + ` ${percent}%`))
-        }
-        if (recutNote) items.push(h('span', { key: 'recut-note', style: { color: '#fbbf24' } }, recutNote))
-        if (state.refining) {
-          items.push(
-            h(
-              'span',
-              { key: 'refining', style: { color: '#38bdf8' } },
-              t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 }),
-            ),
-          )
-        }
-        if (!busy && state.skipped && state.skipped.code !== 'off') {
-          items.push(
-            h('span', { key: 'skipped', style: { opacity: 0.6 } }, t('skipped', { reason: reasonText(state.skipped) })),
-          )
-        }
-        if (!recording && failedTranslations > 0) {
-          items.push(
-            h(
-              'span',
-              {
-                key: 'failed',
-                style: { color: '#f87171' },
-                title: failedDetail
-                  .map(
-                    item =>
-                      `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`,
-                  )
-                  .join('\n'),
-              },
-              t('translatingFailed', { n: failedTranslations }),
-            ),
-          )
-          items.push(
-            h(
-              'button',
-              { key: 'retry', type: 'button', style: buttonStyle, onClick: retryTranslations },
-              t('retryTranslate'),
-            ),
-          )
-        }
-        if (!recording && pendingTranslations > 0) {
-          items.push(
-            h(
-              'span',
-              { key: 'pending', style: { color: '#fbbf24' } },
-              t('translatingPending', { n: pendingTranslations }),
-            ),
-          )
-        }
-        // Manual retranslation: progress, the remaining gaps, and its failures.
-        if (retranslateActive) {
-          items.push(
-            h(
-              'span',
-              { key: 'retranslate-run', style: { color: '#38bdf8' } },
-              t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 }),
-            ),
-          )
-          items.push(
-            h(
-              'button',
-              { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: cancelRetranslate },
-              t('retranslateCancel'),
-            ),
-          )
-        }
-        if (!retranslateActive && missingTranslations > 0) {
-          items.push(
-            h(
-              'span',
-              {
-                key: 'missing',
-                style: { color: '#fbbf24' },
-                title: t('retranslateHint'),
-              },
-              t('retranslateMissing', { n: missingTranslations }),
-            ),
-          )
-          if (!recording) {
-            items.push(
-              h(
-                'button',
-                {
-                  key: 'retranslate',
-                  type: 'button',
-                  style: buttonStyle,
-                  onClick: () => void startRetranslate(),
-                },
-                t('retranslate'),
-              ),
-            )
-          }
-        }
-        if (!retranslateActive && retranslate && (retranslate.failed || 0) > 0) {
-          items.push(
-            h(
-              'span',
-              {
-                key: 'retranslate-failed',
-                style: { color: '#f87171' },
-                title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
-              },
-              t('retranslateFailed', { n: retranslate.failed }),
-            ),
-          )
-        }
-        if (retranslateNote) {
-          items.push(h('span', { key: 'retranslate-note', style: { color: '#f87171' } }, retranslateNote))
-        }
-        if (minutesTab && minutesHint) {
-          items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
-        }
-        if (items.length === 0) return null
-        return h(
-          'div',
-          {
-            style: {
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-              padding: '6px 20px',
-              borderBottom: '1px solid rgba(127,127,127,.12)',
-              background: 'rgba(127,127,127,.04)',
-              fontSize: 12,
-            },
-          },
-          ...items,
-        )
-      }
+    // ── page ──
+    /** The meeting panel: layout and wiring, everything else lives in a hook or a view. */
+    function MeetingPage(props) {
+      const t = tr(props)
+      const state = useEngineState()
+      const session = useMeetingSession(t, state)
+      const {
+        tab,
+        setTab,
+        captions,
+        recording,
+        recutPair,
+        speakerIds,
+        lookupSpeakerName,
+        speakerCountText,
+        supportsDiarize,
+        modelInstalled,
+        failedTranslations,
+        failedDetail,
+        pendingTranslations,
+        retranslate,
+        retranslateActive,
+        missingTranslations,
+        book,
+        config,
+        minutes,
+        speakers,
+        jobs,
+        view,
+        panel,
+      } = session
+      const listRef = React.useRef(null)
 
-      const divider = () =>
-        h('span', {
-          style: { width: 1, height: 18, background: 'rgba(127,127,127,.28)', flex: '0 0 auto' },
-        })
+      React.useEffect(() => {
+        const node = listRef.current
+        // While a search is active the view follows the matches, not the tail.
+        if (node && tab === 'transcript' && !view.query) node.scrollTop = node.scrollHeight
+      }, [captions.length, tab])
 
-      const showSearch = tab === 'transcript' && captions.length > 0
-      const meetingButtons = renderMeetingButtons()
+      const showActions = hasMeetingActions(tab, captions)
+      const meetingButtons = showActions
+        ? h(MeetingActions, {
+            t,
+            tab,
+            state,
+            captions,
+            viewing: book.viewing,
+            recording,
+            supportsDiarize,
+            speakerIds,
+            confirmDiarizeDelete: speakers.confirmDiarizeDelete,
+            setConfirmDiarizeDelete: speakers.setConfirmDiarizeDelete,
+            retranslate,
+            retranslateActive,
+            onDiarize: speakers.diarizeNow,
+            onDeleteDiarization: speakers.deleteDiarization,
+            onRefine: jobs.refineNow,
+            onRecut: jobs.recutNow,
+            onStartRetranslate: jobs.startRetranslate,
+            onCopyTranscript: view.copyTranscript,
+            onRequestMinutes: minutes.requestMinutes,
+            onRefreshMinutes: minutes.refreshMinutes,
+            onCopyMinutes: minutes.copyMinutes,
+          })
+        : null
 
       return h(
         'div',
         { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' } },
-        // One toolbar: identity · tabs · this meeting · global.
-        h(
-          'div',
-          {
-            style: {
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '10px 20px',
-              borderBottom: '1px solid rgba(127,127,127,.2)',
-              flexWrap: 'wrap',
-            },
-          },
-          h('span', {
-            style: {
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              flex: '0 0 auto',
-              background: recording ? '#22c55e' : '#94a3b8',
-            },
-          }),
-          h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
-          h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
-          viewing
-            ? h(
-                React.Fragment,
-                null,
-                h('span', { style: { fontSize: 12, opacity: 0.75 } }, `${t('viewingHistory')} ${viewing.id}`),
-                h(
-                  'button',
-                  { type: 'button', style: buttonStyle, onClick: () => setViewing(null) },
-                  t('backToCurrent'),
-                ),
-              )
-            : null,
-          recutPair
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  style: buttonStyle,
-                  title: t('recutHint'),
-                  onClick: () => void loadMeeting(recutPair.id),
-                },
-                recutPair.label,
-              )
-            : null,
-          recording && state.remoteAudioPort
-            ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
-            : null,
-          divider(),
-          pageTabButton(t('transcript'), 'transcript'),
-          pageTabButton(t('minutes'), 'minutes'),
-          pageTabButton(t('history'), 'history'),
-          h('span', { style: { flex: 1 } }),
-          h(
-            'label',
-            {
-              style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', opacity: 0.85 },
-            },
-            h('input', {
-              type: 'checkbox',
-              checked: showRefined,
-              onChange: event => setShowRefined(event.target.checked),
-            }),
-            t('showRefined'),
-          ),
-          viewing
-            ? null
-            : recording
-              ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
-              : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
-          h(
-            'button',
-            {
-              type: 'button',
-              style: buttonStyle,
-              title: t('settings'),
-              onClick: () => setShowSettings(true),
-            },
-            `⚙ ${t('settings')}`,
-          ),
-        ),
+        h(MeetingToolbar, {
+          t,
+          tab,
+          onSelectTab: setTab,
+          state,
+          recording,
+          captions,
+          viewing: book.viewing,
+          onBackToCurrent: () => book.setViewing(null),
+          recutPair,
+          onOpenMeeting: book.loadMeeting,
+          showRefined: view.showRefined,
+          onSetShowRefined: view.setShowRefined,
+          control,
+          onOpenSettings: () => panel.setShowSettings(true),
+        }),
         // Second row: what you can do with the meeting on screen (search + actions).
-        showSearch || (meetingButtons && captions.length > 0)
-          ? h(
-              'div',
-              {
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  padding: '8px 20px',
-                  borderBottom: '1px solid rgba(127,127,127,.12)',
-                },
-              },
-              showSearch
-                ? h(
-                    React.Fragment,
-                    null,
-                    h('input', {
-                      type: 'text',
-                      value: search,
-                      placeholder: t('searchPlaceholder'),
-                      onChange: event => updateSearch(event.target.value),
-                      onKeyDown: event => {
-                        if (event.nativeEvent && event.nativeEvent.isComposing) return
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          stepMatch(event.shiftKey ? -1 : 1)
-                        }
-                        if (event.key === 'Escape') updateSearch('')
-                      },
-                      style: {
-                        width: 240,
-                        height: 26,
-                        borderRadius: 7,
-                        fontSize: 12,
-                        padding: '0 8px',
-                        background: 'rgba(127,127,127,.10)',
-                        color: 'inherit',
-                        border: '1px solid rgba(127,127,127,.3)',
-                      },
-                    }),
-                    query
-                      ? h(
-                          'span',
-                          { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
-                          occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
-                        )
-                      : null,
-                    query
-                      ? actionButton('◀', () => stepMatch(-1), {
-                          key: 'prev',
-                          title: t('searchPrev'),
-                          ariaLabel: t('searchPrev'),
-                        })
-                      : null,
-                    query
-                      ? actionButton('▶', () => stepMatch(1), {
-                          key: 'next',
-                          title: t('searchNext'),
-                          ariaLabel: t('searchNext'),
-                        })
-                      : null,
-                    query
-                      ? actionButton('×', () => updateSearch(''), {
-                          key: 'clear',
-                          title: t('searchClear'),
-                          ariaLabel: t('searchClear'),
-                        })
-                      : null,
-                  )
-                : null,
-              showSearch && meetingButtons ? divider() : null,
-              meetingButtons,
-              h('span', { style: { flex: 1 } }),
-            )
+        view.showSearch || showActions
+          ? h(MeetingSearchRow, {
+              t,
+              showSearch: view.showSearch,
+              search: view.search,
+              query: view.query,
+              occurrences: view.occurrences,
+              safeMatchIndex: view.safeMatchIndex,
+              onSearch: view.updateSearch,
+              onStep: view.stepMatch,
+              onClear: () => view.updateSearch(''),
+              actions: meetingButtons,
+            })
           : null,
-        renderStatusStrip(),
+        h(StatusStrip, {
+          t,
+          state,
+          recording,
+          tab,
+          speakerNote: speakers.speakerNote,
+          recutNote: jobs.recutNote,
+          retranslateNote: jobs.retranslateNote,
+          minutesHint: minutes.minutesHint,
+          failedTranslations,
+          failedDetail,
+          pendingTranslations,
+          missingTranslations,
+          retranslate,
+          retranslateActive,
+          onRetryTranslations: jobs.retryTranslations,
+          onCancelRetranslate: jobs.cancelRetranslate,
+          onStartRetranslate: jobs.startRetranslate,
+        }),
         state.models && !modelInstalled('core')
           ? h(
               'div',
@@ -2849,7 +3952,7 @@ window.__ModuleLoader__.load({
         h(
           'datalist',
           { id: NAME_LIST_ID },
-          nameBook.map(name => h('option', { key: name, value: name })),
+          speakers.nameBook.map(name => h('option', { key: name, value: name })),
         ),
         h(
           'div',
@@ -2864,674 +3967,75 @@ window.__ModuleLoader__.load({
             },
             ref: listRef,
           },
-          tab === 'transcript' ? renderTranscript() : tab === 'minutes' ? renderMinutes() : renderHistory(),
+          tab === 'transcript'
+            ? h(TranscriptView, {
+                t,
+                captions,
+                status: state.status,
+                query: view.query,
+                highlight: view.highlight,
+                currentMatchId: view.currentMatchId,
+                playingId: view.playingId,
+                speakerIds,
+                renaming: speakers.renaming,
+                showRefined: view.showRefined,
+                openRefined: view.openRefined,
+                onPlay: view.playCaption,
+                onRenameInput: speakers.renameInput,
+                onRenameCommit: speakers.commitRename,
+                onRenameCancel: speakers.cancelRename,
+                onOpenSpeakerMenu: speakers.openSpeakerMenu,
+                onToggleRefined: view.toggleRefined,
+              })
+            : tab === 'minutes'
+              ? h(MinutesPane, { t, minutes: minutes.minutes, viewing: book.viewing, onJump: view.jump })
+              : h(HistoryPane, {
+                  t,
+                  history: book.history,
+                  viewing: book.viewing,
+                  selected: book.selected,
+                  setSelected: book.setSelected,
+                  confirming: book.confirming,
+                  setConfirming: book.setConfirming,
+                  onOpen: book.openMeeting,
+                  onDelete: book.deleteSelected,
+                  onRefresh: book.loadHistory,
+                }),
         ),
-        showSettings ? renderSettings() : null,
-        renderSpeakerMenu(),
-        h(
-          'div',
-          {
-            style: {
-              padding: '6px 20px',
-              borderTop: '1px solid rgba(127,127,127,.2)',
-              fontSize: 11,
-              opacity: 0.55,
-              display: 'flex',
-              gap: 14,
-            },
-          },
-          h('span', null, t('engineLabel', { port: PORT })),
-          state.dir ? h('span', null, String(state.dir).split(/[\\/]/).pop()) : null,
-          h('span', null, t('overlayOn')),
-        ),
+        panel.showSettings
+          ? h(SettingsDialog, {
+              t,
+              settings: config.settings,
+              settingsTab: panel.settingsTab,
+              onSelectTab: panel.setSettingsTab,
+              onClose: () => panel.setShowSettings(false),
+              state,
+              targets: config.targets,
+              onToggleTarget: config.toggleTarget,
+              onPatch: config.patchSettings,
+              downloadNote: panel.downloadNote,
+              onDownload: panel.downloadPart,
+              nameBook: speakers.nameBook,
+              onRemoveName: speakers.removeName,
+              speakerIds,
+              lookupSpeakerName,
+              speakerCountText,
+              onMergeSpeaker: speakers.mergeSpeaker,
+              modelInstalled,
+            })
+          : null,
+        h(SpeakerMenu, {
+          t,
+          menu: speakers.speakerMenu,
+          speakerIds,
+          lookupSpeakerName,
+          onClose: () => speakers.setSpeakerMenu(null),
+          onAssign: speakers.assignSpeaker,
+          onMerge: speakers.mergeSpeaker,
+          onRename: speakers.startRename,
+        }),
+        h(PageFooter, { t, state }),
       )
-
-      /** The translations of one caption, tagged and in a stable language order. */
-      function translationLines(caption) {
-        const map = caption.translations || {}
-        const order = LANGS.map(lang => lang.code)
-        return Object.keys(map)
-          .sort((a, b) => order.indexOf(a) - order.indexOf(b))
-          .map(lang =>
-            h(
-              'div',
-              {
-                key: domKey('t', lang),
-                style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
-              },
-              h('span', { style: { opacity: 0.65, marginRight: 4 } }, LANG_TAGS[lang] || lang),
-              map[lang],
-            ),
-          )
-      }
-
-      /** Wrap every occurrence of the query in a highlight, keeping the text intact. */
-      function highlightMatches(text) {
-        const value = String(text || '')
-        if (!query) return value
-        const lower = value.toLowerCase()
-        const parts = []
-        let last = 0
-        let at = lower.indexOf(query)
-        let key = 0
-        while (at >= 0) {
-          if (at > last) parts.push(value.slice(last, at))
-          parts.push(
-            h(
-              'mark',
-              {
-                key: domKey('m', key++),
-                style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
-              },
-              value.slice(at, at + query.length),
-            ),
-          )
-          last = at + query.length
-          at = lower.indexOf(query, last)
-        }
-        if (parts.length === 0) return value
-        if (last < value.length) parts.push(value.slice(last))
-        return parts
-      }
-
-      /** The caption list, or the reason there is none. */
-      function renderTranscript() {
-        if (captions.length === 0) {
-          return h(
-            'div',
-            { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
-            state.status === 'offline' ? t('engineDown') : t('emptyTranscript'),
-          )
-        }
-        return captions.map(caption =>
-          h(
-            'div',
-            {
-              key: caption.id,
-              id: domKey('mtg', caption.id),
-              style: {
-                display: 'flex',
-                gap: 10,
-                padding: '3px 6px',
-                borderRadius: 6,
-                alignItems: 'baseline',
-                background:
-                  highlight === caption.id
-                    ? 'rgba(76,111,255,.22)'
-                    : currentMatchId === caption.id
-                      ? 'rgba(250,204,21,.12)'
-                      : 'transparent',
-                transition: 'background .2s',
-              },
-            },
-            h(
-              'button',
-              {
-                type: 'button',
-                title: playingId === caption.id ? t('stopClip') : t('playClip'),
-                'aria-label': playingId === caption.id ? t('stopClip') : t('playClip'),
-                onClick: () => playCaption(caption),
-                style: {
-                  flex: '0 0 auto',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 3,
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'inherit',
-                  font: 'inherit',
-                  padding: 0,
-                  cursor: 'pointer',
-                  fontSize: 11,
-                  fontVariantNumeric: 'tabular-nums',
-                  opacity: playingId === caption.id ? 0.95 : 0.55,
-                },
-              },
-              h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '■' : '▶'),
-              fmtTime(caption.t0),
-            ),
-            h(
-              'span',
-              { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } },
-              caption.id,
-            ),
-            caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0
-              ? renaming && renaming.id === caption.id
-                ? h('input', {
-                    autoFocus: true,
-                    list: NAME_LIST_ID,
-                    value: renaming.value,
-                    placeholder: t('speakerPlaceholder'),
-                    onChange: event => setRenaming({ ...renaming, value: event.target.value }),
-                    onKeyDown: event => {
-                      if (event.key === 'Enter') void commitRename()
-                      if (event.key === 'Escape') setRenaming(null)
-                    },
-                    onBlur: () => void commitRename(),
-                    style: {
-                      width: 96,
-                      height: 22,
-                      borderRadius: 7,
-                      fontSize: 11,
-                      padding: '0 6px',
-                      background: 'rgba(127,127,127,.12)',
-                      color: 'inherit',
-                      border: '1px solid rgba(127,127,127,.35)',
-                    },
-                  })
-                : h(
-                    'button',
-                    {
-                      type: 'button',
-                      title: t('speakerHint'),
-                      onClick: event => {
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        // Keep the popover inside the viewport on both axes.
-                        const width = 250
-                        const height = 200
-                        setSpeakerMenu({
-                          id: caption.id,
-                          speaker: caption.speaker ?? null,
-                          x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - width - 8)),
-                          y: Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 800) - height - 8)),
-                        })
-                      },
-                      style: {
-                        flex: '0 0 auto',
-                        fontSize: 11,
-                        padding: '0 7px',
-                        borderRadius: 9,
-                        cursor: 'pointer',
-                        background: 'rgba(127,127,127,.18)',
-                        border: 'none',
-                        color: 'inherit',
-                        font: 'inherit',
-                        opacity: caption.speaker == null ? 0.55 : 0.85,
-                      },
-                    },
-                    caption.speaker == null
-                      ? t('speakerUnknown')
-                      : caption.speakerName || t('speaker', { n: caption.speaker }),
-                  )
-              : null,
-            h(
-              'div',
-              { style: { flex: 1, minWidth: 0 } },
-              h('div', null, highlightMatches(caption.text)),
-              ...translationLines(caption),
-              caption.refined
-                ? h(
-                    'div',
-                    { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        onClick: () =>
-                          setOpenRefined(previous => ({ ...previous, [caption.id]: !previous[caption.id] })),
-                        title: t('showRefined'),
-                        'aria-label': t('showRefined'),
-                        'aria-expanded': Boolean(showRefined || openRefined[caption.id]),
-                        style: {
-                          ...buttonStyle,
-                          height: 19,
-                          minWidth: 22,
-                          padding: '0 5px',
-                          fontSize: 10.5,
-                          opacity: 0.7,
-                          borderColor: 'rgba(127,127,127,.25)',
-                        },
-                      },
-                      t('refinedShort'),
-                    ),
-                    showRefined || openRefined[caption.id]
-                      ? h('div', { style: { fontSize: 13, color: '#a7f3d0', opacity: 0.95 } }, caption.refined)
-                      : null,
-                  )
-                : null,
-            ),
-          ),
-        )
-      }
-
-      /** The speaker popover: rename, reassign this caption, or merge speakers. */
-      function renderSpeakerMenu() {
-        if (!speakerMenu) return null
-        const current = speakerMenu.speaker
-        const close = () => setSpeakerMenu(null)
-        const menuRow = (label, children) =>
-          h(
-            'div',
-            {
-              style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 },
-            },
-            h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label),
-            ...children,
-          )
-        const chips = speakerIds.map(id =>
-          smallButton(
-            id === current ? `[${id}]` : String(id),
-            () => void assignSpeaker(speakerMenu.id, id),
-            domKey('assign', id),
-          ),
-        )
-        return h(
-          React.Fragment,
-          null,
-          h('div', { style: { position: 'fixed', inset: 0, zIndex: 30 }, onMouseDown: close }),
-          h(
-            'div',
-            {
-              style: {
-                position: 'fixed',
-                left: speakerMenu.x,
-                top: speakerMenu.y,
-                zIndex: 31,
-                width: 250,
-                padding: '8px 10px 10px',
-                borderRadius: 10,
-                fontSize: 12,
-                color: '#f2f3f5',
-                background: '#1e222c',
-                border: '1px solid rgba(255,255,255,.16)',
-                boxShadow: '0 16px 40px rgba(0,0,0,.5)',
-              },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-              h(
-                'span',
-                { style: { fontSize: 12, fontWeight: 600 } },
-                current == null ? t('speakerUnknown') : lookupSpeakerName(current) || t('speaker', { n: current }),
-              ),
-              h('span', { style: { flex: 1 } }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  title: t('close'),
-                  'aria-label': t('close'),
-                  onClick: close,
-                  style: {
-                    border: 'none',
-                    background: 'transparent',
-                    color: '#9aa4b2',
-                    cursor: 'pointer',
-                    fontSize: 14,
-                    padding: 0,
-                    lineHeight: 1,
-                  },
-                },
-                '×',
-              ),
-            ),
-            current != null
-              ? h(
-                  'div',
-                  { style: { marginTop: 6 } },
-                  smallButton(
-                    t('renameSpeaker'),
-                    () => {
-                      setSpeakerMenu(null)
-                      setRenaming({ id: speakerMenu.id, speaker: current, value: lookupSpeakerName(current) })
-                    },
-                    'rename',
-                  ),
-                )
-              : null,
-            menuRow(t('speakerAssign'), [
-              ...chips,
-              smallButton(t('speakerNew'), () => void assignSpeaker(speakerMenu.id, 'new'), 'new'),
-              current != null
-                ? smallButton(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear')
-                : null,
-            ]),
-            current != null && speakerIds.filter(id => id !== current).length > 0
-              ? menuRow(
-                  t('speakerMerge', { name: lookupSpeakerName(current) || t('speaker', { n: current }) }),
-                  speakerIds
-                    .filter(id => id !== current)
-                    .map(id =>
-                      smallButton(t('speaker', { n: id }), () => void mergeSpeaker(current, id), domKey('merge', id)),
-                    ),
-                )
-              : null,
-          ),
-        )
-      }
-
-      /** The minutes of the meeting on screen, rendered from markdown. */
-      function renderMinutes() {
-        const source = viewing ? viewing.minutes : minutes
-        if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
-        if (!source.trim()) {
-          return h(
-            'div',
-            { style: { padding: 24, fontSize: 13, lineHeight: 1.9 } },
-            h('div', { style: { opacity: 0.7, marginBottom: 8 } }, t('minutesEmpty')),
-            h(
-              'code',
-              {
-                style: {
-                  display: 'block',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(127,127,127,.12)',
-                  fontSize: 12,
-                  whiteSpace: 'pre-wrap',
-                },
-              },
-              t('minutesHint'),
-            ),
-          )
-        }
-        return renderMarkdown(source)
-      }
-
-      /** Saved meetings: open one, or multi-select and delete. */
-      function renderHistory() {
-        if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
-        if (history.length === 0)
-          return h(
-            'div',
-            { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
-            t('historyEmpty'),
-          )
-        const ids = history.map(item => item.id)
-        const picked = Object.keys(selected).filter(id => selected[id])
-        const allPicked = picked.length === ids.length
-        const toggleAll = () => {
-          if (allPicked) {
-            setSelected({})
-            return
-          }
-          const next = {}
-          for (const id of ids) next[id] = true
-          setSelected(next)
-        }
-        const pending = history.filter(item => selected[item.id])
-        return h(
-          'div',
-          null,
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
-            h(
-              'button',
-              { type: 'button', style: buttonStyle, onClick: toggleAll },
-              allPicked ? t('selectNone') : t('selectAll'),
-            ),
-            h('span', { style: { flex: 1 } }),
-            h('button', { type: 'button', style: buttonStyle, onClick: loadHistory }, t('refreshHistory')),
-            picked.length > 0 && !confirming
-              ? h(
-                  'button',
-                  { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) },
-                  `${t('deleteSelected')} (${picked.length})`,
-                )
-              : null,
-          ),
-          confirming
-            ? h(
-                'div',
-                {
-                  style: {
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    background: 'rgba(248,113,113,.12)',
-                    border: '1px solid rgba(248,113,113,.35)',
-                    marginBottom: 8,
-                  },
-                },
-                h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
-                h('span', { style: { flex: 1 } }),
-                h('button', { type: 'button', style: buttonStyle, onClick: deleteSelected }, t('confirm')),
-                h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
-              )
-            : null,
-          history.map(item =>
-            h(
-              'div',
-              {
-                key: item.id,
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '7px 8px',
-                  borderRadius: 8,
-                  borderBottom: '1px solid rgba(127,127,127,.12)',
-                  background: viewing && viewing.id === item.id ? 'rgba(76,111,255,.16)' : 'transparent',
-                },
-              },
-              h('input', {
-                type: 'checkbox',
-                checked: !!selected[item.id],
-                'aria-label': t('selectMeeting'),
-                onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
-              }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  onClick: () => void loadMeeting(item.id, { open: true }),
-                  style: {
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'inherit',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    font: 'inherit',
-                    flex: 1,
-                    padding: 0,
-                  },
-                },
-                h(
-                  'div',
-                  { style: { fontSize: 13 } },
-                  (() => {
-                    const when = item.startedAt ? new Date(item.startedAt) : null
-                    if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
-                    return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
-                  })(),
-                ),
-                h(
-                  'div',
-                  { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
-                  t('segments', { n: item.captions }) +
-                    (item.durationSeconds ? ` · ${fmtTime(item.durationSeconds)}` : ''),
-                ),
-              ),
-              h(
-                'span',
-                { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
-                item.recutOf
-                  ? h(
-                      'span',
-                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } },
-                      t('recutTag'),
-                    )
-                  : null,
-                item.minutes
-                  ? h(
-                      'span',
-                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
-                      t('badgeMinutes'),
-                    )
-                  : null,
-                item.refined
-                  ? h(
-                      'span',
-                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
-                      t('badgeRefined'),
-                    )
-                  : null,
-                item.diarization
-                  ? h(
-                      'span',
-                      { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
-                      t('badgeSpeaker'),
-                    )
-                  : null,
-              ),
-            ),
-          ),
-        )
-      }
-
-      /** Render the markdown subset the engine writes: headings, tables, bullets. */
-      function renderMarkdown(markdown) {
-        const lines = markdown.split('\n')
-        const out = []
-        let key = 0
-        let table = null
-        const flushTable = () => {
-          if (!table) return
-          const rows = table.filter(row => !/^\|[\s:|-]+\|$/.test(row))
-          out.push(
-            h(
-              'div',
-              { key: key++, style: { margin: '6px 0 12px' } },
-              rows.map((row, index) => {
-                const cells = row
-                  .replace(/^\||\|$/g, '')
-                  .split('|')
-                  .map(cell => cell.trim())
-                return h(
-                  'div',
-                  {
-                    key: index,
-                    style: {
-                      display: 'grid',
-                      gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))`,
-                      gap: 10,
-                      padding: '5px 8px',
-                      borderBottom: '1px solid rgba(127,127,127,.14)',
-                      fontWeight: index === 0 ? 600 : 400,
-                      fontSize: 13,
-                    },
-                  },
-                  cells.map((cell, cellIndex) => h('span', { key: cellIndex }, inline(cell))),
-                )
-              }),
-            ),
-          )
-          table = null
-        }
-        for (const raw of lines) {
-          const line = stripAnchors(raw).replace(/^\s+/, '').trimEnd()
-          if (line.startsWith('|')) {
-            table = table || []
-            table.push(line.trim())
-            continue
-          }
-          flushTable()
-          if (!line.trim()) {
-            out.push(h('div', { key: key++, style: { height: 6 } }))
-            continue
-          }
-          if (line.startsWith('# '))
-            out.push(
-              h(
-                'div',
-                { key: key++, style: { fontSize: 19, fontWeight: 700, margin: '4px 0 10px' } },
-                inline(line.slice(2)),
-              ),
-            )
-          else if (line.startsWith('## '))
-            out.push(
-              h(
-                'div',
-                { key: key++, style: { fontSize: 15, fontWeight: 600, margin: '14px 0 6px' } },
-                inline(line.slice(3)),
-              ),
-            )
-          else if (line.startsWith('### '))
-            out.push(
-              h(
-                'div',
-                { key: key++, style: { fontSize: 14, fontWeight: 600, margin: '10px 0 4px' } },
-                inline(line.slice(4)),
-              ),
-            )
-          else if (line.startsWith('> '))
-            out.push(
-              h(
-                'div',
-                {
-                  key: key++,
-                  style: {
-                    opacity: 0.65,
-                    fontSize: 12,
-                    margin: '2px 0 10px',
-                    paddingLeft: 10,
-                    borderLeft: '2px solid rgba(127,127,127,.4)',
-                  },
-                },
-                inline(line.slice(2)),
-              ),
-            )
-          else if (line.startsWith('- '))
-            out.push(
-              h(
-                'div',
-                { key: key++, style: { display: 'flex', gap: 8, margin: '3px 0' } },
-                h('span', { style: { opacity: 0.5 } }, '•'),
-                h('span', null, inline(line.slice(2))),
-              ),
-            )
-          else if (line.startsWith('---'))
-            out.push(
-              h('div', { key: key++, style: { borderTop: '1px solid rgba(127,127,127,.25)', margin: '14px 0' } }),
-            )
-          else out.push(h('div', { key: key++, style: { margin: '4px 0' } }, inline(line)))
-        }
-        flushTable()
-        return out
-      }
-
-      /** Inline markdown: only minutes anchors, turned into jump buttons. */
-      function inline(text) {
-        text = stripAnchors(text)
-        const parts = []
-        const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
-        let last = 0
-        let match
-        let index = 0
-        while ((match = pattern.exec(text)) !== null) {
-          if (match.index > last) parts.push(text.slice(last, match.index))
-          const label = match[1]
-          const target = match[2]
-          parts.push(
-            h(
-              'button',
-              {
-                key: domKey('a', index++),
-                type: 'button',
-                onClick: () => jump(target),
-                style: {
-                  border: 'none',
-                  background: 'transparent',
-                  padding: 0,
-                  cursor: 'pointer',
-                  color: ACCENT,
-                  font: 'inherit',
-                  textDecoration: 'underline',
-                  textUnderlineOffset: 2,
-                },
-              },
-              label,
-            ),
-          )
-          last = pattern.lastIndex
-        }
-        if (last < text.length) parts.push(text.slice(last))
-        return parts.length ? parts : text
-      }
     }
 
     // ── wiring ──

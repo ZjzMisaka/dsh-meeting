@@ -1,0 +1,183 @@
+/**
+ * The engine runtime: the one object routes are handed.
+ *
+ * It owns every mutable value the routes need — the live `state`, the `settings`
+ * object, the sidecar and writer handles, the broadcast socket set, the models and
+ * meetings paths, and the caps/limits — and hangs the domain services off itself.
+ * No route module and no service keeps module-level mutable state of its own, so a
+ * second runtime in the same process is a fresh engine rather than a shared one.
+ */
+import { DEFAULT_QUEUE_LIMIT, MAX_QUEUE_LIMIT, paginationLimit as pageLimit } from './http.js'
+import {
+  applySettingsPatch,
+  loadSettings,
+  overlayLineCount,
+  saveSettings as writeSettings,
+  settingsPath,
+} from './settings-store.js'
+import {
+  MEETING_FILES,
+  freshMeetingDir,
+  listDirNames,
+  listMeetingIds,
+  meetingSummary,
+  readJsonl,
+  readMeetingCaptions,
+  readSpeakerReport,
+  resolveMeetingTarget,
+  validatedMeetingDir,
+  writeFinalTranscript,
+} from './meeting-files.js'
+import { loadNameBook, rememberName, saveNameBook } from './name-book.js'
+import { createTranslate } from './translate.js'
+import { createCapture } from './capture.js'
+import { createDiarization } from './diarization.js'
+import { createRecut } from './recut-job.js'
+import { createSidecars } from './sidecars.js'
+
+/**
+ * Live engine state.
+ *
+ * `status`, `dir`, `captions` and `seq` are the recording itself; the rest are
+ * per-job progress and result fields that a running pass fills in (`progress`,
+ * `modelError`, `download`, `clientStats` and friends are created on first use
+ * rather than declared here, so this list is not the full key set).
+ */
+function createState() {
+  return {
+    status: 'idle',
+    dir: null,
+    startedAt: null,
+    captions: [],
+    seq: 0,
+    diarizing: false,
+    refining: false,
+    recutting: false,
+    recutProgress: null,
+    speakerCount: 0,
+    speakerQuality: null,
+    diarizationRev: 0,
+    diarizeProgress: null,
+    refineSkipped: null,
+    llmRoutes: [],
+    minutesRequest: 0,
+    minutesRequestDir: null,
+    minutesGenerating: false,
+    minutesError: null,
+    remoteAudioPort: null,
+    translateRetry: 0,
+    translateProgress: null,
+    backfillUntil: null,
+    retranslate: null,
+    retranslateRev: 0,
+  }
+}
+
+/**
+ * Build one engine runtime.
+ *
+ * @param {object} options
+ * @param {number} options.port
+ * @param {string} options.models
+ * @param {string} options.root
+ * @param {string} options.token
+ * @param {string} options.overlayPath
+ * @param {string} options.systemAudioPath
+ * @param {string} options.language
+ * @param {number} options.segmentSeconds
+ * @param {boolean} options.ortReady
+ * @param {boolean} options.ortWanted
+ * @param {{OPEN: number}} options.webSocket the `ws` WebSocket class, for its OPEN constant
+ * @returns {object}
+ */
+export function createRuntime(options) {
+  const settingsFile = settingsPath(options.models)
+
+  const runtime = {
+    port: options.port,
+    models: options.models,
+    root: options.root,
+    token: options.token,
+    language: options.language,
+    segmentSeconds: options.segmentSeconds,
+    overlayPath: options.overlayPath,
+    systemAudioPath: options.systemAudioPath,
+    ortReady: options.ortReady === true,
+    ortWanted: options.ortWanted === true,
+
+    state: createState(),
+    settings: loadSettings(settingsFile),
+
+    // Recording handles, replaced as a meeting starts and stops.
+    wavWriter: null,
+    overlayProcess: null,
+    systemAudioProcess: null,
+    segmenter: null,
+    recognizer: null,
+
+    // Every `/ingest` connection; the caption events go back out over them.
+    sockets: new Set(),
+
+    /** Caps and limits the routes and the services share. */
+    caps: {
+      maxCaptions: 5000,
+      stateCaptionWindow: 300,
+      defaultQueueLimit: DEFAULT_QUEUE_LIMIT,
+      maxQueueLimit: MAX_QUEUE_LIMIT,
+    },
+
+    /** The on-disk contract, so a route can name a file without a literal. */
+    files: MEETING_FILES,
+  }
+
+  runtime.settingsStore = {
+    /** Apply a PATCH body in place and normalise exactly what a patch normalises. */
+    patch: patch => applySettingsPatch(runtime.settings, patch),
+    save: () => writeSettings(settingsFile, runtime.settings),
+    file: settingsFile,
+  }
+
+  runtime.store = {
+    readJsonl,
+    readCaptions: readMeetingCaptions,
+    writeFinalTranscript,
+    readSpeakerReport,
+    summary: id => meetingSummary(runtime.root, id),
+    meetingDir: id => validatedMeetingDir(runtime.root, id),
+    resolveTarget: payload => resolveMeetingTarget({ root: runtime.root, stateDir: runtime.state.dir }, payload),
+    freshDir: () => freshMeetingDir(runtime.root),
+    listIds: () => listMeetingIds(runtime.root),
+    listDirNames: () => listDirNames(runtime.root),
+    files: MEETING_FILES,
+  }
+
+  runtime.names = {
+    load: () => loadNameBook(runtime.models),
+    save: names => saveNameBook(runtime.models, names),
+    remember: name => rememberName(runtime.models, name),
+  }
+
+  /**
+   * Send one event to every connected viewer.
+   *
+   * The sockets in here are the `/ingest` connections; a recorder that has gone
+   * away is skipped rather than treated as an error.
+   *
+   * @param {object} message
+   */
+  runtime.broadcast = message => {
+    const data = JSON.stringify(message)
+    for (const socket of runtime.sockets) if (socket.readyState === options.webSocket.OPEN) socket.send(data)
+  }
+
+  runtime.overlayLineCount = () => overlayLineCount(runtime.settings)
+  runtime.paginationLimit = (url, caps) => pageLimit(url, caps ?? runtime.caps)
+
+  runtime.translate = createTranslate(runtime)
+  runtime.sidecars = createSidecars(runtime)
+  runtime.diarization = createDiarization(runtime)
+  runtime.recut = createRecut(runtime)
+  runtime.capture = createCapture(runtime)
+
+  return runtime
+}

@@ -1,0 +1,107 @@
+/**
+ * Recording control and the post-meeting jobs that rewrite a finished meeting:
+ * refine, diarize, re-cut, and start/stop themselves.
+ *
+ * The start/stop pair is the only place a `token` query parameter is checked; the
+ * overlay and the page both hold it, and everything else on loopback is trusted.
+ */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { diarizationAvailable } from '../lib/diarize.js'
+import { modelStatus } from '../lib/models.js'
+import { segmentationAvailable } from '../lib/recut.js'
+import { whisperAvailable } from '../lib/whisper.js'
+import { readJsonBody, sendJson } from '../http.js'
+
+export const recordingRoutes = [
+  {
+    method: 'POST',
+    pattern: '/refine',
+    handler: (ctx, req, res) => {
+      if (ctx.state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
+      if (!whisperAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'whisper-missing' })
+      if (!ctx.state.dir || ctx.state.captions.length === 0) return sendJson(req, res, 400, { error: 'no-meeting' })
+      void ctx.capture.runWhisperRefine(ctx.state.dir, ctx.state.captions)
+      return sendJson(req, res, 202, { started: true })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/diarize',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        const { state } = ctx
+        if (state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
+        if (!diarizationAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'diarization-model-missing' })
+        const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
+        if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        if (!existsSync(join(dir, ctx.files.audio))) return sendJson(req, res, 400, { error: 'no-audio' })
+        void ctx.diarization.start(dir)
+        return sendJson(req, res, 202, { started: true })
+      })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/diarize/delete',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        if (ctx.state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : ctx.state.dir
+        if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        ctx.diarization.clear(dir)
+        return sendJson(req, res, 200, { ok: true })
+      })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/recut',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, async payload => {
+        if (ctx.state.recutting) return sendJson(req, res, 409, { error: 'already-recutting' })
+        const dir = ctx.store.resolveTarget(payload)
+        if (!dir) return sendJson(req, res, 400, { error: 'no-meeting' })
+        if (!existsSync(join(dir, ctx.files.audio))) return sendJson(req, res, 400, { error: 'no-audio' })
+        if (!segmentationAvailable(ctx.models)) return sendJson(req, res, 200, { available: false, reason: 'no-model' })
+        // The package loads once at start-up, so a model that arrived afterwards
+        // cannot be served until the engine restarts; a package that failed to
+        // load is a different problem and says so.
+        if (!ctx.ortReady)
+          return sendJson(req, res, 200, { available: false, reason: ctx.ortWanted ? 'no-engine' : 'restart' })
+        try {
+          const result = await ctx.recut.run(dir)
+          return sendJson(req, res, 200, { available: true, ok: true, ...result })
+        } catch (error) {
+          console.error('[engine] re-cut failed:', error.message)
+          return sendJson(req, res, 500, { error: error.message })
+        }
+      })
+    },
+  },
+  {
+    method: '*',
+    pattern: '/start',
+    handler: startOrStop,
+  },
+  {
+    method: '*',
+    pattern: '/stop',
+    handler: startOrStop,
+  },
+]
+
+/** `/start` and `/stop` share the token gate and the response shape. */
+function startOrStop(ctx, req, res, params, url) {
+  const { state } = ctx
+  if (ctx.token && url.searchParams.get('token') !== ctx.token) return sendJson(req, res, 403, { error: 'bad-token' })
+  if (url.pathname === '/start') {
+    if (!modelStatus(ctx.models).core) return sendJson(req, res, 400, { error: 'models-missing' })
+    ctx.capture.start()
+  } else {
+    ctx.capture.stop()
+  }
+  return sendJson(req, res, 200, { status: state.status, dir: state.dir })
+}

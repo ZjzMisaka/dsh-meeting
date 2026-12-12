@@ -1,0 +1,134 @@
+/**
+ * The post-meeting switches: defaults, on-disk load/save, and the normalisation
+ * a patch has to go through.
+ *
+ * Startup and PATCH deliberately normalise different key sets — startup clamps
+ * `expectedSpeakers`, a patch does not — so the two paths stay separate rather
+ * than sharing one "normalize everything" step that would change behaviour.
+ */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+/** Post-meeting switches; editable from the panel and persisted next to the models. */
+export const DEFAULT_SETTINGS = {
+  refine: false,
+  refineMaxMinutes: 30,
+  threads: 14,
+  translateTo: [],
+  autoMinutes: true,
+  minRms: 0.002,
+  expectedSpeakers: 0,
+  overlayScale: 1,
+  overlayDrag: false,
+  overlayLines: 3,
+  meetingLanguage: 'auto',
+  minutesModel: 'auto',
+  minutesLanguage: 'auto',
+  minutesEffort: 'auto',
+  minutesPrompt: '',
+  translateModel: 'auto',
+  translateEffort: 'off',
+  translateContext: 2,
+  // Retranslation is a separate, manual pass: a thinking model is allowed here,
+  // and the budget is the estimated output tokens of one request.
+  retranslateModel: 'auto',
+  retranslateEffort: 'auto',
+  retranslateBudget: 8000,
+  remoteMeeting: false,
+}
+
+const EFFORTS = ['auto', 'off', 'low', 'high', 'max']
+
+export function normalizeTargets(value) {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
+  const allowed = list.filter(item => item === 'zh' || item === 'ja' || item === 'en')
+  return [...new Set(allowed)]
+}
+
+/** An unknown or missing effort always falls back to the documented default. */
+export function normalizeEffort(value, fallback) {
+  return EFFORTS.includes(value) ? value : fallback
+}
+
+/** Context is a small quality hint: keep it a whole number of lines, 0-5. */
+export function normalizeContext(value, fallback) {
+  const count = Number(value)
+  return Number.isInteger(count) && count >= 0 && count <= 5 ? count : fallback
+}
+
+/** One retranslation request: a few hundred tokens is pointless, a huge one truncates. */
+export function normalizeBudget(value, fallback) {
+  const tokens = Math.trunc(Number(value))
+  return Number.isFinite(tokens) && tokens >= 500 && tokens <= 32000 ? tokens : fallback
+}
+
+/** settings.json lives beside the models directory. */
+export function settingsPath(models) {
+  return join(dirname(models), 'settings.json')
+}
+
+/**
+ * Read settings.json, falling back to the defaults when there is none.
+ *
+ * @param {string} path
+ * @returns {Record<string, unknown>}
+ */
+export function loadSettings(path) {
+  let stored
+  try {
+    stored = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    stored = {}
+  }
+  const merged = { ...DEFAULT_SETTINGS, ...stored }
+  merged.translateTo = normalizeTargets(merged.translateTo)
+  merged.translateEffort = normalizeEffort(merged.translateEffort, 'off')
+  merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
+  merged.retranslateEffort = normalizeEffort(merged.retranslateEffort, 'auto')
+  merged.translateContext = normalizeContext(merged.translateContext, 2)
+  merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
+  merged.remoteMeeting = merged.remoteMeeting === true
+  merged.expectedSpeakers = Math.max(0, Math.min(20, Math.trunc(Number(merged.expectedSpeakers) || 0)))
+  return merged
+}
+
+/**
+ * Apply one PATCH body to the live settings object, in the order the panel expects.
+ *
+ * Mutates `settings` rather than replacing it: every holder of the object (a
+ * running job, a queued broadcast) keeps reading the current values.
+ *
+ * @param {Record<string, unknown>} settings
+ * @param {Record<string, unknown>} patch
+ */
+export function applySettingsPatch(settings, patch) {
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (key in patch) settings[key] = patch[key]
+  }
+  settings.translateTo = normalizeTargets(settings.translateTo)
+  settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
+  settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
+  settings.retranslateEffort = normalizeEffort(settings.retranslateEffort, 'auto')
+  settings.translateContext = normalizeContext(settings.translateContext, 2)
+  settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
+  settings.remoteMeeting = settings.remoteMeeting === true
+}
+
+/**
+ * Write settings.json; a read-only models directory must not stop the engine.
+ *
+ * @param {string} path
+ * @param {Record<string, unknown>} settings
+ */
+export function saveSettings(path, settings) {
+  try {
+    writeFileSync(path, JSON.stringify(settings, null, 2))
+  } catch (error) {
+    console.error('[engine] cannot save settings:', error.message)
+  }
+}
+
+/** The overlay's line count, clamped to what the sidecar can draw. */
+export function overlayLineCount(settings) {
+  return Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3))
+}

@@ -1,21 +1,28 @@
 /** Model files: availability checks and downloads that go through the system proxy. */
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 
-const SENSE_VOICE =
-  'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
-const VAD = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx'
-const EMBEDDING =
-  'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
-const WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
-const WHISPER_MODEL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
+/**
+ * The one place the download locations live. `scripts/download-models.ps1` reads
+ * the same file, so a moved or re-pinned model cannot drift between the panel
+ * download and the script download.
+ *
+ * @type {{senseVoice: string, vad: string, embedding: string, whisperBin: string,
+ *         whisperModel: string, segmentation: string}}
+ */
+const URLS = JSON.parse(readFileSync(new URL('./model-urls.json', import.meta.url), 'utf8'))
 // pyannote segmentation-3.0, exported to ONNX by the sherpa-onnx project. The
 // model file itself records csukuangfj/pyannote-models as its origin, but that
 // repository only holds the PyTorch weights; the .onnx lives in this export.
-const SEGMENTATION = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx'
+const SENSE_VOICE = URLS.senseVoice
+const VAD = URLS.vad
+const EMBEDDING = URLS.embedding
+const WHISPER_BIN = URLS.whisperBin
+const WHISPER_MODEL = URLS.whisperModel
+const SEGMENTATION = URLS.segmentation
 
 /** @param {string} models */
 export function modelStatus(models) {
