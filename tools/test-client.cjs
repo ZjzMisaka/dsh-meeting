@@ -24,7 +24,10 @@ const requireStub = (name) => {
 // eslint-disable-next-line no-new-func
 new Function('window', 'require', code)(windowStub, requireStub)
 if (!captured) throw new Error('module loader was not invoked')
-if (captured.id !== 'dsh-meeting') throw new Error(`unexpected id ${captured.id}`)
+// The loader keys modules by package name; taking it from the manifest keeps
+// this check honest when the package is renamed.
+const packageName = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).name
+if (captured.id !== packageName) throw new Error(`unexpected id ${captured.id}, want ${packageName}`)
 
 const mod = captured.factory(requireStub)
 if (!Array.isArray(mod.inject) || !mod.inject.includes('slots') || !mod.inject.includes('locale')) {

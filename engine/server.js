@@ -23,6 +23,8 @@ import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
+import { proposeSplits, segmentationAvailable } from './lib/split-proposal.js'
+import { splitCaption } from './lib/split-apply.js'
 
 const args = parseArgs(process.argv.slice(2))
 setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
@@ -117,7 +119,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, transcriptRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -343,6 +345,33 @@ function writeFinalTranscript(dir, captions) {
     refined: caption.refined,
   }))
   writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
+}
+
+/**
+ * Replace one caption with the two halves of a lossless cut, then persist.
+ *
+ * The decision itself lives in split-apply so it can be tested without a
+ * server; this wrapper only touches state, files and the page.
+ *
+ * @returns {{ok: true, ids: string[]} | {ok: false, error: string}}
+ */
+export function applySplit(dir, id, tokenIndex) {
+  const result = splitCaption(meetingCaptions(dir), id, tokenIndex)
+  if (!result.ok) return result
+
+  if (dir === state.dir) {
+    state.captions = result.captions
+    state.seq = result.captions.length
+    state.transcriptRev = (state.transcriptRev ?? 0) + 1
+  }
+  writeFileSync(join(dir, 'transcript.jsonl'), result.captions.map(caption => JSON.stringify(caption)).join('\n') + '\n')
+  writeFinalTranscript(dir, result.captions)
+  if (dir === state.dir) {
+    persistTranslations()
+    broadcast({ type: 'transcript', dir, rev: state.transcriptRev })
+  }
+  console.log(`[engine] split ${id} into ${result.ids.join(' + ')}`)
+  return { ok: true, ids: result.ids }
 }
 
 /** Speech seconds per speaker, for the speaker panel and the saved report. */
@@ -1047,6 +1076,53 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         }
       } catch {}
       return send(200, { ok: true })
+    })
+    return
+  }
+  if (url.pathname === '/split/propose' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', async () => {
+      let dir = state.dir
+      try { dir = JSON.parse(body || '{}').dir ?? state.dir } catch { return send(400, { error: 'bad json' }) }
+      if (!dir) return send(400, { error: 'no meeting' })
+      if (!segmentationAvailable(MODELS)) return send(200, { available: false, proposals: [] })
+      const captions = meetingCaptions(dir)
+      // Only captions recorded with token times can be cut without re-recognising
+      // them; older meetings simply have nothing to propose.
+      const withTokens = captions.filter(caption => Array.isArray(caption.tokens) && Array.isArray(caption.timestamps))
+      if (withTokens.length === 0) return send(200, { available: true, proposals: [], reason: 'no-token-times' })
+      try {
+        const proposals = await proposeSplits({
+          models: MODELS,
+          wavPath: join(dir, 'audio.wav'),
+          captions: withTokens,
+        })
+        return send(200, { available: true, proposals })
+      } catch (error) {
+        console.error('[engine] split propose failed:', error.message)
+        return send(500, { error: error.message })
+      }
+    })
+    return
+  }
+  if (url.pathname === '/split/apply' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const dir = payload.dir ?? state.dir
+      if (!dir || !payload.id || !Number.isInteger(payload.tokenIndex)) {
+        return send(400, { error: 'dir, id and tokenIndex are required' })
+      }
+      try {
+        const result = applySplit(dir, String(payload.id), payload.tokenIndex)
+        return send(result.ok ? 200 : 409, result)
+      } catch (error) {
+        console.error('[engine] split apply failed:', error.message)
+        return send(500, { error: error.message })
+      }
     })
     return
   }

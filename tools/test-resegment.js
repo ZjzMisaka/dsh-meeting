@@ -7,6 +7,7 @@
  * Usage: node tools/test-resegment.js
  */
 import { splitCandidates, cutCaption, worthSplitting, RESEGMENT_DEFAULTS } from '../engine/lib/resegment.js'
+import { splitCaption } from '../engine/lib/split-apply.js'
 
 let failures = 0
 const check = (label, condition, detail = '') => {
@@ -91,6 +92,40 @@ check('a cut that would change the text is refused',
     tokens: ['好', '的'], timestamps: [0, 0.4],
   }
   check('a 0.6 s caption yields no candidates', splitCandidates(short).length === 0)
+}
+
+// ---------------------------------------------------------------------------
+// Applying a cut to a caption list.
+// ---------------------------------------------------------------------------
+{
+  const before = {
+    ...caption,
+    seq: 7,
+    speaker: 2,
+    speakerConfidence: 0.8,
+    speakerName: '张伟',
+    refined: 'refined text',
+    translations: { zh: '译' },
+  }
+  const list = [{ id: 's0006', t0: 0, t1: 1, text: 'x' }, before, { id: 's0008', t0: 40, t1: 41, text: 'y' }]
+  const applied = splitCaption(list, 's0007', TURN_CHANGE_INDEX)
+  check('the cut is applied', applied.ok === true)
+  if (applied.ok) {
+    check('the list grows by one', applied.captions.length === 4)
+    check('ids are derived from the parent', applied.ids.join(',') === 's0007a,s0007b')
+    check('seq is renumbered from one', applied.captions.map(c => c.seq).join(',') === '1,2,3,4')
+    const text = applied.captions.map(c => c.text).join('')
+    check('the transcript text is unchanged', text === 'x' + TEXT + 'y')
+    const halves = applied.captions.slice(1, 3)
+    check('the speaker label is dropped, not copied',
+      halves.every(c => c.speaker === undefined && c.speakerName === undefined && c.speakerConfidence === undefined))
+    check('stale translations and refinement are dropped',
+      halves.every(c => c.translations === undefined && c.refined === undefined))
+    check('both halves remember where they came from', halves.every(c => c.source === 's0007'))
+    check('a half cannot be cut again', splitCaption(applied.captions, 's0007a', 1).ok === false)
+  }
+  check('an unknown id is refused', splitCaption(list, 's0404', 3).ok === false)
+  check('an impossible index is refused', splitCaption(list, 's0007', 0).ok === false)
 }
 
 console.log('')
