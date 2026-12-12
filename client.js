@@ -78,6 +78,15 @@ window.__ModuleLoader__.load({
         badgeRefined: '精修',
         badgeSpeaker: '分离',
         diarizeNow: '区分离说话人',
+        scanSplits: '查找混人',
+        scanSplitsRunning: '扫描中…',
+        splitOffer: '含他人插话',
+        splitAction: '切开',
+        splitFlagged: '可能含他人插话',
+        splitNone: '没有需要切分的句子',
+        splitNoTokens: '这场会议录制时还没有该项功能，无法切分',
+        splitNoModel: '未安装分段模型，无法检测',
+        splitFailed: '切开失败',
         diarizeAgain: '重新区分',
         diarizeDelete: '删除区分',
         diarizeDeleteConfirm: '确认删除区分结果？',
@@ -215,6 +224,15 @@ window.__ModuleLoader__.load({
         badgeRefined: 'refined',
         badgeSpeaker: 'speakers',
         diarizeNow: 'Separate speakers',
+        scanSplits: 'Find two speakers',
+        scanSplitsRunning: 'Scanning…',
+        splitOffer: 'two speakers in one line',
+        splitAction: 'Split',
+        splitFlagged: 'may hold two speakers',
+        splitNone: 'nothing to split',
+        splitNoTokens: 'recorded before this feature, so it cannot be split',
+        splitNoModel: 'segmentation model missing',
+        splitFailed: 'Split failed',
         diarizeAgain: 'Separate again',
         diarizeDelete: 'Delete speakers',
         diarizeDeleteConfirm: 'Delete the speaker labels?',
@@ -352,6 +370,15 @@ window.__ModuleLoader__.load({
         badgeRefined: '精修',
         badgeSpeaker: '話者',
         diarizeNow: '話者を分ける',
+        scanSplits: '話者混在を検出',
+        scanSplitsRunning: 'スキャン中…',
+        splitOffer: '別の話者が混在',
+        splitAction: '分割',
+        splitFlagged: '別の話者の可能性',
+        splitNone: '分割する行はありません',
+        splitNoTokens: 'この機能より前の録音のため分割できません',
+        splitNoModel: 'セグメンテーションモデルがありません',
+        splitFailed: '分割に失敗しました',
         diarizeAgain: 'もう一度分ける',
         diarizeDelete: '話者を削除',
         diarizeDeleteConfirm: '話者の区別を削除しますか？',
@@ -541,7 +568,7 @@ window.__ModuleLoader__.load({
         try {
           const message = JSON.parse(String(event.data))
           if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations'
-            || message.type === 'speakers' || message.type === 'diarization')) {
+            || message.type === 'speakers' || message.type === 'diarization' || message.type === 'transcript')) {
             engineRefreshSoon()
           }
         } catch {}
@@ -878,6 +905,12 @@ window.__ModuleLoader__.load({
       const [confirming, setConfirming] = React.useState(false)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
       const [speakerNote, setSpeakerNote] = React.useState('')
+      // Captions the split pass offered: id → { tokenIndex, handoverSeconds, clean }.
+      // A clean entry can be cut in one click; a flagged one only warns, because
+      // the model knows a second voice is there but not where it starts.
+      const [splitOffers, setSplitOffers] = React.useState({})
+      const [splitScanning, setSplitScanning] = React.useState(false)
+      const [splitNote, setSplitNote] = React.useState('')
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [nameBook, setNameBook] = React.useState([])
@@ -1204,6 +1237,56 @@ window.__ModuleLoader__.load({
           })
         } catch {}
         if (viewing) void refreshViewing(viewing.id)
+      }
+
+      /** Ask the engine which captions hold a second speaker, and where. */
+      const scanSplits = async () => {
+        setSplitNote('')
+        setSplitScanning(true)
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/split/propose`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+          })
+          const payload = await response.json()
+          if (!response.ok) throw new Error(payload.error || 'propose failed')
+          if (payload.available === false) { setSplitNote(t('splitNoModel')); setSplitOffers({}); return }
+          if (payload.reason === 'no-token-times') { setSplitNote(t('splitNoTokens')); setSplitOffers({}); return }
+          const offers = {}
+          for (const proposal of payload.proposals || []) offers[proposal.id] = proposal
+          setSplitOffers(offers)
+          if (Object.keys(offers).length === 0) setSplitNote(t('splitNone'))
+        } catch {
+          setSplitNote(t('splitFailed'))
+        } finally {
+          setSplitScanning(false)
+        }
+      }
+
+      /** Apply one offer. The engine rewrites the transcript and renumbers it. */
+      const applySplit = async (caption) => {
+        const offer = splitOffers[caption.id]
+        if (!offer) return
+        setSplitNote('')
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/split/apply`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              ...(viewing ? { id: viewing.id } : {}),
+              id: caption.id,
+              tokenIndex: offer.tokenIndex,
+            }),
+          })
+          if (!response.ok) throw new Error('apply failed')
+          // The half lines get new ids, so every offer for this meeting is now
+          // either applied or stale; drop them and let the user scan again.
+          setSplitOffers({})
+          if (viewing) void refreshViewing(viewing.id)
+        } catch {
+          setSplitNote(t('splitFailed'))
+        }
       }
 
       const assignSpeaker = async (captionId, speaker) => {
@@ -1699,6 +1782,15 @@ window.__ModuleLoader__.load({
             }
           }
           if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
+          // Only finished recordings can be scanned: the pass reads the saved
+          // audio, and a running meeting has no final file yet.
+          if (!recording) {
+            buttons.push(actionButton(
+              splitScanning ? t('scanSplitsRunning') : t('scanSplits'),
+              scanSplits,
+              { key: 'scan', disabled: splitScanning },
+            ))
+          }
           buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
         } else if (tab === 'minutes') {
           buttons.push(actionButton(
@@ -1728,6 +1820,7 @@ window.__ModuleLoader__.load({
           items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
         }
         if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
+        if (splitNote) items.push(h('span', { key: 'split', style: { color: '#fbbf24' } }, splitNote))
         if (state.refining) {
           items.push(h('span', { key: 'refining', style: { color: '#38bdf8' } },
             t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })))
@@ -1984,6 +2077,7 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', null, highlightMatches(caption.text)),
+            renderSplitHint(caption),
             ...translationLines(caption),
             caption.refined
               ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
@@ -2003,6 +2097,35 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ))
+      }
+
+      /**
+       * What the split pass has to say about one line.
+       *
+       * A clean offer becomes a button: the engine knows where the voice changes
+       * and the cut only moves characters between lines. A flagged caption is a
+       * note only — proposing a position there would mean guessing, and a guess
+       * that lands mid-phrase makes the transcript worse than leaving it.
+       */
+      function renderSplitHint(caption) {
+        const offer = splitOffers[caption.id]
+        if (!offer) return null
+        const chip = {
+          flex: '0 0 auto', fontSize: 11, padding: '1px 7px', borderRadius: 9,
+          border: 'none', color: 'inherit', font: 'inherit',
+        }
+        if (!offer.clean) {
+          return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 3 } },
+            h('span', { style: { ...chip, opacity: 0.65, background: 'rgba(245,158,11,.16)' } }, t('splitFlagged')))
+        }
+        return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 3 } },
+          h('button', {
+            type: 'button',
+            title: t('splitOffer') + ` (${offer.handoverSeconds.toFixed(1)}s)`,
+            onClick: () => void applySplit(caption),
+            style: { ...chip, cursor: 'pointer', background: 'rgba(56,189,248,.18)' },
+          }, t('splitAction')),
+          h('span', { style: { ...chip, opacity: 0.6 } }, t('splitOffer')))
       }
 
       function renderSpeakerMenu() {

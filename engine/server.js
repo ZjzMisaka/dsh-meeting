@@ -14,7 +14,7 @@ import http from 'node:http'
 import { Worker } from 'node:worker_threads'
 import { spawn } from 'node:child_process'
 import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
 import { readWav, readWavClip, WavWriter } from './lib/wav.js'
 import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
@@ -356,17 +356,18 @@ function writeFinalTranscript(dir, captions) {
  * @returns {{ok: true, ids: string[]} | {ok: false, error: string}}
  */
 export function applySplit(dir, id, tokenIndex) {
-  const result = splitCaption(meetingCaptions(dir), id, tokenIndex)
+  const live = isLiveMeeting(dir)
+  const result = splitCaption(live ? state.captions : readTranscriptCaptions(dir), id, tokenIndex)
   if (!result.ok) return result
 
-  if (dir === state.dir) {
+  if (live) {
     state.captions = result.captions
     state.seq = result.captions.length
     state.transcriptRev = (state.transcriptRev ?? 0) + 1
   }
   writeFileSync(join(dir, 'transcript.jsonl'), result.captions.map(caption => JSON.stringify(caption)).join('\n') + '\n')
   writeFinalTranscript(dir, result.captions)
-  if (dir === state.dir) {
+  if (live) {
     persistTranslations()
     broadcast({ type: 'transcript', dir, rev: state.transcriptRev })
   }
@@ -391,6 +392,35 @@ function speakerGroups(captions) {
 
 function meetingCaptions(dir) {
   return dir === state.dir ? state.captions : readMeetingCaptions(dir)
+}
+
+/**
+ * Captions as recorded, which is the only place token times live: the final
+ * transcript keeps just what a reader needs, so anything that wants to cut a
+ * line has to start from the live file.
+ */
+function readTranscriptCaptions(dir) {
+  const file = join(dir, 'transcript.jsonl')
+  if (!existsSync(file)) return []
+  const captions = []
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line.trim()) continue
+    try { captions.push(JSON.parse(line)) } catch {}
+  }
+  return captions
+}
+
+/** True when this directory is the meeting the engine is currently showing. */
+function isLiveMeeting(dir) {
+  if (!state.dir) return false
+  return dir === state.dir || basename(dir) === basename(state.dir)
+}
+
+/** Resolve a request's target: an absolute dir, a meeting id, or the live meeting. */
+function meetingDirOf(payload = {}) {
+  if (typeof payload.dir === 'string' && payload.dir) return payload.dir
+  if (typeof payload.id === 'string' && payload.id) return join(ROOT, payload.id)
+  return state.dir
 }
 
 /** Persist the speaker labels of a meeting and tell the page about it. */
@@ -1083,11 +1113,12 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     let body = ''
     req.on('data', chunk => { body += chunk })
     req.on('end', async () => {
-      let dir = state.dir
-      try { dir = JSON.parse(body || '{}').dir ?? state.dir } catch { return send(400, { error: 'bad json' }) }
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const dir = meetingDirOf(payload)
       if (!dir) return send(400, { error: 'no meeting' })
       if (!segmentationAvailable(MODELS)) return send(200, { available: false, proposals: [] })
-      const captions = meetingCaptions(dir)
+      const captions = readTranscriptCaptions(dir)
       // Only captions recorded with token times can be cut without re-recognising
       // them; older meetings simply have nothing to propose.
       const withTokens = captions.filter(caption => Array.isArray(caption.tokens) && Array.isArray(caption.timestamps))
@@ -1112,7 +1143,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     req.on('end', () => {
       let payload
       try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
-      const dir = payload.dir ?? state.dir
+      const dir = meetingDirOf(payload)
       if (!dir || !payload.id || !Number.isInteger(payload.tokenIndex)) {
         return send(400, { error: 'dir, id and tokenIndex are required' })
       }
