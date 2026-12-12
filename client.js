@@ -78,18 +78,13 @@ window.__ModuleLoader__.load({
         badgeRefined: '精修',
         badgeSpeaker: '分离',
         diarizeNow: '区分离说话人',
-        scanSplits: '查找混人',
-        scanSplitsRunning: '扫描中…',
-        splitOffer: '含他人插话',
-        splitAction: '切开',
-        splitFlagged: '可能含他人插话',
-        splitNone: '没有需要切分的句子',
-        splitNoTokens: '这场会议录制时还没有该项功能，无法切分',
-        splitNoModel: '未安装分段模型，无法检测',
-        splitNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
-        splitApplying: '正在切开…',
-        scanFailed: '扫描失败',
-        splitFailed: '切开失败',
+        recut: '重新精切',
+        recutting: '精切中…',
+        recutDone: '已生成精切版 {id}',
+        recutFailed: '精切失败',
+        recutNoModel: '未安装分段模型，无法精切',
+        recutNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
+        recutHint: '按整场重新切分并重新识别，结果作为一场新会议保存；原会议不变',
         diarizeAgain: '重新区分',
         diarizeDelete: '删除区分',
         diarizeDeleteConfirm: '确认删除区分结果？',
@@ -227,18 +222,13 @@ window.__ModuleLoader__.load({
         badgeRefined: 'refined',
         badgeSpeaker: 'speakers',
         diarizeNow: 'Separate speakers',
-        scanSplits: 'Find two speakers',
-        scanSplitsRunning: 'Scanning…',
-        splitOffer: 'two speakers in one line',
-        splitAction: 'Split',
-        splitFlagged: 'may hold two speakers',
-        splitNone: 'nothing to split',
-        splitNoTokens: 'recorded before this feature, so it cannot be split',
-        splitNoModel: 'segmentation model missing',
-        splitNeedsRestart: 'model installed; restart DSH to use it',
-        splitApplying: 'Splitting…',
-        scanFailed: 'Scan failed',
-        splitFailed: 'Split failed',
+        recut: 'Re-cut',
+        recutting: 'Re-cutting…',
+        recutDone: 're-cut version {id} created',
+        recutFailed: 'Re-cut failed',
+        recutNoModel: 'segmentation model missing',
+        recutNeedsRestart: 'model installed; restart DSH to use it',
+        recutHint: 'Re-segments and re-transcribes the whole recording into a new meeting; the original is kept',
         diarizeAgain: 'Separate again',
         diarizeDelete: 'Delete speakers',
         diarizeDeleteConfirm: 'Delete the speaker labels?',
@@ -376,18 +366,13 @@ window.__ModuleLoader__.load({
         badgeRefined: '精修',
         badgeSpeaker: '話者',
         diarizeNow: '話者を分ける',
-        scanSplits: '話者混在を検出',
-        scanSplitsRunning: 'スキャン中…',
-        splitOffer: '別の話者が混在',
-        splitAction: '分割',
-        splitFlagged: '別の話者の可能性',
-        splitNone: '分割する行はありません',
-        splitNoTokens: 'この機能より前の録音のため分割できません',
-        splitNoModel: 'セグメンテーションモデルがありません',
-        splitNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
-        splitApplying: '分割中…',
-        scanFailed: 'スキャンに失敗しました',
-        splitFailed: '分割に失敗しました',
+        recut: '再分割',
+        recutting: '再分割中…',
+        recutDone: '再分割版 {id} を作成しました',
+        recutFailed: '再分割に失敗しました',
+        recutNoModel: 'セグメンテーションモデルがありません',
+        recutNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
+        recutHint: '録音全体を切り直して再認識し、新しい会議として保存します。元の会議は残ります',
         diarizeAgain: 'もう一度分ける',
         diarizeDelete: '話者を削除',
         diarizeDeleteConfirm: '話者の区別を削除しますか？',
@@ -924,9 +909,9 @@ window.__ModuleLoader__.load({
       // Captions the split pass offered: id → { tokenIndex, handoverSeconds, clean }.
       // A clean entry can be cut in one click; a flagged one only warns, because
       // the model knows a second voice is there but not where it starts.
-      const [splitOffers, setSplitOffers] = React.useState({})
-      const [splitScanning, setSplitScanning] = React.useState(false)
-      const [splitNote, setSplitNote] = React.useState('')
+      // The re-cut runs in the engine, which reports progress through /state; the
+      // page only needs somewhere to put the result line.
+      const [recutNote, setRecutNote] = React.useState('')
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [nameBook, setNameBook] = React.useState([])
@@ -1255,59 +1240,32 @@ window.__ModuleLoader__.load({
         if (viewing) void refreshViewing(viewing.id)
       }
 
-      /** Ask the engine which captions hold a second speaker, and where. */
-      const scanSplits = async () => {
-        setSplitNote('')
-        setSplitScanning(true)
+      /**
+       * Re-cut the whole recording in the engine and open the result.
+       *
+       * Nothing is decided here: the engine re-segments, re-transcribes and
+       * writes a new meeting beside the original, and the page just waits for it
+       * (progress arrives through /state) and then jumps to the new meeting.
+       */
+      const recutNow = async () => {
+        setRecutNote('')
         try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/split/propose`, {
+          const response = await fetch(`http://127.0.0.1:${PORT}/recut`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           const payload = await response.json()
-          if (!response.ok) throw new Error(payload.error || 'propose failed')
           if (payload.available === false) {
-            setSplitNote(payload.reason === 'onnxruntime-unavailable' ? t('splitNeedsRestart') : t('splitNoModel'))
-            setSplitOffers({})
+            setRecutNote(payload.reason === 'onnxruntime-unavailable' ? t('recutNeedsRestart') : t('recutNoModel'))
             return
           }
-          if (payload.reason === 'no-token-times') { setSplitNote(t('splitNoTokens')); setSplitOffers({}); return }
-          const offers = {}
-          for (const proposal of payload.proposals || []) offers[proposal.id] = proposal
-          setSplitOffers(offers)
-          if (Object.keys(offers).length === 0) setSplitNote(t('splitNone'))
+          if (!response.ok) throw new Error(payload.error || 'recut failed')
+          setRecutNote(t('recutDone', { id: payload.id }))
+          setViewing(null)
+          void loadHistory()
         } catch {
-          setSplitNote(t('scanFailed'))
-        } finally {
-          setSplitScanning(false)
-        }
-      }
-
-      /** Apply one offer. The engine rewrites the transcript and renumbers it. */
-      const applySplit = async (caption) => {
-        const offer = splitOffers[caption.id]
-        // Silent returns make a click look like nothing happened; say why.
-        if (!offer) { setSplitNote(t('splitFailed')); return }
-        setSplitNote(t('splitApplying'))
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/split/apply`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              ...(viewing ? { id: viewing.id } : {}),
-              id: caption.id,
-              tokenIndex: offer.tokenIndex,
-            }),
-          })
-          if (!response.ok) throw new Error('apply failed')
-          setSplitNote('')
-          // The half lines get new ids, so every offer for this meeting is now
-          // either applied or stale; drop them and let the user scan again.
-          setSplitOffers({})
-          if (viewing) void refreshViewing(viewing.id)
-        } catch {
-          setSplitNote(t('splitFailed'))
+          setRecutNote(t('recutFailed'))
         }
       }
 
@@ -1804,13 +1762,13 @@ window.__ModuleLoader__.load({
             }
           }
           if (canRefine) buttons.push(actionButton(t('refineNow'), refineNow, { key: 'refine' }))
-          // Only finished recordings can be scanned: the pass reads the saved
-          // audio, and a running meeting has no final file yet.
+          // A re-cut reads the saved audio and writes a second meeting, so it
+          // only makes sense once the recording has stopped.
           if (!recording) {
             buttons.push(actionButton(
-              splitScanning ? t('scanSplitsRunning') : t('scanSplits'),
-              scanSplits,
-              { key: 'scan', disabled: splitScanning },
+              state.recutting ? t('recutting') : t('recut'),
+              recutNow,
+              { key: 'recut', disabled: !!state.recutting, title: t('recutHint') },
             ))
           }
           buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
@@ -1842,7 +1800,11 @@ window.__ModuleLoader__.load({
           items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
         }
         if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
-        if (splitNote) items.push(h('span', { key: 'split', style: { color: '#fbbf24' } }, splitNote))
+        if (state.recutting) {
+          const percent = (state.recutProgress && state.recutProgress.percent) || 0
+          items.push(h('span', { key: 'recut', style: { color: '#38bdf8' } }, t('recutting') + ` ${percent}%`))
+        }
+        if (recutNote) items.push(h('span', { key: 'recut-note', style: { color: '#fbbf24' } }, recutNote))
         if (state.refining) {
           items.push(h('span', { key: 'refining', style: { color: '#38bdf8' } },
             t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 })))
@@ -2099,7 +2061,6 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', null, highlightMatches(caption.text)),
-            renderSplitHint(caption),
             ...translationLines(caption),
             caption.refined
               ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 } },
@@ -2119,35 +2080,6 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ))
-      }
-
-      /**
-       * What the split pass has to say about one line.
-       *
-       * A clean offer becomes a button: the engine knows where the voice changes
-       * and the cut only moves characters between lines. A flagged caption is a
-       * note only — proposing a position there would mean guessing, and a guess
-       * that lands mid-phrase makes the transcript worse than leaving it.
-       */
-      function renderSplitHint(caption) {
-        const offer = splitOffers[caption.id]
-        if (!offer) return null
-        const chip = {
-          flex: '0 0 auto', fontSize: 11, padding: '1px 7px', borderRadius: 9,
-          border: 'none', color: 'inherit', font: 'inherit',
-        }
-        if (!offer.clean) {
-          return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 3 } },
-            h('span', { style: { ...chip, opacity: 0.65, background: 'rgba(245,158,11,.16)' } }, t('splitFlagged')))
-        }
-        return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 3 } },
-          h('button', {
-            type: 'button',
-            title: t('splitOffer') + ` (${offer.handoverSeconds.toFixed(1)}s)`,
-            onClick: () => void applySplit(caption),
-            style: { ...chip, cursor: 'pointer', background: 'rgba(56,189,248,.18)' },
-          }, t('splitAction')),
-          h('span', { style: { ...chip, opacity: 0.6 } }, t('splitOffer')))
       }
 
       function renderSpeakerMenu() {

@@ -13,8 +13,8 @@
 import http from 'node:http'
 import { Worker } from 'node:worker_threads'
 import { spawn } from 'node:child_process'
-import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join, dirname, basename } from 'node:path'
+import { mkdirSync, appendFileSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync, copyFileSync, linkSync } from 'node:fs'
+import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
 import { readWav, readWavClip, WavWriter } from './lib/wav.js'
 import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
@@ -23,8 +23,7 @@ import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { modelStatus, downloadModels } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
-import { proposeSplits, segmentationAvailable } from './lib/split-proposal.js'
-import { splitCaption } from './lib/split-apply.js'
+import { speechRegions, findChangePoints, buildSegments, transcribeSegments, segmentationAvailable } from './lib/recut.js'
 
 const args = parseArgs(process.argv.slice(2))
 setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
@@ -46,13 +45,13 @@ if (!MODELS) {
 /**
  * sherpa-onnx-node and onnxruntime-node each bundle their own ONNX Runtime, and
  * whichever one loads second in a process fails to bind — "The operating system
- * cannot run %1." Recording loads sherpa, so the split pass could only ever run
- * in an engine that had never recorded anything.
+ * cannot run %1." Recording loads sherpa, so a re-cut could only ever run in an
+ * engine that had never recorded anything.
  *
  * Loading ours at start-up avoids that, but it costs the DLL in every engine
  * process, so it only happens when the segmentation model is actually present.
- * Downloading the model later therefore needs a restart, which /split/propose
- * reports instead of failing mysteriously.
+ * Downloading the model later therefore needs a restart, which /recut reports
+ * instead of failing mysteriously.
  */
 let ortReady = false
 try {
@@ -141,7 +140,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, speakerCount: 0, speakerQuality: null, diarizationRev: 0, transcriptRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, recutting: false, recutProgress: null, recutResult: null, speakerCount: 0, speakerQuality: null, diarizationRev: 0, transcriptRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -370,31 +369,72 @@ function writeFinalTranscript(dir, captions) {
 }
 
 /**
- * Replace one caption with the two halves of a lossless cut, then persist.
+ * Re-cut a finished meeting and write it out as a new one.
  *
- * The decision itself lives in split-apply so it can be tested without a
- * server; this wrapper only touches state, files and the page.
+ * The live pass cuts on silence alone, so short pauses split sentences and short
+ * gaps merge speakers. Redoing the segmentation over the whole file fixes both
+ * at once, and transcribing the new segments gives text that matches them. The
+ * source meeting is never touched: the result is a sibling directory, so a
+ * re-cut that reads worse can simply be deleted.
  *
- * @returns {{ok: true, ids: string[]} | {ok: false, error: string}}
+ * @param {string} dir
+ * @returns {Promise<{id: string, captions: number}>}
  */
-export function applySplit(dir, id, tokenIndex) {
-  const live = isLiveMeeting(dir)
-  const result = splitCaption(live ? state.captions : readTranscriptCaptions(dir), id, tokenIndex)
-  if (!result.ok) return result
+async function runRecut(dir) {
+  const id = basename(dir)
+  const outId = `${id}-recut`
+  const outDir = join(ROOT, outId)
+  if (resolvePath(outDir) === resolvePath(dir)) throw new Error('refusing to overwrite the source meeting')
+  if (!segmentationAvailable(MODELS)) throw new Error('segmentation model missing')
 
-  if (live) {
-    state.captions = result.captions
-    state.seq = result.captions.length
-    state.transcriptRev = (state.transcriptRev ?? 0) + 1
+  state.recutting = true
+  state.recutResult = null
+  state.recutProgress = { phase: 'recut-segmenting', percent: 0 }
+  const report = (phase, fraction) => {
+    state.recutProgress = { phase, percent: Math.max(1, Math.min(99, Math.round(fraction * 100))) }
+    broadcast({ type: 'status', status: state.status, dir: state.dir, recutting: true, progress: state.recutProgress })
   }
-  writeFileSync(join(dir, 'transcript.jsonl'), result.captions.map(caption => JSON.stringify(caption)).join('\n') + '\n')
-  writeFinalTranscript(dir, result.captions)
-  if (live) {
-    persistTranslations()
-    broadcast({ type: 'transcript', dir, rev: state.transcriptRev })
+  const started = Date.now()
+  try {
+    const { samples } = readWav(join(dir, 'audio.wav'))
+    const regions = speechRegions(MODELS, samples)
+    report('recut-segmenting', 0.04)
+    const points = await findChangePoints({
+      models: MODELS,
+      samples,
+      onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
+    })
+    const segments = buildSegments(regions, points)
+    const captions = transcribeSegments({
+      models: MODELS,
+      samples,
+      segments,
+      onProgress: fraction => report('recut-transcribing', 0.5 + fraction * 0.48),
+    })
+    if (captions.length === 0) throw new Error('the re-cut produced no captions')
+
+    mkdirSync(outDir, { recursive: true })
+    writeFileSync(join(outDir, 'transcript.jsonl'), captions.map(caption => JSON.stringify(caption)).join('\n') + '\n')
+    const audioTarget = join(outDir, 'audio.wav')
+    if (!existsSync(audioTarget)) {
+      try { linkSync(join(dir, 'audio.wav'), audioTarget) }
+      catch { copyFileSync(join(dir, 'audio.wav'), audioTarget) }
+    }
+    writeFileSync(join(outDir, 'meta.json'), JSON.stringify({
+      startedAt: new Date().toISOString(),
+      captions: captions.length,
+      note: `Re-cut of ${id}: segmentation redone over the whole recording, then transcribed again.`,
+      recutOf: id,
+    }, null, 2) + '\n')
+
+    state.recutResult = { id: outId, captions: captions.length, seconds: Math.round((Date.now() - started) / 1000) }
+    console.log(`[engine] re-cut ${id} -> ${outId}: ${regions.length} regions, ${points.length} change points, ${captions.length} captions, ${state.recutResult.seconds}s`)
+    return state.recutResult
+  } finally {
+    state.recutting = false
+    state.recutProgress = null
+    broadcast({ type: 'status', status: state.status, dir: state.dir, recutting: false, progress: null })
   }
-  console.log(`[engine] split ${id} into ${result.ids.join(' + ')}`)
-  return { ok: true, ids: result.ids }
 }
 
 /** Speech seconds per speaker, for the speaker panel and the saved report. */
@@ -417,28 +457,8 @@ function meetingCaptions(dir) {
 }
 
 /**
- * Captions as recorded, which is the only place token times live: the final
- * transcript keeps just what a reader needs, so anything that wants to cut a
- * line has to start from the live file.
+ * Resolve a request's target: an absolute dir, a meeting id, or the live meeting.
  */
-function readTranscriptCaptions(dir) {
-  const file = join(dir, 'transcript.jsonl')
-  if (!existsSync(file)) return []
-  const captions = []
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!line.trim()) continue
-    try { captions.push(JSON.parse(line)) } catch {}
-  }
-  return captions
-}
-
-/** True when this directory is the meeting the engine is currently showing. */
-function isLiveMeeting(dir) {
-  if (!state.dir) return false
-  return dir === state.dir || basename(dir) === basename(state.dir)
-}
-
-/** Resolve a request's target: an absolute dir, a meeting id, or the live meeting. */
 function meetingDirOf(payload = {}) {
   if (typeof payload.dir === 'string' && payload.dir) return payload.dir
   if (typeof payload.id === 'string' && payload.id) return join(ROOT, payload.id)
@@ -820,6 +840,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       // The page caches the full transcript; a split rewrites it, so it needs a
       // revision to notice the cached copy is stale.
       transcriptRev: state.transcriptRev ?? 0,
+      recutting: state.recutting,
+      recutProgress: state.recutProgress ?? null,
+      recutResult: state.recutResult ?? null,
       refining: state.refining,
       progress: state.progress ?? null,
       skipped: state.refineSkipped,
@@ -1134,50 +1157,23 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     })
     return
   }
-  if (url.pathname === '/split/propose' && req.method === 'POST') {
+  if (url.pathname === '/recut' && req.method === 'POST') {
     let body = ''
     req.on('data', chunk => { body += chunk })
     req.on('end', async () => {
       let payload = {}
       try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      if (state.recutting) return send(409, { error: 'already re-cutting' })
       const dir = meetingDirOf(payload)
       if (!dir) return send(400, { error: 'no meeting' })
-      if (!segmentationAvailable(MODELS)) return send(200, { available: false, proposals: [] })
-      if (!ortReady) return send(200, { available: false, reason: 'onnxruntime-unavailable', proposals: [] })
-      const captions = readTranscriptCaptions(dir)
-      // Only captions recorded with token times can be cut without re-recognising
-      // them; older meetings simply have nothing to propose.
-      const withTokens = captions.filter(caption => Array.isArray(caption.tokens) && Array.isArray(caption.timestamps))
-      if (withTokens.length === 0) return send(200, { available: true, proposals: [], reason: 'no-token-times' })
+      if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'that meeting has no audio' })
+      if (!segmentationAvailable(MODELS)) return send(200, { available: false })
+      if (!ortReady) return send(200, { available: false, reason: 'onnxruntime-unavailable' })
       try {
-        const proposals = await proposeSplits({
-          models: MODELS,
-          wavPath: join(dir, 'audio.wav'),
-          captions: withTokens,
-        })
-        return send(200, { available: true, proposals })
+        const result = await runRecut(dir)
+        return send(200, { available: true, ok: true, ...result })
       } catch (error) {
-        console.error('[engine] split propose failed:', error.message)
-        return send(500, { error: error.message })
-      }
-    })
-    return
-  }
-  if (url.pathname === '/split/apply' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => { body += chunk })
-    req.on('end', () => {
-      let payload
-      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
-      const dir = meetingDirOf(payload)
-      if (!dir || !payload.id || !Number.isInteger(payload.tokenIndex)) {
-        return send(400, { error: 'dir, id and tokenIndex are required' })
-      }
-      try {
-        const result = applySplit(dir, String(payload.id), payload.tokenIndex)
-        return send(result.ok ? 200 : 409, result)
-      } catch (error) {
-        console.error('[engine] split apply failed:', error.message)
+        console.error('[engine] re-cut failed:', error.message)
         return send(500, { error: error.message })
       }
     })
