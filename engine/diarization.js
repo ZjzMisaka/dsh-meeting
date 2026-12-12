@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { hostModulesDir } from './lib/deps.js'
 import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
-import { MEETING_FILES, readMeetingCaptions, writeFinalTranscript } from './meeting-files.js'
+import { MEETING_FILES, meetingAudioFile, readMeetingCaptions, writeFinalTranscript } from './meeting-files.js'
 
 /** Names the user gave to diarized speakers, keyed by speaker number. */
 export function loadSpeakerNames(dir) {
@@ -95,7 +95,7 @@ export function createDiarization(runtime) {
       const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
         workerData: {
           models: runtime.models,
-          wavPath: join(dir, MEETING_FILES.audio),
+          wavPath: meetingAudioFile(dir),
           captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
           maxSpeakers: DIARIZE_DEFAULTS.maxSpeakers,
           forceSpeakers: Number(settings.expectedSpeakers ?? 0),
@@ -143,7 +143,7 @@ export function createDiarization(runtime) {
     if (!diarizationAvailable(runtime.models)) return { error: 'models-missing' }
     const captions = service.captionsFor(dir)
     if (!captions.length) return { error: 'no-captions' }
-    if (!existsSync(join(dir, MEETING_FILES.audio))) return { error: 'no-audio' }
+    if (!existsSync(meetingAudioFile(dir))) return { error: 'no-audio' }
     const started = Date.now()
     state.diarizing = true
     state.speakerQuality = null

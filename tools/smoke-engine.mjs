@@ -6,7 +6,7 @@
  *   node tools/smoke-engine.mjs
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -66,6 +66,85 @@ try {
 
   const state = await request('/state')
   check('GET /state answers 200', state.status === 200, `status=${state.status}`)
+
+  // ——— a re-cut is one child directory, not a second history entry ———
+  const originalId = '20260101-000000'
+  const originalDir = join(sandbox, originalId)
+  const recutDir = join(originalDir, 'recut')
+  mkdirSync(recutDir, { recursive: true })
+  const caption = text => JSON.stringify({ id: 's0001', seq: 1, t0: 0, t1: 1, text, lang: 'en' }) + '\n'
+  writeFileSync(join(originalDir, 'transcript.jsonl'), caption('original'))
+  writeFileSync(join(originalDir, 'meta.json'), JSON.stringify({ startedAt: '2026-01-01T00:00:00.000Z' }))
+  // One second of silence: enough for the clip route to prove it reads the
+  // original's recording for a re-cut that has no audio file of its own.
+  const wav = Buffer.alloc(44 + 16000 * 2)
+  wav.write('RIFF', 0, 'ascii')
+  wav.writeUInt32LE(36 + 16000 * 2, 4)
+  wav.write('WAVE', 8, 'ascii')
+  wav.write('fmt ', 12, 'ascii')
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(16000, 24)
+  wav.writeUInt32LE(32000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36, 'ascii')
+  wav.writeUInt32LE(16000 * 2, 40)
+  writeFileSync(join(originalDir, 'audio.wav'), wav)
+  writeFileSync(join(recutDir, 'transcript.jsonl'), caption('re-cut'))
+  writeFileSync(join(recutDir, 'meta.json'), JSON.stringify({ recutOf: originalId }))
+  const listed = JSON.parse((await request('/meetings')).body).meetings
+  const original = listed.find(meeting => meeting.id === originalId)
+  check('history lists the original with its re-cut id', original?.recutId === `${originalId}/recut`)
+  check('history does not list the re-cut as a meeting', !listed.some(meeting => meeting.id.includes('/recut')))
+  const recutDetail = await request(`/meetings/${encodeURIComponent(`${originalId}/recut`)}`)
+  check('the composite re-cut id opens as a meeting', recutDetail.status === 200, `status=${recutDetail.status}`)
+  check('the re-cut detail reads its own transcript', JSON.parse(recutDetail.body).captions?.[0]?.text === 're-cut')
+  const recutClip = await request(`/meetings/${encodeURIComponent(`${originalId}/recut`)}/clip?t0=0&t1=1`)
+  check(
+    'a re-cut clip reads the original recording',
+    recutClip.status === 200 && recutClip.headers.get('content-type') === 'audio/wav',
+    `status=${recutClip.status}`,
+  )
+  const retranslate = await request('/translate/retranslate/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: `${originalId}/recut`, langs: ['zh'] }),
+  })
+  const retranslateState = JSON.parse((await request('/state')).body).retranslate
+  check('retranslation starts for the re-cut', retranslate.status === 202, `status=${retranslate.status}`)
+  check(
+    'retranslation writes the re-cut directory',
+    retranslateState?.dir === recutDir && retranslateState?.meetingId === `${originalId}/recut`,
+    `dir=${retranslateState?.dir} id=${retranslateState?.meetingId}`,
+  )
+  const applied = await request('/translate/retranslate/results', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ id: 's0001', lang: 'zh', text: '译文' }] }),
+  })
+  check('re-cut translation results are accepted', applied.status === 200, `status=${applied.status}`)
+  check(
+    'translations are saved in the re-cut directory',
+    existsSync(join(recutDir, 'translations.json')) &&
+      !existsSync(join(originalDir, 'translations.json')) &&
+      JSON.parse(readFileSync(join(recutDir, 'translations.json'), 'utf8')).s0001?.zh === '译文',
+  )
+  await request('/translate/retranslate/cancel', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+
+  // Deleting the original takes the nested re-cut with it.
+  const removed = await request('/meetings/delete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids: [originalId] }),
+  })
+  check('deleting the original removes the re-cut directory', !existsSync(originalDir) && !existsSync(recutDir))
+  check('the delete answer names the original', JSON.parse(removed.body).deleted?.includes(originalId))
 
   // A malformed percent-escape used to throw URIError inside the request handler.
   const malformed = await request('/meetings/%E0%A4%A/clip')

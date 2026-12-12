@@ -17,3 +17,24 @@ const ID_WIDTH = 4
 export function captionId(seq) {
   return `s${String(seq).padStart(ID_WIDTH, '0')}`
 }
+
+/**
+ * The language a caption stores: a bare code, never SenseVoice's `<|ja|>` wrapper.
+ *
+ * The recogniser reports the wrapped form, while every comparison in the engine
+ * (translation targets, refinement runs) works with `zh` / `ja` / `en`. Stripping
+ * it at the one place a caption is built keeps those comparisons honest; a
+ * re-cut once stored the wrapper, so a Japanese line was compared against `ja`,
+ * found not to match, and got "translated" into Japanese.
+ *
+ * Idempotent, so a caller that already has a bare code is unaffected.
+ *
+ * @param {unknown} value
+ * @returns {string|null} the bare tag, or null when there is no usable one
+ */
+export function normalizeLang(value) {
+  const tag = String(value ?? '')
+    .trim()
+    .replace(/^<\|(.+)\|>$/, '$1')
+  return tag || null
+}

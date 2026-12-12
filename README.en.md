@@ -16,14 +16,14 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; gaps are filled automatically only within 30 minutes of the meeting ending, and **Retranslate** redoes the whole meeting with its own (optionally thinking) model; failures can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
-| Re-cut | After the meeting, press **Re-cut**: the whole recording is segmented again (splitting turns and joining sentences the live pass broke) and transcribed again, saved as a new meeting with the original kept; the toolbar switches between the two versions |
+| Re-cut | Press **Generate re-cut** when there is none, or **Re-cut** to replace the existing one: the whole recording is segmented again (splitting turns and joining sentences the live pass broke) and transcribed again into the original’s `recut/` child; the recording is shared, while translations, minutes, speakers and refinement stay independent |
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
 | Automatic minutes | A brief (a paragraph, plus a short topic outline for long meetings), then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
-| History | Lists saved meetings by time, reopens their transcript and minutes, and deletes several at once |
+| History | Lists saved meetings by time (a re-cut lives in its `recut/` child and is not listed separately; open it from **Open re-cut**), reopens their transcript and minutes, and deletes several at once |
 | Speaker names | Click a speaker chip to rename it, move that caption to another speaker, or merge a speaker into another; the result is saved with the meeting |
 | Name book | Remembers the names you assign and suggests them next time; removable in Settings; no voiceprints are stored |
 
@@ -94,13 +94,13 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
 7. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
-8. If the segmentation looks wrong (one sentence broken across two lines, or two people squeezed into one), press **Re-cut**: the whole recording is segmented and transcribed again and opens as a new meeting while the original is kept. History marks it, and the toolbar switches between the original and the re-cut.
+8. If the segmentation looks wrong (one sentence broken across two lines, or two people squeezed into one), press **Generate re-cut** (once a re-cut exists the button becomes **Re-cut** and replaces that version): the whole recording is segmented and transcribed again into the original’s `recut/` child while the original is kept; the toolbar switches between the two, and deleting the original takes the re-cut with it.
 
 ### The page
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: brief (one paragraph; long meetings add a short per-topic outline), summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
-- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when a saved meeting is open it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, re-cut, retranslate and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings for separation, refinement, re-cut, translation and retranslation appear in a thin status line only when there is something to say.
+- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when the meeting on screen has a re-cut version it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, generate re-cut (or **Re-cut** when one exists), retranslate and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings for separation, refinement, re-cut, translation and retranslation appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
@@ -145,8 +145,10 @@ meetings/<timestamp>/
   speakers.json          speaker result: count, quality (silhouette, largest share), per-speaker totals
   speaker-names.json     the names you gave the speakers (written when you rename or merge)
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
-  meta.json              start time, duration, caption count; a re-cut also carries recutOf
+  meta.json              start time, duration, caption count
   minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
+  recut/                 the re-cut: its own transcript.jsonl / meta.json (recutOf points back) /
+                         speakers.json / translations.json / minutes.md; audio is reused from ../audio.wav
 ```
 
 Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings and `speakers.json` is the cross-meeting name book (names only, no voiceprints). To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
@@ -157,7 +159,7 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
 - **Microphone**: captures the microphone only by default. For remote meetings, enable Settings → Behavior → Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
 - **Speaker separation**: captions are clustered, so one person talking at length, several people interrupting each other, and far-field recordings all lower the accuracy. In automatic mode the engine stores **no** labels when the result is not trustworthy and says so instead; set “Expected speakers” to the real number to force that many speakers. You can also relabel or merge by hand.
-- **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. A re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s, so it under-splits rather than mis-splits), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The original meeting is kept, so you can compare or go back at any time.
+- **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. Generate / re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s, so it under-splits rather than mis-splits), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The re-cut is the `recut/` child of the original: the recording is shared while translations, minutes, speakers and refinement are independent; a second run replaces it only after the new result is complete, and deleting the original removes it too.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
 
@@ -210,7 +212,7 @@ $node = '<path to node.exe>'
 # Client structure (i18n dictionaries, slot registrations)
 & $node tools\test-client.cjs
 
-# Whole-meeting re-cut (writes a new meeting directory, leaves the source alone)
+# Whole-meeting re-cut (writes <meeting>/recut, leaves the original alone)
 & $node tools\run-recut.js meetings\20261208-144441 models
 
 # Run the engine directly

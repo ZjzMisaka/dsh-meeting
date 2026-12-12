@@ -44,6 +44,9 @@ export const minuteRoutes = [
         const id = payload.id ? String(payload.id) : null
         const dir = id ? ctx.store.meetingDir(id) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        // The request target is the one thing the page can get wrong; leave it in
+        // the log so a minutes file landing in the wrong directory is diagnosable.
+        console.log(`[engine] minutes request: ${id ?? 'current meeting'} -> ${dir}`)
         state.minutesRequest = (state.minutesRequest ?? 0) + 1
         state.minutesRequestDir = dir
         state.minutesError = null

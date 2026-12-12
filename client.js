@@ -92,18 +92,18 @@ window.__ModuleLoader__.load({
         badgeMinutes: '纪要',
         badgeRefined: '精修',
         badgeSpeaker: '分离',
-        diarizeNow: '区分离说话人',
+        diarizeNow: '区分说话人',
         recut: '重新精切',
+        recutCreate: '生成精切',
         recutting: '精切中…',
         recutDone: '已生成精切版 {id}',
         recutFailed: '精切失败',
         recutNoModel: '未安装分段模型，无法精切',
-        recutNoEngine: '重新精切所需的组件不可用',
+        recutNoEngine: '精切所需的组件不可用',
         recutNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
-        recutHint: '按整场重新切分并重新识别，结果作为一场新会议保存；原会议不变',
+        recutHint: '按整场重新切分并重新识别，写入原会议的精切版；再次精切会覆盖它，原会议不变',
         openOriginal: '打开原版',
         openRecut: '打开精切版',
-        recutTag: '精切',
         diarizeAgain: '重新区分',
         diarizeDelete: '删除区分',
         diarizeDeleteConfirm: '确认删除区分结果？',
@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
         diarizeFailed: '区分失败，请重试',
         diarizeNoModel: '未安装说话人模型',
         speakerUnknown: '未确定',
-        speakerEmpty: '还没有区分结果。停止会议后点标题栏的「区分离说话人」。',
+        speakerEmpty: '还没有区分结果。停止会议后点标题栏的「区分说话人」。',
         speakerAssign: '这句改为',
         speakerMerge: '把「{name}」合并到',
         speakerNew: '新建',
@@ -259,16 +259,17 @@ window.__ModuleLoader__.load({
         badgeSpeaker: 'speakers',
         diarizeNow: 'Separate speakers',
         recut: 'Re-cut',
+        recutCreate: 'Generate re-cut',
         recutting: 'Re-cutting…',
         recutDone: 're-cut version {id} created',
         recutFailed: 'Re-cut failed',
         recutNoModel: 'segmentation model missing',
         recutNoEngine: 'the re-cut component is unavailable',
         recutNeedsRestart: 'model installed; restart DSH to use it',
-        recutHint: 'Re-segments and re-transcribes the whole recording into a new meeting; the original is kept',
+        recutHint:
+          'Re-segments and re-transcribes the whole recording into the original meeting’s re-cut; a second run replaces it, the original is kept',
         openOriginal: 'Open original',
         openRecut: 'Open re-cut',
-        recutTag: 're-cut',
         diarizeAgain: 'Separate again',
         diarizeDelete: 'Delete speakers',
         diarizeDeleteConfirm: 'Delete the speaker labels?',
@@ -429,16 +430,17 @@ window.__ModuleLoader__.load({
         badgeSpeaker: '話者',
         diarizeNow: '話者を分ける',
         recut: '再分割',
+        recutCreate: '再分割を生成',
         recutting: '再分割中…',
         recutDone: '再分割版 {id} を作成しました',
         recutFailed: '再分割に失敗しました',
         recutNoModel: 'セグメンテーションモデルがありません',
         recutNoEngine: '再分割に必要なコンポーネントが使えません',
         recutNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
-        recutHint: '録音全体を切り直して再認識し、新しい会議として保存します。元の会議は残ります',
+        recutHint:
+          '録音全体を切り直して再認識し、元の会議の再分割版に書き込みます。再実行すると上書きされ、元の会議は残ります',
         openOriginal: '元を開く',
         openRecut: '再分割版を開く',
-        recutTag: '再分割',
         diarizeAgain: 'もう一度分ける',
         diarizeDelete: '話者を削除',
         diarizeDeleteConfirm: '話者の区別を削除しますか？',
@@ -1782,10 +1784,12 @@ window.__ModuleLoader__.load({
       onRefresh,
     }) {
       if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
+      // A re-cut lives inside its original's directory and is reached through the
+      // toolbar pair buttons, so the history needs no filter or extra entry.
       if (history.length === 0)
         return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } }, t('historyEmpty'))
       const ids = history.map(item => item.id)
-      const picked = Object.keys(selected).filter(id => selected[id])
+      const picked = ids.filter(id => selected[id])
       const allPicked = picked.length === ids.length
       const toggleAll = () => {
         if (allPicked) {
@@ -1895,13 +1899,6 @@ window.__ModuleLoader__.load({
             h(
               'span',
               { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
-              item.recutOf
-                ? h(
-                    'span',
-                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } },
-                    t('recutTag'),
-                  )
-                : null,
               item.minutes
                 ? h(
                     'span',
@@ -2032,6 +2029,7 @@ window.__ModuleLoader__.load({
       captions,
       viewing,
       recording,
+      hasRecut,
       supportsDiarize,
       speakerIds,
       confirmDiarizeDelete,
@@ -2071,11 +2069,11 @@ window.__ModuleLoader__.load({
           }
         }
         if (canRefine) buttons.push(actionButton(t('refineNow'), onRefine, { key: 'refine' }))
-        // A re-cut reads the saved audio and writes a second meeting, so it
-        // only makes sense once the recording has stopped.
+        // A re-cut reads the saved recording and writes the meeting's recut/
+        // child, so it only makes sense once the recording has stopped.
         if (!recording) {
           buttons.push(
-            actionButton(state.recutting ? t('recutting') : t('recut'), onRecut, {
+            actionButton(state.recutting ? t('recutting') : hasRecut ? t('recut') : t('recutCreate'), onRecut, {
               key: 'recut',
               disabled: !!state.recutting,
               title: t('recutHint'),
@@ -3132,7 +3130,10 @@ window.__ModuleLoader__.load({
               id,
               captions: value.captions ?? [],
               minutes: value.minutes ?? '',
+              // A re-cut knows the original it came from; an original knows the
+              // re-cut inside its directory, if one exists.
               recutOf: (value.meeting && value.meeting.recutOf) || null,
+              recutId: (value.meeting && value.meeting.recutId) || null,
             }
             setViewing(next)
             if (options.open === true) setTab('transcript')
@@ -3147,15 +3148,27 @@ window.__ModuleLoader__.load({
       const deleteSelected = async () => {
         const ids = Object.keys(selected).filter(id => selected[id])
         if (ids.length === 0) return
-        await postAction('/meetings/delete', { ids })
+        const result = await postAction('/meetings/delete', { ids })
         setSelected({})
         setConfirming(false)
-        if (viewing && ids.includes(viewing.id)) setViewing(null)
+        // Deleting an original removes its re-cut child too, so a page sitting on
+        // that child must not keep showing it.
+        const deleted = new Set((result && result.deleted) || ids)
+        if (viewing && (deleted.has(viewing.id) || (viewing.recutOf && deleted.has(viewing.recutOf)))) setViewing(null)
         void loadHistory()
       }
 
       /** Open a saved meeting from the history list. */
       const openMeeting = React.useCallback(id => void loadMeeting(id, { open: true }), [loadMeeting])
+
+      // The list feeds two things: the history pane, and the re-cut pair the
+      // toolbar offers for the meeting on screen. Load it at mount as well, so a
+      // meeting that was never opened from the list still gets its
+      // "open re-cut" / "open original" button, then refresh it whenever the
+      // history tab opens.
+      React.useEffect(() => {
+        void loadHistory()
+      }, [loadHistory])
 
       React.useEffect(() => {
         if (tab === 'history') void loadHistory()
@@ -3750,20 +3763,27 @@ window.__ModuleLoader__.load({
 
       // ── derived view data ──
       const recording = state.status === 'recording'
-      // A re-cut is a meeting of its own, so the way back to the other version is
-      // a meeting switch rather than a mode inside one transcript.
+      // A re-cut is a subdirectory of its original and is addressed as
+      // `<original>/recut`, so the pair is a switch between two meeting ids.
       const currentMeetingId = book.viewing
         ? book.viewing.id
         : state.dir
           ? String(state.dir).split(/[\\/]/).pop()
           : null
-      const recutPair = (() => {
-        if (!currentMeetingId) return null
-        const source = book.viewing && book.viewing.recutOf
-        if (source) return { id: source, label: t('openOriginal') }
-        const derived = (book.history || []).find(meeting => meeting.recutOf === currentMeetingId)
-        return derived ? { id: derived.id, label: t('openRecut') } : null
-      })()
+      // A viewed meeting carries its own pair ids; the live one is read from the
+      // history summary (loaded when the page mounts and refreshed on that tab).
+      const currentSummary = book.viewing || (book.history || []).find(meeting => meeting.id === currentMeetingId)
+      const recutPair =
+        book.viewing && book.viewing.recutOf
+          ? { id: book.viewing.recutOf, label: t('openOriginal') }
+          : currentSummary && currentSummary.recutId
+            ? { id: currentSummary.recutId, label: t('openRecut') }
+            : null
+      // "Generate" when there is no re-cut yet, "re-cut" when there is one to
+      // replace; a re-cut on screen is itself the version that would be replaced.
+      const hasRecut = Boolean(
+        book.viewing ? book.viewing.recutOf || book.viewing.recutId : currentSummary && currentSummary.recutId,
+      )
       // Stable across an idle poll, so a memoised caption row can skip the render.
       const speakerIds = React.useMemo(
         () =>
@@ -3848,6 +3868,7 @@ window.__ModuleLoader__.load({
         captions,
         recording,
         recutPair,
+        hasRecut,
         speakerIds,
         lookupSpeakerName,
         speakerCountText,
@@ -3881,6 +3902,7 @@ window.__ModuleLoader__.load({
         captions,
         recording,
         recutPair,
+        hasRecut,
         speakerIds,
         lookupSpeakerName,
         speakerCountText,
@@ -3917,6 +3939,7 @@ window.__ModuleLoader__.load({
             captions,
             viewing: book.viewing,
             recording,
+            hasRecut,
             supportsDiarize,
             speakerIds,
             confirmDiarizeDelete: speakers.confirmDiarizeDelete,

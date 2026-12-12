@@ -48,7 +48,10 @@ export function registerTools({ ctx, client, meetings, logThrottled }) {
         'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 发言人N: text. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a short brief paragraph, then summary, decisions, action items and open questions, and link every bullet to its segment like [00:12:34](#s0012). Do not paste the transcript into minutes.md.',
       parameters: {
         limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
-        id: { type: 'string', description: 'Meeting id (YYYYMMDD-HHMMSS). Omit to read the current meeting.' },
+        id: {
+          type: 'string',
+          description: 'Meeting id (YYYYMMDD-HHMMSS, or <id>/recut for its re-cut). Omit to read the current meeting.',
+        },
       },
       output: {
         schema: {

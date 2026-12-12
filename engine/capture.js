@@ -7,7 +7,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
-import { captionId } from './lib/caption.js'
+import { captionId, normalizeLang } from './lib/caption.js'
 import { modelStatus } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { assignRefined, whisperAvailable } from './lib/whisper.js'
@@ -15,6 +15,7 @@ import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { readWav, WavWriter } from './lib/wav.js'
 import { BACKFILL_WINDOW_MS } from './lib/translate-gate.js'
 import { MEETING_FILES, readJsonl, writeFinalTranscript } from './meeting-files.js'
+import { lockedMeetingLanguage } from './settings-store.js'
 
 /** Caption times are seconds with two decimals; the page and the minutes use them as such. */
 function roundToHundredths(n) {
@@ -186,8 +187,7 @@ export function createCapture(runtime) {
   service.emit = segment => {
     const { state, settings } = runtime
     if (!state.dir) return
-    const lockedLanguage =
-      settings.meetingLanguage && settings.meetingLanguage !== 'auto' ? String(settings.meetingLanguage) : null
+    const lockedLanguage = lockedMeetingLanguage(settings)
     const result = runtime.recognizer.transcribe(segment.samples, lockedLanguage ?? runtime.language)
     if (!result.text) return
     // The VAD can pass a noise burst; drop captions that carry no words or sit near silence.
@@ -207,7 +207,7 @@ export function createCapture(runtime) {
       t0: roundToHundredths(segment.t0),
       t1: roundToHundredths(segment.t1),
       text: result.text,
-      lang: lockedLanguage ?? String(result.lang ?? runtime.language).replace(/^<\|(.+)\|>$/, '$1'),
+      lang: lockedLanguage ?? normalizeLang(result.lang) ?? runtime.language,
       at: Date.now(),
     }
     state.captions.push(caption)
@@ -315,8 +315,12 @@ export function createCapture(runtime) {
     const { state } = runtime
     try {
       const names = runtime.store.listDirNames()
-      const name = names[names.length - 1]
-      if (!name) return
+      // A re-cut is a child of its original; an old top-level one must never be
+      // restored as the current meeting.
+      let index = names.length - 1
+      while (index >= 0 && runtime.store.recutOf(names[index])) index--
+      if (index < 0) return
+      const name = names[index]
       const dir = join(runtime.root, name)
       const captions = readJsonl(join(dir, MEETING_FILES.transcript))
       if (!captions.length) return

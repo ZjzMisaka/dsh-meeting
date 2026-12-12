@@ -7,9 +7,10 @@
  * slash, so it would otherwise swallow `/meetings/<id>/clip`.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { readWavClip } from '../lib/wav.js'
 import { corsHeadersFor, decodeSegment, readJsonBody, sendJson } from '../http.js'
+import { meetingAudioFile } from '../meeting-files.js'
 
 const MEETINGS_PREFIX = '/meetings/'
 const CLIP_SUFFIX = '/clip'
@@ -43,7 +44,7 @@ export const meetingRoutes = [
       if (!id) return sendJson(req, res, 400, { error: 'bad-meeting-id' })
       const dir = ctx.store.meetingDir(id)
       if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
-      const audio = join(dir, ctx.files.audio)
+      const audio = meetingAudioFile(dir)
       if (!existsSync(audio)) return sendJson(req, res, 404, { error: 'no-audio' })
       const t0 = Number(url.searchParams.get('t0') ?? 0)
       const t1 = Number(url.searchParams.get('t1') ?? t0)
@@ -101,6 +102,9 @@ export const meetingRoutes = [
         const ids = payload.ids ?? []
         if (!Array.isArray(ids) || ids.length === 0) return sendJson(req, res, 400, { error: 'nothing-to-delete' })
         if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
+        // A re-cut is writing into a meeting directory; deleting either side now
+        // would leave the job writing into a removed tree.
+        if (state.recutting) return sendJson(req, res, 409, { error: 'stop the re-cut first' })
         const deleted = []
         const failed = []
         for (const id of ids) {
@@ -112,8 +116,13 @@ export const meetingRoutes = [
           try {
             rmSync(dir, { recursive: true, force: true })
             deleted.push(id)
+            // A re-cut lives inside the meeting it was cut from, and its own jobs
+            // point at that child directory.
+            const under = path => typeof path === 'string' && (path === dir || path.startsWith(dir + sep))
             // A job writing into a deleted directory would fail on every batch.
-            if (state.retranslate?.dir === dir) ctx.translate.cancel('the meeting was deleted')
+            if (under(state.retranslate?.dir)) ctx.translate.cancel('the meeting was deleted')
+            if (under(state.minutesRequestDir)) state.minutesRequestDir = null
+            if (under(state.minutesError?.dir)) state.minutesError = null
             if (state.dir === dir) {
               state.dir = null
               state.captions = []

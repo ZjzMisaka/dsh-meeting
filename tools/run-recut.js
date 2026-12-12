@@ -1,13 +1,14 @@
 /**
- * Re-cut one meeting and write it out as a new one, without touching the source.
+ * Re-cut one meeting into its `<meeting>/recut` child, without touching the
+ * original's transcript or the recording.
  *
- * Usage: node tools/run-recut.js <meeting-dir> <models> [out-id]
+ * Usage: node tools/run-recut.js <meeting-dir> <models>
  *
- * Writes <meetings-root>/<out-id> with its own transcript, a copy of the audio
- * and a meta.json pointing back at the source.
+ * Writes <meeting-dir>/recut/ with its own transcript and meta.json pointing
+ * back at the original; the recording is reused from the parent directory.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, linkSync } from 'node:fs'
-import { join, basename, dirname } from 'node:path'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join, basename } from 'node:path'
 import { readWav } from '../engine/lib/wav.js'
 import { loadPackage } from '../engine/lib/deps.js'
 import {
@@ -22,24 +23,13 @@ import {
 // ONNX Runtime first wins, and the other fails to bind in the same process.
 loadPackage('onnxruntime-node')
 
-const [, , meetingDir, models = 'models', outArg] = process.argv
+const [, , meetingDir, models = 'models'] = process.argv
 if (!meetingDir) {
-  console.error('usage: run-recut.js <meeting-dir> <models> [out-id]')
+  console.error('usage: run-recut.js <meeting-dir> <models>')
   process.exit(2)
 }
 const meetingId = basename(meetingDir)
-// The meeting id has to be a timestamp: that is the only shape the engine lists
-// and resolves, so provenance goes in meta.json instead of the name.
-const pad = value => String(value).padStart(2, '0')
-const stamp = new Date()
-const outId =
-  outArg ??
-  `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`
-const outDir = join(dirname(meetingDir), outId)
-if (resolve(outDir) === resolve(meetingDir)) {
-  console.error('refusing to write over the source meeting')
-  process.exit(2)
-}
+const outDir = join(meetingDir, 'recut')
 
 const { samples } = readWav(join(meetingDir, 'audio.wav'))
 const source = readFileSync(join(meetingDir, 'transcript.jsonl'), 'utf8')
@@ -82,14 +72,6 @@ process.stderr.write(' done\n')
 
 mkdirSync(outDir, { recursive: true })
 writeFileSync(join(outDir, 'transcript.jsonl'), captions.map(c => JSON.stringify(c)).join('\n') + '\n')
-const audioTarget = join(outDir, 'audio.wav')
-if (!existsSync(audioTarget)) {
-  try {
-    linkSync(join(meetingDir, 'audio.wav'), audioTarget)
-  } catch {
-    copyFileSync(join(meetingDir, 'audio.wav'), audioTarget)
-  }
-}
 writeFileSync(
   join(outDir, 'meta.json'),
   JSON.stringify(
@@ -124,7 +106,4 @@ function parseSafe(line) {
   } catch {
     return null
   }
-}
-function resolve(path) {
-  return path.replace(/[\\/]+$/, '').toLowerCase()
 }

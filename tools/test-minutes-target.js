@@ -1,0 +1,137 @@
+/**
+ * Where the host writes minutes: a manual request for a re-cut must land in
+ * `<original>/recut/minutes.md`, never in the original's own minutes file. A
+ * manual request without a target must write nothing rather than fall back to
+ * the current meeting.
+ *
+ *   node tools/test-minutes-target.js
+ *
+ * The engine and the model are faked; the timer and the file writes are real.
+ */
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createMinutes } from '../host/minutes.js'
+
+const originalId = '20260101-000000'
+const recutId = `${originalId}/recut`
+const root = mkdtempSync(join(tmpdir(), 'dsh-meeting-minutes-'))
+const originalDir = join(root, 'meetings', originalId)
+const recutDir = join(originalDir, 'recut')
+mkdirSync(recutDir, { recursive: true })
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const waitFor = async (predicate, timeoutMs) => {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (predicate()) return true
+    await sleep(100)
+  }
+  return false
+}
+
+const state = {
+  status: 'idle',
+  dir: originalDir,
+  captions: [],
+  minutesRequest: 1,
+  minutesRequestDir: recutDir,
+  minutesGenerating: false,
+  diarizing: false,
+  refining: false,
+}
+const prompts = []
+const generated = []
+const detailIds = []
+
+const client = {
+  status: async () => state,
+  getJson: async path => {
+    if (path === '/settings') return { autoMinutes: false, minutesLanguage: 'auto' }
+    if (path === '/minutes') return { minutes: '' }
+    if (path.startsWith('/meetings/')) {
+      const id = decodeURIComponent(path.slice('/meetings/'.length))
+      detailIds.push(id)
+      return {
+        captions: [
+          { id: 's0001', seq: 1, t0: 0, t1: 1, text: 'RECUT ONE', lang: 'en' },
+          { id: 's0002', seq: 2, t0: 1, t1: 2, text: 'RECUT TWO', lang: 'en' },
+        ],
+      }
+    }
+    throw new Error(`unexpected GET ${path}`)
+  },
+  api: async (path, body) => {
+    if (path === '/minutes/generating') state.minutesGenerating = body?.generating === true
+    if (path === '/minutes/generated') {
+      generated.push(body ?? {})
+      state.minutesRequestDir = null
+      state.minutesGenerating = false
+    }
+    return { ok: true }
+  },
+}
+const llm = {
+  streamText: async prompt => {
+    prompts.push(prompt)
+    return 'MINUTES TEXT'
+  },
+}
+const service = createMinutes({
+  client,
+  llm,
+  lifecycle: { disposed: false },
+  log: () => {},
+  logThrottled: () => {},
+  paths: { meetings: join(root, 'meetings') },
+})
+
+let failure = null
+try {
+  service.start()
+  assert.ok(await waitFor(() => existsSync(join(recutDir, 'minutes.md')), 10000), 'the re-cut minutes file is written')
+  assert.equal(readFileSync(join(recutDir, 'minutes.md'), 'utf8').trim(), 'MINUTES TEXT')
+  assert.ok(!existsSync(join(originalDir, 'minutes.md')), 'the original minutes file is untouched')
+  assert.ok(detailIds.includes(recutId), `the host read the re-cut transcript (${detailIds.join(', ')})`)
+  assert.ok(
+    prompts.some(prompt => prompt.includes('RECUT ONE')),
+    'the prompt uses the re-cut transcript',
+  )
+
+  // The engine can restart without the host: its request counter starts over at
+  // 1 (the value the host already consumed). The target directory must still
+  // decide that this is a manual request.
+  rmSync(join(recutDir, 'minutes.md'), { force: true })
+  state.minutesRequest = 1
+  state.minutesRequestDir = recutDir
+  assert.ok(
+    await waitFor(() => existsSync(join(recutDir, 'minutes.md')), 10000),
+    'a manual request after an engine restart is still manual',
+  )
+  assert.ok(!existsSync(join(originalDir, 'minutes.md')), 'the restart case does not touch the original')
+
+  // A manual request with no target must not fall back to the current meeting.
+  rmSync(join(recutDir, 'minutes.md'), { force: true })
+  state.minutesRequest += 1
+  state.minutesRequestDir = null
+  await sleep(4600)
+  assert.ok(!existsSync(join(originalDir, 'minutes.md')), 'a targetless request writes nothing')
+  assert.ok(
+    generated.some(body => body.error === 'no-target'),
+    'the targetless request is answered as an error',
+  )
+
+  console.log('minutes target: all assertions passed')
+} catch (error) {
+  failure = error
+} finally {
+  service.stop()
+  rmSync(root, { recursive: true, force: true })
+}
+if (failure) {
+  console.error('minutes target: FAILED')
+  console.error(failure.message)
+  process.exit(1)
+}
+process.exit(0)

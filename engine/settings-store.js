@@ -50,6 +50,21 @@ export function normalizeEffort(value, fallback) {
   return EFFORTS.includes(value) ? value : fallback
 }
 
+/**
+ * The meeting-language lock, or null when the meeting is multi-language (`auto`).
+ *
+ * Two passes recognise a meeting — the live one and the re-cut — and both must
+ * honour the same lock. It lives here so neither can drift: the re-cut used to
+ * ignore the setting entirely and recognise everything as `auto`.
+ *
+ * @param {{meetingLanguage?: unknown}} settings
+ * @returns {string|null}
+ */
+export function lockedMeetingLanguage(settings) {
+  const value = settings?.meetingLanguage
+  return value && value !== 'auto' ? String(value) : null
+}
+
 /** Context is a small quality hint: keep it a whole number of lines, 0-5. */
 export function normalizeContext(value, fallback) {
   const count = Number(value)

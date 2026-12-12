@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
-import { MEETING_FILES, meetingName, readMeetingCaptions, validatedMeetingDir } from './meeting-files.js'
+import { MEETING_FILES, meetingIdOf, readMeetingCaptions, validatedMeetingDir } from './meeting-files.js'
 import { normalizeBudget, normalizeContext, normalizeTargets } from './settings-store.js'
 
 /** Targets one caption still needs; a caption without text is never translatable. */
@@ -258,7 +258,7 @@ export function createTranslate(runtime) {
         canceled: false,
         error: null,
         dir,
-        meetingId: meetingName(dir),
+        meetingId: meetingIdOf(runtime.root, dir),
         langs,
         model: settings.retranslateModel ?? 'auto',
         effort: settings.retranslateEffort ?? 'auto',

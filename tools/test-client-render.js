@@ -116,14 +116,45 @@ const settingsPayload = {
   expectedSpeakers: 0,
 }
 
+// The original owns a re-cut child, addressed as `<id>/recut`; the history list
+// contains only the original, and the toolbar pair buttons carry the switch.
+const originalId = '20261210-130000'
+const recutId = `${originalId}/recut`
+const meetingList = [
+  {
+    id: originalId,
+    startedAt: '2026-12-10T05:00:00.000Z',
+    durationSeconds: 9,
+    captions: 3,
+    minutes: false,
+    refined: false,
+    diarization: false,
+    recutOf: null,
+    recutId,
+  },
+]
+const recutCaptions = [{ id: 'r0001', seq: 1, t0: 0, t1: 5, text: 'Re-cut first line', lang: 'en', translations: {} }]
+const detailFor = id =>
+  id === recutId
+    ? { meeting: { id, recutOf: originalId, recutId: null }, captions: recutCaptions, minutes: '' }
+    : id === originalId
+      ? { meeting: { id, recutOf: null, recutId }, captions: engineState.captions, minutes: '' }
+      : null
+
 const fetchCalls = []
+const fetchBodies = []
 const fakeFetch = async (url, options = {}) => {
   const path = String(url).replace(/^http:\/\/127\.0\.0\.1:\d+/, '')
   fetchCalls.push(`${options.method ?? 'GET'} ${path}`)
+  if (options.body) fetchBodies.push({ path, body: options.body })
   const json = value => ({ ok: true, status: 200, json: async () => value })
   if (path.startsWith('/state') || path.startsWith('/captions')) return json(engineState)
   if (path.startsWith('/settings')) return json(settingsPayload)
-  if (path.startsWith('/meetings')) return json({ meetings: [] })
+  if (path === '/meetings') return json({ meetings: meetingList })
+  if (path.startsWith('/meetings/')) {
+    const detail = detailFor(decodeURIComponent(path.slice('/meetings/'.length)))
+    return detail ? json(detail) : { ok: false, status: 404, json: async () => ({ error: 'no-such-meeting' }) }
+  }
   if (path.startsWith('/minutes')) return json({ minutes: '', dir: engineState.dir })
   if (path.startsWith('/speakers/registry')) return json({ names: [] })
   return json({})
@@ -216,6 +247,14 @@ const buttons = tree => {
   return found
 }
 
+const meetingCheckboxes = tree => {
+  const found = []
+  walk(tree, node => {
+    if (node.type === 'input' && node.props?.['aria-label'] === 'selectMeeting') found.push(node)
+  })
+  return found
+}
+
 const click = (tree, label) => {
   const all = buttons(tree)
   // An exact match first: "retranslate" must not pick "retranslateCancel".
@@ -255,6 +294,47 @@ try {
 
   // The gap is offered as a manual retranslation, not as silent work.
   assert.ok(transcriptText.includes('retranslate'), 'a missing translation offers the retranslate button')
+
+  // A re-cut is a child of its original, not a history row. The toolbar pair
+  // carries the switch, and the re-cut is addressed by its composite id.
+  assert.ok(transcriptText.includes('openRecut'), 'the current meeting offers its re-cut version')
+  click(tree, 'openRecut')
+  tree = render()
+  await settle()
+  tree = render()
+  const recutText = textOf(tree)
+  assert.ok(recutText.includes('Re-cut first line'), 'opening the re-cut loads its own transcript')
+  assert.ok(recutText.includes('openOriginal'), 'the re-cut offers the original')
+
+  // Minutes requested while viewing the re-cut must name the re-cut, not the
+  // original meeting, or the host writes the wrong directory.
+  click(tree, 'minutes')
+  tree = render()
+  await settle()
+  tree = render()
+  click(tree, 'generateMinutes')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  const minutesRequest = fetchBodies.find(call => call.path === '/minutes/generate')
+  assert.ok(minutesRequest, 'the minutes button posts a request')
+  assert.equal(JSON.parse(minutesRequest.body).id, recutId, 'the minutes request names the re-cut')
+
+  click(tree, 'openOriginal')
+  tree = render()
+  await settle()
+  tree = render()
+  click(tree, 'transcript')
+  tree = render()
+  await settle()
+  tree = render()
+  const originalText = textOf(tree)
+  assert.ok(originalText.includes('First line'), 'opening the original loads its transcript')
+  assert.ok(originalText.includes('openRecut'), 'the original offers the re-cut again')
+
+  click(tree, 'history')
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(meetingCheckboxes(tree).length, 1, 'history lists the original only, not its re-cut')
 
   // The settings dialog opens on the models tab and the translate tab shows the
   // retranslation settings.

@@ -6,8 +6,8 @@
  * The stored times of a recording made before the timeline fix sit ~0.5 s late;
  * pass the pad that makes the clip comfortable rather than compensating by hand.
  */
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { readWavClip } from '../engine/lib/wav.js'
 
 const [, , meetingDir, outDir, padArg = '2', ...ids] = process.argv
@@ -22,6 +22,10 @@ const captions = readFileSync(join(meetingDir, 'transcript.jsonl'), 'utf8')
   .filter(Boolean)
   .map(JSON.parse)
 const byId = new Map(captions.map(caption => [caption.id, caption]))
+// A re-cut directory reuses the recording from its original.
+const audioFile = existsSync(join(meetingDir, 'audio.wav'))
+  ? join(meetingDir, 'audio.wav')
+  : join(dirname(meetingDir), 'audio.wav')
 mkdirSync(outDir, { recursive: true })
 
 for (const [index, id] of ids.entries()) {
@@ -32,7 +36,7 @@ for (const [index, id] of ids.entries()) {
   }
   const start = Math.max(0, caption.t0 - pad)
   const end = caption.t1 + pad
-  const clip = readWavClip(join(meetingDir, 'audio.wav'), start, end)
+  const clip = readWavClip(audioFile, start, end)
   const name = `L${index + 1}-${id}.wav`
   const path = join(outDir, name)
   writeFileSync(path, clip.buffer)

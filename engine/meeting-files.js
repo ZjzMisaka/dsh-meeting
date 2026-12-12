@@ -7,7 +7,7 @@
  * meeting is being recorded.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve as resolvePath } from 'node:path'
+import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
 
 /**
  * The on-disk contract of one meeting directory, and the only place these names
@@ -26,8 +26,9 @@ export const MEETING_FILES = {
   minutes: 'minutes.md',
 }
 
-/** Meeting ids are directory names; keep the shape in one place. */
+/** A top-level meeting id is a timestamp; a re-cut is the `recut/` child of one. */
 const MEETING_ID = /^[0-9]{8}-[0-9]{6}$/
+const MEETING_PATH = /^[0-9]{8}-[0-9]{6}(?:\/recut)?$/
 
 /**
  * Parse a JSONL file into objects, skipping blank lines and a torn tail.
@@ -83,11 +84,26 @@ export function writeFinalTranscript(dir, captions) {
   writeFileSync(join(dir, MEETING_FILES.finalTranscript), lines.join('\n') + '\n')
 }
 
-/** Meeting ids are directory names; reject anything that could escape ROOT. */
+/** A meeting id, or `<id>/recut`; reject anything that could escape ROOT. */
 export function validatedMeetingDir(root, id) {
-  if (typeof id !== 'string' || !MEETING_ID.test(id)) return null
+  if (typeof id !== 'string' || !MEETING_PATH.test(id)) return null
   const dir = join(root, id)
   return existsSync(dir) ? dir : null
+}
+
+/** The id of a meeting directory: `<timestamp>` or `<timestamp>/recut`. */
+export function meetingIdOf(root, dir) {
+  const rel = relative(root, dir)
+  if (!rel || rel.startsWith('..')) return null
+  const id = rel.split(sep).join('/')
+  return MEETING_PATH.test(id) ? id : null
+}
+
+/** The recording a meeting reads: a re-cut reuses its original's audio.wav. */
+export function meetingAudioFile(dir) {
+  const own = join(dir, MEETING_FILES.audio)
+  if (existsSync(own)) return own
+  return basename(dir) === 'recut' ? join(dirname(dir), MEETING_FILES.audio) : own
 }
 
 /** Every meeting-shaped directory name under ROOT, unsorted. */
@@ -121,10 +137,10 @@ export function listDirNames(root) {
 /** One saved meeting, described by the files it owns. */
 export function meetingSummary(root, id) {
   const dir = join(root, id)
-  let meta = {}
-  try {
-    meta = JSON.parse(readFileSync(join(dir, MEETING_FILES.meta), 'utf8'))
-  } catch {}
+  const meta = readMeetingMeta(root, id)
+  // A re-cut is a subdirectory of its original, so only a top-level meeting can
+  // have one; the page uses this id to offer "open re-cut" without a second scan.
+  const recutId = MEETING_ID.test(id) && existsSync(join(dir, 'recut', MEETING_FILES.transcript)) ? `${id}/recut` : null
   return {
     id,
     startedAt: meta.startedAt ?? id,
@@ -133,9 +149,19 @@ export function meetingSummary(root, id) {
     minutes: existsSync(join(dir, MEETING_FILES.minutes)),
     refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),
     diarization: existsSync(join(dir, MEETING_FILES.speakers)),
-    // A re-cut is an ordinary meeting with a fresh id, so the page needs this to
-    // tell it apart and to offer the original or the re-cut as a pair.
+    // A re-cut is addressed as its own meeting (id `<original>/recut`) and keeps
+    // its own transcript, speakers, translations and minutes.
     recutOf: meta.recutOf ?? null,
+    recutId,
+  }
+}
+
+/** Read one meeting's meta.json; a missing or torn file is an empty object. */
+export function readMeetingMeta(root, id) {
+  try {
+    return JSON.parse(readFileSync(join(root, id, MEETING_FILES.meta), 'utf8'))
+  } catch {
+    return {}
   }
 }
 
@@ -178,12 +204,7 @@ export function resolveMeetingTarget(origin, payload = {}) {
   if (typeof payload.id === 'string' && payload.id) return validatedMeetingDir(origin.root, payload.id)
   if (typeof payload.dir === 'string' && payload.dir) {
     const target = resolvePath(payload.dir)
-    return dirname(target) === resolvePath(origin.root) ? target : null
+    return meetingIdOf(origin.root, target) ? target : null
   }
   return origin.stateDir
-}
-
-/** The directory name of a meeting path, for logs and views. */
-export function meetingName(dir) {
-  return basename(dir)
 }

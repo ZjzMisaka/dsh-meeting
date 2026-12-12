@@ -23,6 +23,7 @@ const TOOLS = dirname(fileURLToPath(import.meta.url))
 /** @type {{name: string, file: string, needs?: string[], args?: (fixtures: object) => string[]}[]} */
 const TESTS = [
   { name: 'filter', file: 'test-filter.js' },
+  { name: 'recut-lang', file: 'test-recut-lang.js' },
   { name: 'cluster', file: 'test-cluster.js' },
   {
     name: 'timeline',
@@ -32,6 +33,7 @@ const TESTS = [
   },
   { name: 'client', file: 'test-client.cjs' },
   { name: 'client-render', file: 'test-client-render.js' },
+  { name: 'minutes-target', file: 'test-minutes-target.js' },
   { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },

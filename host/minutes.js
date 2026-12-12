@@ -3,7 +3,7 @@
  * from the page goes through the same path, with its own model and effort.
  */
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { LANG_NAME } from './llm.js'
 import { backoff } from './util.js'
 
@@ -34,9 +34,19 @@ export const formatCaption = caption => {
 
 /**
  * @param {{client: *, llm: *, lifecycle: {disposed: boolean}, log: (message: string) => void,
- *          logThrottled: (key: string, message: string) => void}} options
+ *          logThrottled: (key: string, message: string) => void, paths: {meetings: string}}} options
  */
-export function createMinutes({ client, llm, lifecycle, log, logThrottled }) {
+export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths }) {
+  /**
+   * The meeting id for a directory. A re-cut lives at `<id>/recut`, and the
+   * detail endpoint understands that composite id; taking the basename would
+   * read `recut` and silently fall back to the current meeting's captions.
+   */
+  const meetingIdFor = dir => {
+    const rel = relative(paths.meetings, dir)
+    if (!rel || rel.startsWith('..')) return String(dir).split(/[\\/]/).pop()
+    return rel.split(sep).join('/')
+  }
   /**
    * Minutes are one big call over the whole transcript, so they need a far
    * longer budget than a single subtitle translation.
@@ -128,12 +138,24 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled }) {
     try {
       const state = await client.status()
       const request = Number(state.minutesRequest ?? 0)
-      const manual = request > lastMinutesRequest
+      // The engine sets minutesRequestDir only for a manual request, so its
+      // presence is the target signal; the counter alone can reset when the
+      // engine restarts without the host.
+      const manual = Boolean(state.minutesRequestDir) || request > lastMinutesRequest
       // Do not consume a manual request until the engine is actually idle.
       if (state.status !== 'idle' || state.diarizing || state.refining) return
 
-      const dir = manual ? state.minutesRequestDir || state.dir : state.dir
-      if (!dir) return
+      const dir = manual ? state.minutesRequestDir : state.dir
+      if (!dir) {
+        // A manual request must name its target. Falling back to state.dir here
+        // would silently write the current meeting's minutes when a re-cut's
+        // directory is gone, which is exactly the wrong file.
+        if (manual) {
+          lastMinutesRequest = request
+          await client.api('/minutes/generated', { error: 'no-target' })
+        }
+        return
+      }
       const settings = await client.getJson('/settings')
       if (!manual && settings.autoMinutes === false) return
       const record = touchMinutesRecord(dir)
@@ -145,7 +167,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled }) {
 
       // /state only carries the newest 300 captions; read the meeting from disk for the full text.
       let captions = state.captions ?? []
-      const meetingId = String(dir).split(/[\\/]/).pop()
+      const meetingId = meetingIdFor(dir)
       try {
         const detail = await client.getJson(`/meetings/${encodeURIComponent(meetingId)}`)
         if (Array.isArray(detail.captions) && detail.captions.length > 0) captions = detail.captions

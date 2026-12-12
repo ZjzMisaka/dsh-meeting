@@ -12,14 +12,15 @@
  *   segments        — regions cut at change points, then joined across gaps too
  *                     short to be a turn boundary
  *
- * The result is written as a *separate* meeting. Its text comes from a fresh
- * recognition, so it may differ from the original line by line — that is why the
- * original is kept and this one is a new artefact rather than an edit.
+ * The result is written into the original meeting's `recut/` child. Its text
+ * comes from a fresh recognition, so it may differ from the original line by
+ * line — that is why the original is kept and this one is a separate artefact
+ * rather than an edit.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSegmenter, createRecognizer } from './asr.js'
-import { captionId } from './caption.js'
+import { captionId, normalizeLang } from './caption.js'
 import { loadPackage } from './deps.js'
 
 /** The segmentation model is the only extra file a re-cut needs. */
@@ -173,8 +174,26 @@ export function buildSegments(regions, changePoints, options = {}) {
   return joined.filter(segment => segment.t1 - segment.t0 >= minSegment)
 }
 
-/** Transcribe every segment with the production recogniser. */
-export function transcribeSegments({ models, samples, segments, language = 'auto', onProgress = () => {} }) {
+/**
+ * Transcribe every segment with the production recogniser.
+ *
+ * `language` is the hint every segment is decoded with. `pinLanguage` makes it a
+ * lock the detected language may not override, which is how the live pass treats
+ * the meeting-language setting; without it the detected tag wins, exactly as it
+ * does live.
+ *
+ * @param {{models: string, samples: Float32Array,
+ *          segments: Array<{t0: number, t1: number}>,
+ *          language?: string, pinLanguage?: boolean, onProgress?: (fraction: number) => void}} options
+ */
+export function transcribeSegments({
+  models,
+  samples,
+  segments,
+  language = 'auto',
+  pinLanguage = false,
+  onProgress = () => {},
+}) {
   const recognizer = createRecognizer({ models, language })
   const captions = []
   for (const [index, segment] of segments.entries()) {
@@ -191,7 +210,7 @@ export function transcribeSegments({ models, samples, segments, language = 'auto
       t0: Number(segment.t0.toFixed(2)),
       t1: Number(segment.t1.toFixed(2)),
       text: result.text,
-      lang: result.lang ?? language,
+      lang: pinLanguage ? language : (normalizeLang(result.lang) ?? language),
     })
     onProgress((index + 1) / segments.length)
   }

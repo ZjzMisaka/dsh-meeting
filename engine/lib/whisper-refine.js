@@ -1,6 +1,7 @@
 /** Language-pinned refinement: transcribe each same-language run with its own language. */
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { normalizeLang } from './caption.js'
 import { WavWriter } from './wav.js'
 import { transcribeWithWhisper } from './whisper.js'
 
@@ -22,9 +23,7 @@ export async function transcribeByLanguage({ models, samples, captions, dir, thr
   const totalSeconds = samples.length / 16000
   const groups = new Map()
   for (const caption of captions) {
-    const lang = String(caption.lang ?? '')
-      .replace(/^<\|(.+)\|>$/, '$1')
-      .toLowerCase()
+    const lang = (normalizeLang(caption.lang) ?? '').toLowerCase()
     if (!SUPPORTED.has(lang)) continue
     const list = groups.get(lang) ?? []
     list.push([Math.max(0, caption.t0 - PAD), Math.min(totalSeconds, caption.t1 + PAD)])
