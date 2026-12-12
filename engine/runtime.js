@@ -80,6 +80,7 @@ function createState() {
  * @param {number} options.port
  * @param {string} options.models
  * @param {string} options.root
+ * @param {string} options.dataRoot where settings.json and the name book live
  * @param {string} options.token
  * @param {string} options.overlayPath
  * @param {string} options.systemAudioPath
@@ -91,12 +92,15 @@ function createState() {
  * @returns {object}
  */
 export function createRuntime(options) {
-  const settingsFile = settingsPath(options.models)
+  const settingsFile = settingsPath(options.dataRoot)
 
   const runtime = {
     port: options.port,
     models: options.models,
     root: options.root,
+    // The one spelling of the user-state directory: every non-meeting file the
+    // engine writes derives from it, so relocating state is one flag.
+    dataRoot: options.dataRoot,
     token: options.token,
     language: options.language,
     segmentSeconds: options.segmentSeconds,
@@ -152,9 +156,9 @@ export function createRuntime(options) {
   }
 
   runtime.names = {
-    load: () => loadNameBook(runtime.models),
-    save: names => saveNameBook(runtime.models, names),
-    remember: name => rememberName(runtime.models, name),
+    load: () => loadNameBook(runtime.dataRoot),
+    save: names => saveNameBook(runtime.dataRoot, names),
+    remember: name => rememberName(runtime.dataRoot, name),
   }
 
   /**

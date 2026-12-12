@@ -36,6 +36,7 @@ const TESTS = [
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },
   { name: 'engine-smoke', file: 'smoke-engine.mjs' },
+  { name: 'engine-host', file: 'test-engine-host.mjs' },
 ]
 
 const argv = process.argv.slice(2)

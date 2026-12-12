@@ -7,7 +7,7 @@
  * than sharing one "normalize everything" step that would change behaviour.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 /** Post-meeting switches; editable from the panel and persisted next to the models. */
 export const DEFAULT_SETTINGS = {
@@ -62,9 +62,9 @@ export function normalizeBudget(value, fallback) {
   return Number.isFinite(tokens) && tokens >= 500 && tokens <= 32000 ? tokens : fallback
 }
 
-/** settings.json lives beside the models directory. */
-export function settingsPath(models) {
-  return join(dirname(models), 'settings.json')
+/** settings.json lives in the data directory (`--data`), beside nothing in particular. */
+export function settingsPath(dataRoot) {
+  return join(dataRoot, 'settings.json')
 }
 
 /**

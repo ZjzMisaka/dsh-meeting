@@ -10,7 +10,8 @@
  * control frames (start/stop/stats) and caption events back.
  */
 import http from 'node:http'
-import { join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 import { segmentationAvailable } from './lib/recut.js'
 import { pcm16ToFloat } from './capture.js'
@@ -41,6 +42,19 @@ if (!MODELS) {
 }
 
 /**
+ * Where the engine keeps its own files rather than meeting data: settings.json and
+ * the cross-meeting speaker name book.
+ *
+ * Defaults to the models directory's parent, which is where both files have always
+ * been; `--data` moves them out of a plugin install that the next install may wipe.
+ * Both files are read and written through this one value.
+ */
+const DATA_ROOT = args.data ?? dirname(MODELS)
+// `--data` may name a directory that does not exist yet; creating it here is what
+// makes the flag work on a fresh path instead of failing on the first save.
+mkdirSync(DATA_ROOT, { recursive: true })
+
+/**
  * sherpa-onnx-node and onnxruntime-node each bundle their own ONNX Runtime, and
  * whichever one loads second in a process fails to bind — "The operating system
  * cannot run %1." Recording loads sherpa, so a re-cut could only ever run in an
@@ -66,6 +80,7 @@ const runtime = createRuntime({
   port: PORT,
   models: MODELS,
   root: ROOT,
+  dataRoot: DATA_ROOT,
   token: args.token ?? '',
   overlayPath: args.overlay ?? '',
   systemAudioPath: args['system-audio'] ?? '',
@@ -209,7 +224,7 @@ migrateMinutes(ROOT)
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(
-    `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, host_modules=${hostModulesDir() || 'none'})`,
+    `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, data=${DATA_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
   )
 })
 
@@ -231,6 +246,20 @@ function shutdown() {
  * A flag with no value becomes the string 'true', which is what makes `--refine`
  * work as a boolean; unknown flags are kept rather than rejected, because the
  * host passes its whole argv through.
+ *
+ * Options the engine reads:
+ *
+ *   --models <dir>          speech models (required; nothing works without it)
+ *   --root <dir>            meeting directories          [default ./meetings]
+ *   --data <dir>            settings.json and speakers.json live here
+ *                           [default: the parent of --models]
+ *   --port <n>              loopback port                        [default 41871]
+ *   --token <value>         shared secret for /start, /stop, /ingest
+ *   --overlay <exe>         caption overlay sidecar to launch
+ *   --system-audio <exe>    remote-meeting audio sidecar to launch
+ *   --language <code>       ASR language hint                    [default auto]
+ *   --segment-seconds <n>   longest segment before a forced cut     [default 12]
+ *   --host-modules <dir>    where ws / sherpa live when the plugin ships none
  *
  * @param {string[]} list
  * @returns {Record<string, string>}

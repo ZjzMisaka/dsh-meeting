@@ -57,6 +57,9 @@ export function createEngineProcess({ root, enginePath, models, meetings, overla
   let child = null
   let stopping = false
   const hostModules = findHostModules()
+  // Where the engine keeps settings.json and the name book. Unset means "beside
+  // the models", which is what every existing install already does.
+  const dataRoot = process.env.DSH_MEETING_DATA || ''
 
   const start = () => {
     if (child) return
@@ -75,12 +78,14 @@ export function createEngineProcess({ root, enginePath, models, meetings, overla
         meetings,
         '--port',
         String(port),
-        '--token',
-        '',
+        // No token is passed: the engine is loopback-only and its CORS/WS origin
+        // checks are what keep other pages out. An empty `--token` only looked
+        // like authentication that was configured.
         '--overlay',
         existsSync(overlay) ? overlay : '',
         '--system-audio',
         existsSync(systemAudio) ? systemAudio : '',
+        ...(dataRoot ? ['--data', dataRoot] : []),
         ...(hostModules ? ['--host-modules', hostModules] : []),
       ],
       {

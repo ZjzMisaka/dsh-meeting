@@ -149,6 +149,8 @@ meetings/<时间戳>/
   minutes.md             会议简述 + 摘要/决策/行动项/待确认，带 #sNNNN 锚点
 ```
 
+插件级状态不在会议目录里，默认与 `models/` 同级：`settings.json` 是这台机器的面板设置，`speakers.json` 是跨会议的名字簿（只存名字，不存声纹）。想放到别处时，把环境变量 `DSH_MEETING_DATA` 指向目标目录，引擎会以 `--data` 使用它。
+
 ## 精度与限制
 
 - **原文为准**：界面始终显示 SenseVoice 的原文，Whisper 结果作为可展开的参考；纪要与工具输出同样基于原文。

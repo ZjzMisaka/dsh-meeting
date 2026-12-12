@@ -149,6 +149,8 @@ meetings/<timestamp>/
   minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
 ```
 
+Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings and `speakers.json` is the cross-meeting name book (names only, no voiceprints). To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
+
 ## Accuracy and limits
 
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
