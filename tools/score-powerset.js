@@ -17,7 +17,7 @@
  *
  * Usage: node tools/score-powerset.js <meetings-root> <seg-model>
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { readWav } from '../engine/lib/wav.js'
@@ -95,8 +95,15 @@ function windowsFor(samples, t0, t1, offset) {
 }
 
 const rows = []
+let usedFixtures = 0
 for (const fixture of fixtures) {
-  const { samples } = readWav(join(meetingsRoot, fixture.meeting, 'audio.wav'))
+  const wavPath = join(meetingsRoot, fixture.meeting, 'audio.wav')
+  if (!existsSync(wavPath)) {
+    console.log(`skipping ${fixture.meeting}: audio not in the store any more`)
+    continue
+  }
+  usedFixtures += 1
+  const { samples } = readWav(wavPath)
   for (const caption of fixture.captions) {
     // Start from null so a caption whose windows all look like one voice still
     // reports that window's real counts instead of an untouched initialiser.
@@ -105,7 +112,7 @@ for (const fixture of fixtures) {
       const found = await voicesIn(samples, Math.round(start * RATE))
       if (!best || found.handover > best.handover || (found.handover === best.handover && found.share > best.share)) best = found
     }
-    rows.push({ meeting: fixture.meeting, id: caption.id, truth: caption.mixed, ...best })
+    rows.push({ meeting: fixture.meeting, id: caption.id, seconds: caption.seconds, truth: caption.mixed, ...best })
   }
 }
 
@@ -138,4 +145,24 @@ for (const seconds of [0.5, 1.0, 1.5, 2.0]) {
 console.log('\nhandover plus a second-voice share:')
 for (const seconds of [1.0, 1.5]) {
   evaluate(`handover >= ${seconds}s and share >= 0.2`, row => row.handover * FRAME_SECONDS >= seconds && row.share >= 0.2)
+}
+
+// Where do the mistakes live? A rule that is accurate on long captions but
+// noisy on short ones can still be useful if it only nominates the long ones.
+const bands = [[0, 3, '0-3s'], [3, 6, '3-6s'], [6, 9, '6-9s'], [9, 12, '9-12s'], [12, 1e9, '12s+']]
+console.log('\nper duration band, at handover >= 1s:')
+for (const [lo, hi, label] of bands) {
+  const list = rows.filter(row => row.seconds >= lo && row.seconds < hi)
+  if (!list.length) continue
+  let tp = 0; let fp = 0; let fn = 0; let tn = 0
+  for (const row of list) {
+    const fired = row.handover * FRAME_SECONDS >= 1
+    if (row.truth && fired) tp += 1
+    else if (row.truth) fn += 1
+    else if (fired) fp += 1
+    else tn += 1
+  }
+  const precision = tp / Math.max(1, tp + fp)
+  const recall = tp / Math.max(1, tp + fn)
+  console.log(`  ${label.padEnd(7)} n ${String(list.length).padStart(3)}  mixed ${String(list.filter(r => r.truth).length).padStart(2)}   precision ${(precision * 100).toFixed(0).padStart(3)}%  recall ${(recall * 100).toFixed(0).padStart(3)}%`)
 }

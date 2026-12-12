@@ -36,11 +36,15 @@ if (unknown.length) {
 const fixture = {
   meeting: source.meeting,
   offset: source.offset ?? 0,
+  sampling: source.sampling ?? 'all captions at or above a minimum duration',
+  strata: source.strata ?? null,
   judgedBy: 'human, listening to exported clips',
   caveat: (source.offset ?? 0) > 0
     ? 'Recorded before the timeline fix: stored t0/t1 sit late relative to audio.wav.'
     : 'Recorded after the timeline fix: stored t0/t1 align with audio.wav.',
-  scope: `Every caption at or above ${source.minSeconds} s.`,
+  scope: source.strata
+    ? 'Stratified sample across caption durations.'
+    : `Every caption at or above ${source.minSeconds} s.`,
   counts: { judged: captions.length, mixed: captions.filter(c => c.mixed).length },
   captions,
 }
