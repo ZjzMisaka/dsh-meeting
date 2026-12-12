@@ -27,8 +27,18 @@ const ort = require('onnxruntime-node')
 
 const [, , meetingsRoot = 'meetings', segModel] = process.argv
 if (!segModel) {
-  console.error('usage: score-powerset.js <meetings-root> <seg-model.onnx>')
+  console.error('usage: score-powerset.js <meetings-root[,root2]> <seg-model.onnx>')
   process.exit(2)
+}
+// Meetings can live in more than one store (current and archived); the first
+// root that actually holds a fixture's audio wins.
+const roots = meetingsRoot.split(',').map(value => value.trim()).filter(Boolean)
+const findAudio = meeting => {
+  for (const root of roots) {
+    const path = join(root, meeting, 'audio.wav')
+    if (existsSync(path)) return path
+  }
+  return null
 }
 const RATE = 16000
 const WINDOW = 10 * RATE
@@ -97,9 +107,9 @@ function windowsFor(samples, t0, t1, offset) {
 const rows = []
 let usedFixtures = 0
 for (const fixture of fixtures) {
-  const wavPath = join(meetingsRoot, fixture.meeting, 'audio.wav')
-  if (!existsSync(wavPath)) {
-    console.log(`skipping ${fixture.meeting}: audio not in the store any more`)
+  const wavPath = findAudio(fixture.meeting)
+  if (!wavPath) {
+    console.log(`skipping ${fixture.meeting}: audio not in any store`)
     continue
   }
   usedFixtures += 1
@@ -113,6 +123,7 @@ for (const fixture of fixtures) {
       if (!best || found.handover > best.handover || (found.handover === best.handover && found.share > best.share)) best = found
     }
     rows.push({ meeting: fixture.meeting, id: caption.id, seconds: caption.seconds, truth: caption.mixed, ...best })
+    if (rows.length % 10 === 0) process.stderr.write(`  scored ${rows.length}\n`)
   }
 }
 
