@@ -141,7 +141,9 @@ meetings/<时间戳>/
   audio.wav              16 kHz 单声道，连续录音
   transcript.jsonl       实时字幕 {seq,id,t0,t1,text,lang}
   transcript.final.jsonl 终稿：原文 + speaker + refined
+  transcript.whisper.jsonl Whisper 精修结果（按同语种片段分别识别）
   speakers.json          说话人结果：人数、可信度（silhouette / 最大簇占比）、每位发言人的句数与时长
+  speaker-names.json     你给发言人起的名字（改名或合并后由页面写入）
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              开始时间、时长、段数；精切版另有 recutOf 指向原会议
   minutes.md             会议简述 + 摘要/决策/行动项/待确认，带 #sNNNN 锚点
@@ -159,12 +161,33 @@ meetings/<时间戳>/
 
 ## 故障排查
 
-- **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：这是引擎进程没起来，浏览器连不上 `127.0.0.1:41871`，不是模型源的问题。先看插件目录下的 `engine.log`。最常见的原因是**源码目录安装（`link:`）但没有安装依赖**，日志里会出现 `Cannot find package 'ws'`；在该目录执行一次 `pnpm install --prod` 再重启插件即可。从 Release 的 tarball 安装不会遇到这个问题。
+- **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：这是引擎进程没起来，浏览器连不上 `127.0.0.1:41871`，不是模型源的问题。先看插件目录下 `logs/` 里当天的 `logs/engine-YYYY-MM-DD.log`（日志按天轮转，只保留最近三天）。最常见的原因是**源码目录安装（`link:`）但没有安装依赖**，日志里会出现 `Cannot find package 'ws'`；在该目录执行一次 `pnpm install --prod` 再重启插件即可。从 Release 的 tarball 安装不会遇到这个问题。
 - **从 GitHub 下载 tarball 超时**：pnpm 继承的是 DSH 进程的环境；本机需要代理时，在启动 DSH 前设置 `HTTPS_PROXY` / `HTTP_PROXY`，或在 `.npmrc` 里配置 `https-proxy`。
-- **模型下载失败或停滞**：模型由引擎里的 PowerShell 下载（走系统代理），与浏览器无关；进度显示在设置里，失败原因写入 `engine.log`。
+- **模型下载失败或停滞**：模型由引擎里的 PowerShell 下载（走系统代理），与浏览器无关；进度显示在设置里，失败原因写入 `logs/engine-YYYY-MM-DD.log`。
 - **长会议生成纪要超时**：纪要是一次性的模型调用，整场转写都塞进提示词，默认预算 300 秒，可用环境变量 `DSH_MEETING_MINUTES_TIMEOUT_MS` 调大；页面会显示「生成超时」而不是一直转圈。25 分钟以内的会议通常 1–2 分钟完成；如果经常接近上限，可以在设置里把「纪要思考」从「高」降到「自动」或「关闭」。
 
 ## 开发
+
+一键检查（需要 `node` 与 `pnpm`，DSH 运行时里两个都有）：
+
+```powershell
+pnpm test           # tools/run-tests.mjs：九个断言检查，缺 models/ 的自动跳过
+pnpm lint           # eslint
+pnpm format         # prettier --write .
+pnpm format:check   # prettier --check .，提交前跑这个
+```
+
+`tools/run-tests.mjs` 也能指定模型目录或只跑一个：
+
+```powershell
+node tools/run-tests.mjs                     # 默认用仓库里的 models/ 与 samples/
+node tools/run-tests.mjs --models D:\models  # 换一个模型目录
+node tools/run-tests.mjs --only cluster      # 只跑一个
+```
+
+`tools/test-diarize.js` 与 `tools/test-refine.js` 是排练脚本：只打印模型听到了什么，不做断言，因此不在上面的一键检查里。
+
+单独跑某一个脚本：
 
 ```powershell
 $node = '<node.exe 路径>'
@@ -186,21 +209,27 @@ $node = '<node.exe 路径>'
 & $node tools\test-client.cjs
 
 # 整场重新精切（会写出一个新的会议目录，不动原会议）
-& $node tools\run-recut.js meetings\20261210-085849 models
+& $node tools\run-recut.js meetings\20261208-144441 models
 
 # 启动引擎（调试用）
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-重新编译浮窗（使用系统自带的 .NET Framework 编译器，无需 SDK）：
+重新编译浮窗与远程会议的侧车（使用系统自带的 .NET Framework 编译器，无需 SDK）。`/codepage:65001` 不能省：`Overlay.cs` 是没有 BOM 的 UTF-8，里面「中」「日」「｜」这些字面量少了它会编译成乱码：
 
 ```powershell
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
-  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
-  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# 浮窗字幕
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
+  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
+  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# 远程会议的系统声音侧车
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
 ```
 
 ### 新增界面语言
@@ -215,7 +244,7 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 ```powershell
 $env:NPM_TOKEN = '<npm publish token>'
-pwsh tools/release.ps1 -Version 0.4.1 -Notes "本次改动"
+pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
 ```
 
 - `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。

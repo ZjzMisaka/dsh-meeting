@@ -141,7 +141,9 @@ meetings/<timestamp>/
   audio.wav              16 kHz mono, continuous
   transcript.jsonl       live captions {seq,id,t0,t1,text,lang}
   transcript.final.jsonl final captions: text + speaker + refined
+  transcript.whisper.jsonl Whisper refinement: what the Whisper pass heard
   speakers.json          speaker result: count, quality (silhouette, largest share), per-speaker totals
+  speaker-names.json     the names you gave the speakers (written when you rename or merge)
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              start time, duration, caption count; a re-cut also carries recutOf
   minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
@@ -158,12 +160,33 @@ meetings/<timestamp>/
 
 ## Troubleshooting
 
-- **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check `engine.log` in the plugin folder. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
+- **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check today's log under `logs/` (`logs/engine-YYYY-MM-DD.log`); logs rotate daily and only the last three days are kept. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
 - **Downloading the tarball from GitHub times out**: pnpm inherits the DSH process environment; if the machine needs a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` before starting DSH, or configure `https-proxy` in `.npmrc`.
-- **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `engine.log`.
+- **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `logs/engine-YYYY-MM-DD.log`.
 - **Minutes time out on a long meeting**: minutes are one model call carrying the whole transcript; the budget is 300 s and can be raised with `DSH_MEETING_MINUTES_TIMEOUT_MS`. The page reports a timeout instead of spinning forever. If it happens often, lower "Minutes reasoning" from high to auto/off.
 
 ## Development
+
+Run the checks in one command (needs `node` and `pnpm`; the DSH runtime ships both):
+
+```powershell
+pnpm test           # tools/run-tests.mjs: nine asserting checks, model-dependent ones skipped when models/ is missing
+pnpm lint           # eslint
+pnpm format         # prettier --write .
+pnpm format:check   # prettier --check ., run this before committing
+```
+
+`tools/run-tests.mjs` also takes a different model directory, or one test at a time:
+
+```powershell
+node tools/run-tests.mjs                     # defaults to the models/ and samples/ in this repo
+node tools/run-tests.mjs --models D:\models  # point it at another model directory
+node tools/run-tests.mjs --only cluster      # run a single check
+```
+
+`tools/test-diarize.js` and `tools/test-refine.js` are rehearsal scripts: they print what a model heard instead of asserting, so they are not part of that run.
+
+To run one script in isolation:
 
 ```powershell
 $node = '<path to node.exe>'
@@ -185,21 +208,27 @@ $node = '<path to node.exe>'
 & $node tools\test-client.cjs
 
 # Whole-meeting re-cut (writes a new meeting directory, leaves the source alone)
-& $node tools\run-recut.js meetings\20261210-085849 models
+& $node tools\run-recut.js meetings\20261208-144441 models
 
 # Run the engine directly
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-Rebuild the overlay with the compiler that ships with .NET Framework (no SDK needed):
+Rebuild the overlay and the remote-meeting sidecar with the compiler that ships with .NET Framework (no SDK needed). Keep `/codepage:65001`: `Overlay.cs` is UTF-8 without a BOM, so the `中`, `日` and `｜` literals inside it compile to mojibake without it:
 
 ```powershell
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
-  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
-  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# Caption overlay
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
+  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
+  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# System-audio sidecar for remote meetings
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
 ```
 
 ### Adding a UI language
@@ -212,17 +241,15 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 
 ## Release (maintainers)
 
-Run the two scripts in order:
-
 ```powershell
-pwsh tools/release.ps1 -Version 0.1.12 -Notes "what changed"
-pwsh tools/publish-awesome.ps1 -Version 0.1.12
+$env:NPM_TOKEN = '<npm publish token>'
+pwsh tools/release.ps1 -Version 0.4.2 -Notes "what changed"
 ```
 
-- `release.ps1` rebuilds the overlay, bumps `package.json`, commits and pushes, runs `pnpm pack`, creates the GitHub release and verifies the asset URL. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps.
-- `publish-awesome.ps1` first looks for an open dsh-meeting PR and reuses its branch when one exists (updating the link and force-pushing); otherwise it creates a new branch and PR. It then rebuilds the branch from `upstream/main`, updates the tarball link, regenerates the README and pushes. `-DryRun` changes nothing.
+- `release.ps1`: rebuilds the overlay and the system-audio sidecar → bumps `package.json` → commits and pushes → runs `pnpm pack` → publishes to npm → creates the GitHub release (attaching both the versioned and the version-free `.tgz`) → verifies the registry version, the registry tarball and the release asset URL in turn. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps.
+- `publish-awesome.ps1`: only needed when the store entry itself changes. The entry points at `releases/latest/download/dsh-meeting-plugin.tgz` (an asset name without a version), so every future release is picked up automatically and no tarball PR is needed.
 
-Requires Node (the DSH runtime node is used by default), pnpm and a logged-in `gh`.
+Requires Node (the DSH runtime node is used by default), pnpm, a logged-in `gh` and `NPM_TOKEN` (an npm publish token).
 
 ## License
 

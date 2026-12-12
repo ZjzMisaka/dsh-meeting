@@ -2,25 +2,28 @@
 node_modules/
 .pnpm-store/
 *.log
+logs/
 
 # Downloaded ASR models (~880 MB) — run scripts/download-models.ps1
 models/
 
 # Meeting recordings and transcripts are user data
-meetings/
 meetings*/
 samples/*.wav
-test-*.wav
 
-# Per-machine runtime settings
-settings.json
-translate.log
+# Per-machine runtime state, written next to models/ (settings.json and the
+# speakers.json name book). Anchored to the root so a per-meeting fixture that
+# happens to share the name stays trackable.
+/settings.json
+/speakers.json
+
+# sidecar/*.exe is tracked on purpose: the npm tarball ships the compiled
+# overlay and system-audio sidecars, so users need no .NET toolchain. Rebuild
+# them with tools/release.ps1 and commit each .exe with its .cs.
 
 # OS noise
 Thumbs.db
 .DS_Store
-engine.log
-speakers.json
 
 # Loopback spike build output
 tools/loopback-spike/*.exe

@@ -24,7 +24,7 @@
 | 閲覧ページ | 左サイドバーの「会議」から開く。文字起こしと議事録の 2 タブ、原文優先で精修は必要なときだけ表示 |
 | 多言語 UI | 表示言語は DSH（中 / 英 / 日）に追従 |
 | 履歴と管理 | 保存済み会議を時刻順に一覧し、文字起こしと議事録を見返せます。チェックして複数削除も可能 |
-| 発言者の名前 | 会議後に発言者バッジをクリックして名前を変更。再生成した議事録に反映されます |
+| 発言者の名前 | 発言者バッジをクリックすると、名前の変更・この行を別の話者へ移す・話者ごと統合ができます。結果は会議ディレクトリに保存されます |
 | 名前帳 | 変更した発言者名を記憶し、次回から候補表示。設定で削除可能。声紋は保存しません |
 
 | 会議ページ | 議事録 |
@@ -141,7 +141,9 @@ meetings/<タイムスタンプ>/
   audio.wav              16 kHz モノラル、連続録音
   transcript.jsonl       リアルタイム字幕 {seq,id,t0,t1,text,lang}
   transcript.final.jsonl 最終版：原文 + speaker + refined
+  transcript.whisper.jsonl Whisper 精修の結果（同一言語の区間ごとに認識）
   speakers.json          話者結果：人数・信頼度（silhouette / 最大クラスタ比）・話者ごとの件数と秒数
+  speaker-names.json     発言者に付けた名前（改名・統合のときに書き込まれる）
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              開始時刻・長さ・件数（再分割版は recutOf も保持）
   minutes.md             概要 + 要約/決定/アクション/未確認（#sNNNN アンカー付き）
@@ -158,12 +160,33 @@ meetings/<タイムスタンプ>/
 
 ## トラブルシューティング
 
-- **「エンジンが起動していません」と表示され、モデルのダウンロードが `TypeError: Failed to fetch` で失敗する**：エンジンプロセスが落ちていて、ブラウザが `127.0.0.1:41871` に接続できていません。モデル配布元の問題ではありません。プラグインの `engine.log` を確認してください。最も多い原因は**ソースディレクトリからのインストール（`link:`）で依存関係が入っていない**ことで、ログに `Cannot find package 'ws'` が出ます。そのディレクトリで `pnpm install --prod` を実行してからプラグインを再起動してください。Release の tarball から入れた場合は発生しません。
+- **「エンジンが起動していません」と表示され、モデルのダウンロードが `TypeError: Failed to fetch` で失敗する**：エンジンプロセスが落ちていて、ブラウザが `127.0.0.1:41871` に接続できていません。モデル配布元の問題ではありません。プラグインの `logs/` にある当日のログ（`logs/engine-YYYY-MM-DD.log`）を確認してください。ログは日ごとに切り替わり、直近 3 日分だけ残ります。最も多い原因は**ソースディレクトリからのインストール（`link:`）で依存関係が入っていない**ことで、ログに `Cannot find package 'ws'` が出ます。そのディレクトリで `pnpm install --prod` を実行してからプラグインを再起動してください。Release の tarball から入れた場合は発生しません。
 - **GitHub からの tarball ダウンロードがタイムアウトする**：pnpm は DSH プロセスの環境を引き継ぎます。プロキシが必要な環境では、DSH を起動する前に `HTTPS_PROXY` / `HTTP_PROXY` を設定するか、`.npmrc` に `https-proxy` を設定してください。
-- **モデルのダウンロードが失敗・停滞する**：モデルはエンジンが PowerShell 経由（システムプロキシ）で取得します。ブラウザは関与しません。進捗は設定に表示され、失敗理由は `engine.log` に書かれます。
+- **モデルのダウンロードが失敗・停滞する**：モデルはエンジンが PowerShell 経由（システムプロキシ）で取得します。ブラウザは関与しません。進捗は設定に表示され、失敗理由は `logs/engine-YYYY-MM-DD.log` に書かれます。
 - **長い会議で議事録がタイムアウトする**：議事録は全文を 1 回のモデル呼び出しで作るため、既定の上限は 300 秒です。`DSH_MEETING_MINUTES_TIMEOUT_MS` で延ばせます。画面にはタイムアウトが表示されます。頻発する場合は「議事録の思考」を「高」から「自動／オフ」に下げてください。
 
 ## 開発
+
+まとめて実行（`node` と `pnpm` が必要。DSH のランタイムに両方入っています）：
+
+```powershell
+pnpm test           # tools/run-tests.mjs：アサートする 9 つのチェック。models/ が無ければモデル必須のものはスキップ
+pnpm lint           # eslint
+pnpm format         # prettier --write .
+pnpm format:check   # prettier --check .、コミット前に実行
+```
+
+`tools/run-tests.mjs` はモデルディレクトリの指定や 1 件だけの実行もできます：
+
+```powershell
+node tools/run-tests.mjs                     # リポジトリの models/ と samples/ を使う
+node tools/run-tests.mjs --models D:\models  # 別のモデルディレクトリを指定
+node tools/run-tests.mjs --only cluster      # 1 つだけ実行
+```
+
+`tools/test-diarize.js` と `tools/test-refine.js` はリハーサル用で、モデルが聞き取った内容を表示するだけでアサートしないため、上の一括チェックには入っていません。
+
+スクリプトを単体で実行する：
 
 ```powershell
 $node = '<node.exe のパス>'
@@ -185,21 +208,27 @@ $node = '<node.exe のパス>'
 & $node tools\test-client.cjs
 
 # 録音全体の再分割（新しい会議ディレクトリを書き、元は変更しない）
-& $node tools\run-recut.js meetings\20261210-085849 models
+& $node tools\run-recut.js meetings\20261208-144441 models
 
 # エンジン単体で起動
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-字幕ウィンドウの再ビルド（.NET Framework 同梱のコンパイラを使用、SDK 不要）：
+字幕ウィンドウとリモート会議用サイドカーの再ビルド（.NET Framework 同梱のコンパイラを使用、SDK 不要）。`/codepage:65001` は必須です：`Overlay.cs` は BOM なしの UTF-8 で、中の「中」「日」「｜」といったリテラルがこれ無しでは文字化けしてコンパイルされます：
 
 ```powershell
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-& $csc /nologo /noconfig /target:winexe /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\PresentationFramework.dll" `
-  "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" "/r:$ref\System.Xaml.dll" `
-  "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# 字幕ウィンドウ
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
+  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
+  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
+
+# リモート会議用のシステム音声サイドカー
+& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
+  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
 ```
 
 ### UI 言語の追加
@@ -209,6 +238,18 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 3. 必要なら `README.<tag>.md` を追加。
 
 キーがずれると `tools/test-client.cjs` が失敗します。
+
+## リリース（メンテナ向け）
+
+```powershell
+$env:NPM_TOKEN = '<npm publish token>'
+pwsh tools/release.ps1 -Version 0.4.2 -Notes "今回の変更"
+```
+
+- `release.ps1`：字幕ウィンドウとシステム音声のサイドカーを再ビルド → `package.json` を更新 → コミットして push → `pnpm pack` → npm へ公開 → GitHub Release を作成（バージョン付きとバージョンなしの 2 つの `.tgz` を添付）→ registry のバージョン、registry の tarball、Release アセットの URL を順に検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。
+- `publish-awesome.ps1`：ストアのエントリ自体を変えるときだけ使います。エントリは `releases/latest/download/dsh-meeting-plugin.tgz`（バージョンを含まないアセット名）を指しているため、以降のリリースは自動で反映され、tarball の PR は不要です。
+
+Node（既定では DSH ランタイムの node）・pnpm・ログイン済みの `gh`、および環境変数 `NPM_TOKEN`（npm の publish token）が必要です。
 
 ## ライセンス
 
