@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
-export const name = 'dsh-meeting'
+export const name = 'dsh-meeting-plugin'
 export const inject = ['tools', 'llm']
 
 const PORT = 41871
