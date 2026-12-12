@@ -1,16 +1,17 @@
 /**
  * Smoke test for the engine's HTTP surface: boots the real engine against a
- * throwaway data directory and checks the guarantees a malformed request or a
- * foreign origin must not break.
+ * throwaway data directory and checks the guarantees a malformed request, a
+ * foreign origin or a changing models directory must not break.
  *
  *   node tools/smoke-engine.mjs
  */
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
+import { CAPABILITY_TTL_MS } from '../engine/capability-cache.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = 41999
@@ -22,6 +23,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`)
   if (!ok) failed++
 }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const child = spawn(
   process.execPath,
@@ -140,6 +142,25 @@ try {
   )
   check("ingest socket accepts the app's own scheme", (await probeSocket({ origin: 'dsh-app://dsh' })) === 'open')
   check('ingest socket accepts a client that sends no origin', (await probeSocket({})) === 'open')
+
+  // ——— /state reuses a capability probe for a moment ———
+  // The models directory can change under a running engine, but /state is polled
+  // constantly and must not stat it on every request. A whisper install appears,
+  // is observed, then loses half its files: the report keeps the old answer until
+  // the TTL runs out, then corrects itself.
+  const stateOf = async () => JSON.parse((await request('/state')).body)
+  const whisperDir = join(sandbox, 'whisper')
+  const whisperModel = join(whisperDir, 'ggml-large-v3-turbo-q5_0.bin')
+  mkdirSync(join(whisperDir, 'Release'), { recursive: true })
+  writeFileSync(join(whisperDir, 'Release', 'whisper-cli.exe'), '')
+  writeFileSync(whisperModel, '')
+  await sleep(CAPABILITY_TTL_MS + 250)
+  check('whisper is reported once its model files exist', (await stateOf()).whisper === true)
+
+  rmSync(whisperModel, { force: true })
+  check('a model that vanishes is not reported within the TTL', (await stateOf()).whisper === true)
+  await sleep(CAPABILITY_TTL_MS + 250)
+  check('and is reported gone once the TTL has passed', (await stateOf()).whisper === false)
 } finally {
   child.kill()
   await new Promise(resolve => child.on('exit', resolve))

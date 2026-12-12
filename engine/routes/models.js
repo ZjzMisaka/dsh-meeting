@@ -36,10 +36,15 @@ export const modelRoutes = [
         })
           .then(() => {
             ctx.state.download = { active: false, label: '完成', received: 0, total: 0, done: true }
+            // The files just appeared; the cached `/state` answer is now wrong.
+            ctx.capabilities.invalidate()
             console.log('[engine] models downloaded:', JSON.stringify(modelStatus(ctx.models)))
           })
           .catch(error => {
             ctx.state.download = { active: false, label: error.message, received: 0, total: 0, failed: true }
+            // A failed download can still have written some files (it unzips and
+            // renames as it goes), so the answer is uncertain either way.
+            ctx.capabilities.invalidate()
             console.error('[engine] model download failed:', error.message)
           })
       })

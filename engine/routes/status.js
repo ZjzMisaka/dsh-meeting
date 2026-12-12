@@ -3,20 +3,28 @@
  *
  * `/state` is the engine's whole visible surface, so it lists every field the
  * panel reads; adding a field here is how a new capability becomes visible.
+ *
+ * Two fields describe how much of a meeting is in memory:
+ *
+ *   `count`      captions still held in memory, capped at `caps.maxCaptions`
+ *   `countTotal` captions recorded for this meeting, which is what the transcript
+ *                file holds; it keeps counting past the cap
+ *
+ * They only differ on a meeting longer than the cap. `count` is what the panel
+ * can render; `countTotal` is the honest total the file has.
  */
-import { diarizationAvailable } from '../lib/diarize.js'
-import { modelStatus } from '../lib/models.js'
-import { whisperAvailable } from '../lib/whisper.js'
 import { sendJson } from '../http.js'
 
 /** The `/state` body: status, per-job progress, settings the panel mirrors, captions. */
 function buildStateView(ctx) {
   const { state, settings } = ctx
+  const capabilities = ctx.capabilities.read()
   return {
     status: state.status,
     dir: state.dir,
     startedAt: state.startedAt,
     count: state.captions.length,
+    countTotal: state.seq,
     diarizing: state.diarizing,
     diarizeProgress: state.diarizeProgress ?? null,
     speakerQuality: state.speakerQuality,
@@ -26,9 +34,9 @@ function buildStateView(ctx) {
     refining: state.refining,
     progress: state.progress ?? null,
     skipped: state.refineSkipped,
-    whisper: whisperAvailable(ctx.models),
-    diarization: diarizationAvailable(ctx.models),
-    models: modelStatus(ctx.models),
+    whisper: capabilities.whisper,
+    diarization: capabilities.diarization,
+    models: capabilities.models,
     download: state.download ?? null,
     translateTo: settings.translateTo ?? 'off',
     overlayLines: ctx.overlayLineCount(),

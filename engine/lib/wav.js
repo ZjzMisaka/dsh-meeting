@@ -1,11 +1,24 @@
 /** Minimal 16 kHz mono PCM16 WAV reader/writer (no dependencies). */
 import { closeSync, openSync, readFileSync, readSync, statSync, writeSync } from 'node:fs'
 
-/** 44-byte canonical WAV header for PCM16 little-endian data. */
-function wavHeader(channels, sampleRate, bits, bytes) {
+/**
+ * The 44-byte canonical header for PCM16 little-endian data.
+ *
+ * `riffBytes` is the RIFF chunk size field, which is not always `36 + dataBytes`:
+ * a file still being recorded has 0 there (and 0 in the data size), and the
+ * writer patches both on close. Every header in this file comes from here.
+ *
+ * @param {number} channels
+ * @param {number} sampleRate
+ * @param {number} bits
+ * @param {number} dataBytes
+ * @param {number} riffBytes
+ * @returns {Buffer}
+ */
+function pcm16Header(channels, sampleRate, bits, dataBytes, riffBytes) {
   const header = Buffer.alloc(44)
   header.write('RIFF', 0, 'ascii')
-  header.writeUInt32LE(36 + bytes, 4)
+  header.writeUInt32LE(riffBytes, 4)
   header.write('WAVE', 8, 'ascii')
   header.write('fmt ', 12, 'ascii')
   header.writeUInt32LE(16, 16)
@@ -16,8 +29,90 @@ function wavHeader(channels, sampleRate, bits, bytes) {
   header.writeUInt16LE(channels * (bits / 8), 32)
   header.writeUInt16LE(bits, 34)
   header.write('data', 36, 'ascii')
-  header.writeUInt32LE(bytes, 40)
+  header.writeUInt32LE(dataBytes, 40)
   return header
+}
+
+/**
+ * Random-access view of the bytes to parse.
+ *
+ * The clip reader works straight off a file descriptor so a long recording is
+ * never loaded whole; the full reader hands over the buffer it already has.
+ *
+ * @param {Buffer} buf
+ */
+function bufferSource(buf) {
+  return { size: buf.length, read: (at, length) => buf.subarray(at, at + length) }
+}
+
+/**
+ * @param {number} fd
+ * @param {number} size
+ */
+function fileSource(fd, size) {
+  return {
+    size,
+    read: (at, length) => {
+      const out = Buffer.alloc(length)
+      readSync(fd, out, 0, length, at)
+      return out
+    },
+  }
+}
+
+/**
+ * Walk the RIFF chunks and return the format plus where the samples start.
+ *
+ * @param {{size: number, read: (at: number, length: number) => Buffer}} source
+ * @returns {{format: number, channels: number, sampleRate: number, bits: number,
+ *           dataOffset: number, dataSize: number}}
+ */
+function parseRiff(source) {
+  const riff = source.read(0, 12)
+  if (riff.toString('ascii', 0, 4) !== 'RIFF' || riff.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('not a RIFF/WAVE file')
+  }
+  let offset = 12
+  let fmt = null
+  let dataOffset = -1
+  let dataSize = 0
+  while (offset + 8 <= source.size) {
+    const chunk = source.read(offset, 8)
+    const id = chunk.toString('ascii', 0, 4)
+    const size = chunk.readUInt32LE(4)
+    if (id === 'fmt ') {
+      const body = source.read(offset + 8, 16)
+      fmt = {
+        format: body.readUInt16LE(0),
+        channels: body.readUInt16LE(2),
+        sampleRate: body.readUInt32LE(4),
+        bits: body.readUInt16LE(14),
+      }
+    } else if (id === 'data') {
+      dataOffset = offset + 8
+      dataSize = size
+      break
+    }
+    offset += 8 + size + (size % 2)
+  }
+  if (!fmt || dataOffset < 0) throw new Error('missing fmt or data chunk')
+  if (fmt.format !== 1 || fmt.bits !== 16) throw new Error(`unsupported wav: format=${fmt.format} bits=${fmt.bits}`)
+  return { ...fmt, dataOffset, dataSize }
+}
+
+/**
+ * How many data bytes are really there.
+ *
+ * A file being recorded still says 0 in its data chunk, so the file length is the
+ * only honest answer until the writer patches the header on close.
+ *
+ * @param {{size: number}} source
+ * @param {{dataOffset: number, dataSize: number}} parsed
+ * @returns {number}
+ */
+function usableData(source, parsed) {
+  const available = Math.max(0, source.size - parsed.dataOffset)
+  return parsed.dataSize > 0 && parsed.dataSize <= available ? parsed.dataSize : available
 }
 
 /**
@@ -33,52 +128,18 @@ function wavHeader(channels, sampleRate, bits, bytes) {
 export function readWavClip(path, start, end) {
   const fd = openSync(path, 'r')
   try {
-    const fileSize = statSync(path).size
-    const riff = Buffer.alloc(12)
-    readSync(fd, riff, 0, 12, 0)
-    if (riff.toString('ascii', 0, 4) !== 'RIFF' || riff.toString('ascii', 8, 12) !== 'WAVE') {
-      throw new Error('not a RIFF/WAVE file')
-    }
-    let offset = 12
-    let fmt = null
-    let dataOffset = -1
-    let dataSize = 0
-    while (offset + 8 <= fileSize) {
-      const chunk = Buffer.alloc(8)
-      readSync(fd, chunk, 0, 8, offset)
-      const id = chunk.toString('ascii', 0, 4)
-      const size = chunk.readUInt32LE(4)
-      if (id === 'fmt ') {
-        const body = Buffer.alloc(16)
-        readSync(fd, body, 0, 16, offset + 8)
-        fmt = {
-          format: body.readUInt16LE(0),
-          channels: body.readUInt16LE(2),
-          sampleRate: body.readUInt32LE(4),
-          bits: body.readUInt16LE(14),
-        }
-      } else if (id === 'data') {
-        dataOffset = offset + 8
-        dataSize = size
-        break
-      }
-      offset += 8 + size + (size % 2)
-    }
-    if (!fmt || dataOffset < 0) throw new Error('missing fmt or data chunk')
-    if (fmt.format !== 1 || fmt.bits !== 16) throw new Error(`unsupported wav: format=${fmt.format} bits=${fmt.bits}`)
-
-    const bytesPerFrame = fmt.channels * 2
-    const available = Math.max(0, fileSize - dataOffset)
-    const usable = dataSize > 0 && dataSize <= available ? dataSize : available
-    const totalFrames = Math.floor(usable / bytesPerFrame)
-    const from = Math.max(0, Math.min(totalFrames, Math.round(start * fmt.sampleRate)))
-    const to = Math.max(from, Math.min(totalFrames, Math.round(end * fmt.sampleRate)))
+    const source = fileSource(fd, statSync(path).size)
+    const wav = parseRiff(source)
+    const bytesPerFrame = wav.channels * 2
+    const totalFrames = Math.floor(usableData(source, wav) / bytesPerFrame)
+    const from = Math.max(0, Math.min(totalFrames, Math.round(start * wav.sampleRate)))
+    const to = Math.max(from, Math.min(totalFrames, Math.round(end * wav.sampleRate)))
     const bytes = (to - from) * bytesPerFrame
     const data = Buffer.alloc(bytes)
-    if (bytes > 0) readSync(fd, data, 0, bytes, dataOffset + from * bytesPerFrame)
+    if (bytes > 0) readSync(fd, data, 0, bytes, wav.dataOffset + from * bytesPerFrame)
     return {
-      buffer: Buffer.concat([wavHeader(fmt.channels, fmt.sampleRate, fmt.bits, bytes), data]),
-      seconds: (to - from) / fmt.sampleRate,
+      buffer: Buffer.concat([pcm16Header(wav.channels, wav.sampleRate, wav.bits, bytes, 36 + bytes), data]),
+      seconds: (to - from) / wav.sampleRate,
     }
   } finally {
     closeSync(fd)
@@ -87,39 +148,18 @@ export function readWavClip(path, start, end) {
 
 /** @param {string} path @returns {{samples: Float32Array, sampleRate: number}} */
 export function readWav(path) {
-  const buf = readFileSync(path)
-  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
-    throw new Error('not a RIFF/WAVE file')
-  }
-  let offset = 12,
-    fmt = null,
-    data = null
-  while (offset + 8 <= buf.length) {
-    const id = buf.toString('ascii', offset, offset + 4)
-    const size = buf.readUInt32LE(offset + 4)
-    const body = offset + 8
-    if (id === 'fmt ') {
-      fmt = {
-        format: buf.readUInt16LE(body),
-        channels: buf.readUInt16LE(body + 2),
-        sampleRate: buf.readUInt32LE(body + 4),
-        bits: buf.readUInt16LE(body + 14),
-      }
-    } else if (id === 'data') {
-      data = buf.subarray(body, body + size)
-    }
-    offset = body + size + (size % 2)
-  }
-  if (!fmt || !data) throw new Error('missing fmt or data chunk')
-  if (fmt.format !== 1 || fmt.bits !== 16) throw new Error(`unsupported wav: format=${fmt.format} bits=${fmt.bits}`)
-  const frames = data.length / 2 / fmt.channels
+  const source = bufferSource(readFileSync(path))
+  const wav = parseRiff(source)
+  const usable = usableData(source, wav)
+  const frames = Math.floor(usable / 2 / wav.channels)
+  const data = source.read(wav.dataOffset, frames * 2 * wav.channels)
   const samples = new Float32Array(frames)
   for (let i = 0; i < frames; i++) {
     let sum = 0
-    for (let c = 0; c < fmt.channels; c++) sum += data.readInt16LE((i * fmt.channels + c) * 2)
-    samples[i] = sum / fmt.channels / 32768
+    for (let c = 0; c < wav.channels; c++) sum += data.readInt16LE((i * wav.channels + c) * 2)
+    samples[i] = sum / wav.channels / 32768
   }
-  return { samples, sampleRate: fmt.sampleRate }
+  return { samples, sampleRate: wav.sampleRate }
 }
 
 /** Streaming 16 kHz mono PCM16 WAV writer that patches its header on close. */
@@ -129,21 +169,9 @@ export class WavWriter {
     this.path = path
     this.fd = openSync(path, 'w')
     this.bytes = 0
-    const header = Buffer.alloc(44)
-    header.write('RIFF', 0, 'ascii')
-    header.writeUInt32LE(0, 4)
-    header.write('WAVE', 8, 'ascii')
-    header.write('fmt ', 12, 'ascii')
-    header.writeUInt32LE(16, 16)
-    header.writeUInt16LE(1, 20)
-    header.writeUInt16LE(1, 22)
-    header.writeUInt32LE(16000, 24)
-    header.writeUInt32LE(32000, 28)
-    header.writeUInt16LE(2, 32)
-    header.writeUInt16LE(16, 34)
-    header.write('data', 36, 'ascii')
-    header.writeUInt32LE(0, 40)
-    writeSync(this.fd, header)
+    // Sizes stay 0 until close(): a header that claims a length the file does not
+    // have yet is the one thing a reader cannot recover from.
+    writeSync(this.fd, pcm16Header(1, 16000, 16, 0, 0))
   }
 
   /** @param {Float32Array} samples */

@@ -2,6 +2,11 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { CJK_WORD, CJK_WORD_SOURCE } from '../../lib/cjk.js'
+import { isMeaningfulText } from './text-filter.js'
+
+/** Whisper separates CJK words with spaces; the reader wants them closed up. */
+const CJK_SPACING = new RegExp(`(?<=[${CJK_WORD_SOURCE}])\\s+(?=[${CJK_WORD_SOURCE}])`, 'g')
 
 export function whisperPaths(models) {
   const root = join(models, 'whisper')
@@ -123,19 +128,15 @@ export function transcribeWithWhisper({ models, wavPath, outPrefix, threads = 14
 }
 
 /** Whisper writes half-width punctuation for CJK; restore the full-width forms. */
-export function normalizeCjk(text) {
-  if (!/[\u4e00-\u9fff\u3040-\u30ff]/.test(text)) return text
+function normalizeCjk(text) {
+  if (!CJK_WORD.test(text)) return text
   return text
     .replace(/,/g, '，')
     .replace(/;/g, '；')
     .replace(/:/g, '：')
     .replace(/\?/g, '？')
     .replace(/!/g, '！')
-    .replace(/(?<=[\u4e00-\u9fff\u3040-\u30ff])\s+(?=[\u4e00-\u9fff\u3040-\u30ff])/g, '')
-}
-
-function meaningful(text) {
-  return /[\p{L}\p{N}]/u.test(text)
+    .replace(CJK_SPACING, '')
 }
 
 /**
@@ -171,7 +172,7 @@ export function assignRefined(captions, segments) {
     const texts = buckets.get(caption.id)
     if (!texts || texts.length === 0) continue
     const merged = normalizeCjk(texts.join('').replace(/\s+/g, ' ').trim())
-    if (!meaningful(merged) || isHallucination(merged)) continue
+    if (!isMeaningfulText(merged) || isHallucination(merged)) continue
     const originalLength = Math.max(1, String(caption.text ?? '').length)
     const ratio = merged.length / originalLength
     if (ratio > 3 || ratio < 0.25) continue

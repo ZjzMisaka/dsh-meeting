@@ -152,7 +152,10 @@ export function createTranslate(runtime) {
       dir: state.dir,
       status: state.status,
       mode: view.mode,
-      maxSeq: captions.length > 0 ? captions[captions.length - 1].seq : 0,
+      // The high-water mark comes from the counter, not the retained array: after
+      // the memory cap trims old captions, `captions` no longer starts at 1, and
+      // the host uses this value to line the queue up with the transcript file.
+      maxSeq: state.seq,
       targets,
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',

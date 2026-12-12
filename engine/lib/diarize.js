@@ -53,7 +53,7 @@ function mulberry32(seed) {
 }
 
 /** @param {Float32Array|number[]} vector */
-export function l2normalize(vector) {
+function l2normalize(vector) {
   const out = Float32Array.from(vector)
   let sum = 0
   for (let i = 0; i < out.length; i++) sum += out[i] * out[i]

@@ -7,6 +7,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSegmenter, createRecognizer } from './lib/asr.js'
+import { captionId } from './lib/caption.js'
 import { modelStatus } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { assignRefined, whisperAvailable } from './lib/whisper.js'
@@ -172,6 +173,14 @@ export function createCapture(runtime) {
    * Transcribe one VAD segment and, if it survives the noise and level gates,
    * append it to the meeting: memory, transcript.jsonl, and the page.
    *
+   * Memory keeps the newest `caps.maxCaptions` captions; every line still goes to
+   * transcript.jsonl, so a long meeting stays complete on disk while the live
+   * arrays stay bounded. `state.seq` is the true number of captions recorded and
+   * is what `/state` reports as `countTotal`; `captions.length` is only what is
+   * still in memory. Nothing re-reads the dropped tail, so a truncated caption is
+   * never re-queued for translation — it is already on disk and only a manual
+   * retranslation of the saved meeting will see it.
+   *
    * @param {{samples: Float32Array, t0: number, t1: number}} segment
    */
   service.emit = segment => {
@@ -194,7 +203,7 @@ export function createCapture(runtime) {
     state.seq += 1
     const caption = {
       seq: state.seq,
-      id: `s${String(state.seq).padStart(4, '0')}`,
+      id: captionId(state.seq),
       t0: roundToHundredths(segment.t0),
       t1: roundToHundredths(segment.t1),
       text: result.text,

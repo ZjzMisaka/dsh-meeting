@@ -29,6 +29,7 @@ import {
   writeFinalTranscript,
 } from './meeting-files.js'
 import { loadNameBook, rememberName, saveNameBook } from './name-book.js'
+import { createCapabilities } from './capability-cache.js'
 import { createTranslate } from './translate.js'
 import { createCapture } from './capture.js'
 import { createDiarization } from './diarization.js'
@@ -176,6 +177,9 @@ export function createRuntime(options) {
 
   runtime.overlayLineCount = () => overlayLineCount(runtime.settings)
   runtime.paginationLimit = (url, caps) => pageLimit(url, caps ?? runtime.caps)
+
+  // The capability probes `/state` reports, cached so a poll is not six stats.
+  runtime.capabilities = createCapabilities(runtime.models)
 
   runtime.translate = createTranslate(runtime)
   runtime.sidecars = createSidecars(runtime)

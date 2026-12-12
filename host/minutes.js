@@ -49,8 +49,24 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled }) {
 
   /** Per meeting: attempts, backoff timestamp and whether minutes exist. */
   const minutesState = new Map()
+  /** Meetings worth remembering; the coldest are evicted once there are more. */
+  const MINUTES_STATE_LIMIT = 50
   let lastMinutesRequest = 0
   let minutesBusy = false
+
+  /**
+   * The record for `dir`, created fresh for a meeting never seen before and moved to
+   * the most-recently-used end. Keyed by meeting directory, so one meeting can never
+   * inherit another's attempts or retry timestamp.
+   */
+  const touchMinutesRecord = dir => {
+    const record = minutesState.get(dir) ?? { attempts: 0, retryAt: 0, done: false }
+    // Re-insert so the Map's insertion order stays least-recently-used first.
+    if (minutesState.has(dir)) minutesState.delete(dir)
+    minutesState.set(dir, record)
+    while (minutesState.size > MINUTES_STATE_LIMIT) minutesState.delete(minutesState.keys().next().value)
+    return record
+  }
 
   const generateMinutes = async (dir, captions, settings) => {
     const lines = captions.map(formatCaption)
@@ -120,8 +136,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled }) {
       if (!dir) return
       const settings = await client.getJson('/settings')
       if (!manual && settings.autoMinutes === false) return
-      const record = minutesState.get(dir) ?? { attempts: 0, retryAt: 0, done: false }
-      minutesState.set(dir, record)
+      const record = touchMinutesRecord(dir)
       if (!manual) {
         if (record.done) return
         if (record.attempts >= 5) return

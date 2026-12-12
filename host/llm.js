@@ -48,6 +48,7 @@ export function createLlm({ ctx, client, lifecycle, log, logThrottled }) {
       if (found.length === 0) return
       routes = found
       route = { provider: found[0].provider, model: found[0].model }
+      pruneEffortCaches()
       // The page only needs this to arrive; `timeoutMs: 0` keeps the call unbounded,
       // as it always was, because a slow catalogue must not mark it published twice.
       await client.request('/llm/routes', { method: 'POST', body: { routes: found }, timeoutMs: 0 })
@@ -118,6 +119,21 @@ export function createLlm({ ctx, client, lifecycle, log, logThrottled }) {
       log(`reasoning effort "${choice}" is not offered by ${provider}|${model}; using the provider default`)
     }
     return undefined
+  }
+
+  /**
+   * Drop per-model caches for routes the catalogue no longer offers. `routes` is the
+   * only catalogue the host knows, so a model that vanished from it must not keep an
+   * effort list (or a "not offered" warning) alive for the rest of the session.
+   */
+  const pruneEffortCaches = () => {
+    if (routes.length === 0) return
+    const live = new Set(routes.map(item => `${item.provider}|${item.model}`))
+    for (const key of routeEfforts.keys()) if (!live.has(key)) routeEfforts.delete(key)
+    for (const key of effortWarned) {
+      // Warned keys are `provider|model|choice`; the last segment is the effort.
+      if (!live.has(key.slice(0, key.lastIndexOf('|')))) effortWarned.delete(key)
+    }
   }
 
   /**
@@ -218,10 +234,25 @@ export function createLlm({ ctx, client, lifecycle, log, logThrottled }) {
 
   let routesTimer = null
 
+  /**
+   * The publish latch exists so the catalogue — listing every provider and model
+   * through DSH, then posting the result to the engine — runs once instead of every
+   * 5 seconds. A restarted engine knows nothing about that catalogue, so the
+   * supervisor clears the latch and the next tick publishes it again. `routes` and
+   * `route` are deliberately kept: a translation already in flight keeps its model
+   * while the fresh catalogue is on its way.
+   */
+  const resetRoutes = () => {
+    routesPublished = false
+  }
+
   /** Refresh the catalogue until it is published; the page's picker depends on it. */
   const start = () => {
     routesTimer = setInterval(() => {
       void publishRoutes()
+      // `publishRoutes` latches after the first success, so this sweep is what keeps
+      // the effort caches tied to the catalogue on a long-lived session.
+      pruneEffortCaches()
     }, 5000)
   }
 
@@ -230,5 +261,5 @@ export function createLlm({ ctx, client, lifecycle, log, logThrottled }) {
     routesTimer = null
   }
 
-  return { resolveRoute, effortFor, streamText, askJson, publishRoutes, start, stop }
+  return { resolveRoute, effortFor, streamText, askJson, publishRoutes, resetRoutes, start, stop }
 }

@@ -61,12 +61,22 @@ export function createLogging({ logDir, keepDays = LOG_KEEP_DAYS }) {
   /** Last message per key, for `logThrottled`. */
   const throttled = new Map()
   const LOG_THROTTLE_MS = 30000
+  let lastSweepAt = 0
+  /**
+   * Drop entries older than the throttle window: they can never suppress a line
+   * again, so keeping them would grow the map for the whole session.
+   */
+  const sweepThrottled = now => {
+    lastSweepAt = now
+    for (const [key, entry] of throttled) if (now - entry.at >= LOG_THROTTLE_MS) throttled.delete(key)
+  }
   /**
    * Log the same message at most once per 30 seconds per key. A different message
    * from the same key is never suppressed, so a new failure still reaches the log.
    */
   const logThrottled = (key, message) => {
     const now = Date.now()
+    if (now - lastSweepAt >= LOG_THROTTLE_MS) sweepThrottled(now)
     const last = throttled.get(key)
     if (last && last.message === message && now - last.at < LOG_THROTTLE_MS) return
     throttled.set(key, { message, at: now })

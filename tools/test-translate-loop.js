@@ -15,6 +15,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, syml
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { captionId } from '../engine/lib/caption.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 // The host clamps the timeout to 2s, so the test uses the smallest value that sticks.
@@ -44,7 +45,7 @@ const world = {
   job: null,
   add(text) {
     this.seq += 1
-    const caption = { id: `s${String(this.seq).padStart(4, '0')}`, seq: this.seq, lang: 'en', text, translations: {} }
+    const caption = { id: captionId(this.seq), seq: this.seq, lang: 'en', text, translations: {} }
     this.captions.push(caption)
     return caption
   },
@@ -288,8 +289,10 @@ writeFileSync(
 )
 writeFileSync(join(hostDir, 'index.js'), patched)
 // The entry point is the only file imported, but it now wires the modules in host/,
-// so the throwaway host needs that tree as well.
+// so the throwaway host needs that tree as well - and lib/, the vocabulary the host
+// and the engine share.
 cpSync(join(ROOT, 'host'), join(hostDir, 'host'), { recursive: true })
+cpSync(join(ROOT, 'lib'), join(hostDir, 'lib'), { recursive: true })
 symlinkSync(join(ROOT, 'node_modules'), join(hostDir, 'node_modules'), 'junction')
 
 const poisoned = new Map()

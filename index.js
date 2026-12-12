@@ -68,7 +68,14 @@ export function apply(ctx) {
   const translate = createTranslateLoop(context)
   const retranslate = createRetranslateLoop(context)
   const minutes = createMinutes(context)
-  const engine = createEngineProcess({ ...paths, port: PORT, writeLog: logging.makeLogger('engine') })
+  const engine = createEngineProcess({
+    ...paths,
+    port: PORT,
+    writeLog: logging.makeLogger('engine'),
+    // A restarted engine has forgotten the catalogue the page's model picker reads,
+    // so clear the publish latch and let the 5s catalogue tick send it again.
+    onRestart: () => context.llm.resetRoutes(),
+  })
 
   // —— Lifecycle ——
   // Registration order matches the order the loops start in: engine first, then the

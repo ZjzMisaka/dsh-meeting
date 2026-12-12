@@ -1,5 +1,6 @@
 /** Offline check: diarize a WAV (optionally using a meeting's own captions) and print the result. */
 import { readFileSync } from 'node:fs'
+import { captionId } from '../engine/lib/caption.js'
 import { readWav } from '../engine/lib/wav.js'
 import { diarizationAvailable } from '../engine/lib/diarize.js'
 import { runDiarization } from '../engine/lib/diarize-core.js'
@@ -29,7 +30,7 @@ function loadCaptions() {
       .filter(Boolean)
       .map((line, index) => {
         const caption = JSON.parse(line)
-        return { id: caption.id ?? `s${String(index + 1).padStart(4, '0')}`, t0: caption.t0, t1: caption.t1 }
+        return { id: caption.id ?? captionId(index + 1), t0: caption.t0, t1: caption.t1 }
       })
     if (captions.length > 0) return captions
   }
@@ -37,11 +38,11 @@ function loadCaptions() {
   const captions = []
   for (let offset = 0; offset < samples.length; offset += SAMPLE_RATE) {
     for (const segment of segmenter.feed(samples.subarray(offset, Math.min(samples.length, offset + SAMPLE_RATE)))) {
-      captions.push({ id: `s${String(captions.length + 1).padStart(4, '0')}`, t0: segment.t0, t1: segment.t1 })
+      captions.push({ id: captionId(captions.length + 1), t0: segment.t0, t1: segment.t1 })
     }
   }
   for (const segment of segmenter.flush()) {
-    captions.push({ id: `s${String(captions.length + 1).padStart(4, '0')}`, t0: segment.t0, t1: segment.t1 })
+    captions.push({ id: captionId(captions.length + 1), t0: segment.t0, t1: segment.t1 })
   }
   return captions
 }

@@ -1,11 +1,19 @@
 /**
  * The engine child process: spawn it with the arguments the engine expects, echo
- * its output into the engine log one line at a time, and stop it on unload.
+ * its output into the engine log one line at a time, supervise it, and stop it on
+ * unload.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+
+/** Delay before each consecutive restart attempt; the last value is also the cap. */
+const RESTART_DELAYS_MS = [1000, 2000, 5000, 10000, 30000]
+/** Consecutive restarts allowed before the supervisor gives up. */
+const MAX_RESTART_ATTEMPTS = RESTART_DELAYS_MS.length
+/** Uptime that counts as healthy enough to refill the restart budget. */
+const RESTART_RESET_MS = 60000
 
 /**
  * Log a child's output one complete line at a time. The decoder keeps a multibyte
@@ -50,25 +58,49 @@ const findHostModules = () => {
 
 /**
  * @param {{root: string, enginePath: string, models: string, meetings: string, overlay: string,
- *          systemAudio: string, port: number, writeLog: (line: string) => void}} options
+ *          systemAudio: string, port: number, writeLog: (line: string) => void,
+ *          onSpawn?: (child: import('node:child_process').ChildProcess) => void,
+ *          onRestart?: (child: import('node:child_process').ChildProcess) => void}} options
  * @returns {{start: () => void, stop: () => void}}
  */
-export function createEngineProcess({ root, enginePath, models, meetings, overlay, systemAudio, port, writeLog }) {
+export function createEngineProcess({
+  root,
+  enginePath,
+  models,
+  meetings,
+  overlay,
+  systemAudio,
+  port,
+  writeLog,
+  onSpawn,
+  onRestart,
+}) {
   let child = null
   let stopping = false
+  /** Consecutive restarts since the engine last stayed up; reset by `upTimer`. */
+  let restartAttempts = 0
+  let restartTimer = null
+  let upTimer = null
   const hostModules = findHostModules()
   // Where the engine keeps settings.json and the name book. Unset means "beside
   // the models", which is what every existing install already does.
   const dataRoot = process.env.DSH_MEETING_DATA || ''
 
-  const start = () => {
+  const launch = restarting => {
+    if (restartTimer) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
     if (child) return
     if (!existsSync(enginePath)) {
       console.error('[dsh-meeting] engine entry missing:', enginePath)
       return
     }
     mkdirSync(models, { recursive: true })
-    child = spawn(
+    // Every spawn starts from "wanted"; only `stop()` flips this back, so a restart
+    // armed before an unload cannot resurrect the engine afterwards.
+    stopping = false
+    const spawned = spawn(
       process.execPath,
       [
         enginePath,
@@ -95,16 +127,64 @@ export function createEngineProcess({ root, enginePath, models, meetings, overla
         windowsHide: true,
       },
     )
-    pipeLines(child.stdout, writeLog)
-    pipeLines(child.stderr, writeLog)
-    child.on('exit', code => {
+    child = spawned
+    pipeLines(spawned.stdout, writeLog)
+    pipeLines(spawned.stderr, writeLog)
+    onSpawn?.(spawned)
+    // A run that lasts this long is healthy again: refill the budget so yesterday's
+    // crash does not count against today's.
+    if (upTimer) clearTimeout(upTimer)
+    upTimer = setTimeout(() => {
+      upTimer = null
+      restartAttempts = 0
+    }, RESTART_RESET_MS)
+    spawned.on('exit', code => {
+      // A child that was already replaced, or killed by `stop()`, must not drive the
+      // supervisor: match it against the child this factory is currently tracking.
+      if (spawned !== child) return
       child = null
-      if (!stopping) console.error(`[dsh-meeting] engine exited (${code}); see engine logs above`)
+      if (upTimer) {
+        clearTimeout(upTimer)
+        upTimer = null
+      }
+      if (stopping) return
+      console.error(`[dsh-meeting] engine exited (${code}); see engine logs above`)
+      restartAttempts += 1
+      if (restartAttempts > MAX_RESTART_ATTEMPTS) {
+        writeLog(`engine exited (${code}); giving up; restart DSH`)
+        return
+      }
+      const delay = RESTART_DELAYS_MS[restartAttempts - 1]
+      writeLog(`engine exited (${code}); restart #${restartAttempts} in ${delay}ms`)
+      // The loops need no signal from here. They re-read `/state` (4s) and
+      // `/translate/queue` (2s) on their own timers, so they rediscover the new
+      // process by themselves; this timer only has to get it running again.
+      restartTimer = setTimeout(() => {
+        restartTimer = null
+        launch(true)
+      }, delay)
     })
+    // A supervised restart is the one moment the engine has forgotten everything the
+    // host published into it (the model catalogue, for one). Report it only once the
+    // new process is fully wired, and never for the first spawn or after `stop()`.
+    if (restarting) onRestart?.(spawned)
   }
+
+  const start = () => launch(false)
 
   const stop = () => {
     stopping = true
+    // A new episode starts with a full budget; `stop()` is where the previous one
+    // ends, not a crash.
+    restartAttempts = 0
+    if (restartTimer) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+    if (upTimer) {
+      clearTimeout(upTimer)
+      upTimer = null
+    }
     child?.kill()
     child = null
   }

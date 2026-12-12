@@ -674,7 +674,10 @@ window.__ModuleLoader__.load({
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
-        const missing = value.dir && (value.count || 0) > (value.captions || []).length
+        // `/state` carries a capped window, so compare the recorded total: only then
+        // does "fewer captions than the meeting has" mean the full transcript is needed.
+        const recorded = value.countTotal ?? value.count ?? 0
+        const missing = value.dir && recorded > (value.captions || []).length
         if (missing && value.dir !== engineStore.fullDir) {
           const id = String(value.dir).split(/[\\/]/).pop()
           try {
@@ -3107,36 +3110,39 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = React.useState({})
       const [confirming, setConfirming] = React.useState(false)
 
-      const loadHistory = async () => {
+      const loadHistory = React.useCallback(async () => {
         const value = await getJson('/meetings')
         setHistory(value ? (value.meetings ?? []) : [])
-      }
+      }, [])
 
       /**
        * Load one saved meeting into `viewing`. `open` also switches to the
        * transcript tab; the return value is its minutes, so a caller can wait
        * for the text to change.
        */
-      const loadMeeting = async (id, options = {}) => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
-            cache: 'no-store',
-          })
-          if (!response.ok) return null
-          const value = await response.json()
-          const next = {
-            id,
-            captions: value.captions ?? [],
-            minutes: value.minutes ?? '',
-            recutOf: (value.meeting && value.meeting.recutOf) || null,
+      const loadMeeting = React.useCallback(
+        async (id, options = {}) => {
+          try {
+            const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
+              cache: 'no-store',
+            })
+            if (!response.ok) return null
+            const value = await response.json()
+            const next = {
+              id,
+              captions: value.captions ?? [],
+              minutes: value.minutes ?? '',
+              recutOf: (value.meeting && value.meeting.recutOf) || null,
+            }
+            setViewing(next)
+            if (options.open === true) setTab('transcript')
+            return next.minutes
+          } catch {
+            return null
           }
-          setViewing(next)
-          if (options.open === true) setTab('transcript')
-          return next.minutes
-        } catch {
-          return null
-        }
-      }
+        },
+        [setTab],
+      )
 
       const deleteSelected = async () => {
         const ids = Object.keys(selected).filter(id => selected[id])
@@ -3149,11 +3155,11 @@ window.__ModuleLoader__.load({
       }
 
       /** Open a saved meeting from the history list. */
-      const openMeeting = id => void loadMeeting(id, { open: true })
+      const openMeeting = React.useCallback(id => void loadMeeting(id, { open: true }), [loadMeeting])
 
       React.useEffect(() => {
         if (tab === 'history') void loadHistory()
-      }, [tab])
+      }, [tab, loadHistory])
 
       return {
         history,
@@ -3170,10 +3176,26 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** The minutes of the meeting on screen, and the one big generation call. */
-    function useMinutes(t, tab, viewing, loadMeeting) {
+    /** A manual minutes request may wait this long before the page gives up on it. */
+    const MINUTES_TIMEOUT_MS = 20 * 60 * 1000
+
+    /**
+     * The minutes of the meeting on screen, and the one big generation call.
+     *
+     * A manual request is a three-state machine (idle → pending → idle) driven by
+     * the shared `/state` poll, not by a loop of its own: the engine reports
+     * `minutesGenerating`, `minutesError` and `minutesRequest`, so the page only
+     * has to notice the transitions and pull the finished file.
+     */
+    function useMinutes(t, tab, state, viewing, loadMeeting) {
       const [minutes, setMinutes] = React.useState(null)
       const [minutesHint, setMinutesHint] = React.useState('')
+      /**
+       * The manual request in flight: `at` is the click time, `before` the text
+       * already on screen, `seen` whether the engine has reported generating.
+       */
+      const [pending, setPending] = React.useState(null)
+      const pendingAt = pending ? pending.at : null
 
       const loadMinutes = React.useCallback(async () => {
         const value = await getJson('/minutes')
@@ -3182,65 +3204,86 @@ window.__ModuleLoader__.load({
         return text
       }, [])
 
-      const requestMinutes = async () => {
-        setMinutesHint('')
-        const targetId = viewing ? viewing.id : null
-        const before = viewing ? viewing.minutes : minutes
-        const requestedAt = Date.now()
-        let response
-        try {
-          response = await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(targetId ? { id: targetId } : {}),
-          })
-        } catch (error) {
-          setMinutesHint(String((error && error.message) || error))
-          return
-        }
-        if (!response.ok && response.status !== 409) {
-          let detail = ''
-          try {
-            detail = (await response.json()).error || ''
-          } catch {}
-          setMinutesHint(detail || 'HTTP ' + response.status)
-          return
-        }
-        let seenGenerating = false
-        // Minutes are one big model call; a long meeting can take a few minutes.
-        for (let attempt = 0; attempt < 450; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 2000))
-          let snapshot = null
-          try {
-            snapshot = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
-          } catch {}
-          if (snapshot && snapshot.minutesError && (snapshot.minutesError.at ?? 0) >= requestedAt) {
-            const message = String(snapshot.minutesError.message || '')
-            setMinutesHint(/timeout/i.test(message) ? t('minutesTimeout') : t('minutesFailed'))
-            return
-          }
-          if (snapshot && snapshot.minutesGenerating) seenGenerating = true
-          const latest = targetId ? await loadMeeting(targetId) : await loadMinutes()
-          if (snapshot && !snapshot.minutesGenerating) {
-            if (seenGenerating) return
-            if (latest !== null && latest !== before) return
-            // Nothing started and nothing changed: give up instead of spinning.
-            if (!seenGenerating && Date.now() - requestedAt > 30000) break
-          }
-        }
-        setMinutesHint(t('minutesFailed'))
-      }
-
-      /** Minutes belong to the meeting on screen, not only to the live one. */
-      const refreshMinutes = () => {
+      /** Pull the finished file: the meeting on screen may be a saved one. */
+      const refreshMinutes = React.useCallback(() => {
         if (viewing) void loadMeeting(viewing.id)
         else void loadMinutes()
-      }
+      }, [viewing, loadMeeting, loadMinutes])
+
+      const requestMinutes = React.useCallback(async () => {
+        setMinutesHint('')
+        const before = viewing ? viewing.minutes : minutes
+        try {
+          const response = await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+          })
+          // A job is already running for this meeting: follow it rather than fail.
+          if (response.status === 409) {
+            setPending({ at: Date.now(), before, seen: true })
+            return
+          }
+          if (!response.ok) {
+            let detail = ''
+            try {
+              detail = (await response.json()).error || ''
+            } catch {}
+            setMinutesHint(detail || 'HTTP ' + response.status)
+            return
+          }
+          setPending({ at: Date.now(), before, seen: false })
+        } catch (error) {
+          setMinutesHint(String((error && error.message) || error))
+        }
+      }, [viewing, minutes])
 
       const copyMinutes = () => {
         const source = viewing ? viewing.minutes : minutes
         void writeClipboard(String(source || ''))
       }
+
+      // The shared poll ends the request: an error, a finished job, or a file
+      // that has changed since the click. This hook never fetches /state itself.
+      React.useEffect(() => {
+        if (!pending) return
+        const error = state.minutesError
+        if (error && (error.at ?? 0) >= pending.at) {
+          setMinutesHint(t('minutesFailed'))
+          setPending(null)
+          return
+        }
+        if (state.minutesGenerating) {
+          if (!pending.seen) setPending({ ...pending, seen: true })
+          return
+        }
+        const source = viewing ? viewing.minutes : minutes
+        if (pending.seen || (source !== null && source !== pending.before)) {
+          setPending(null)
+          refreshMinutes()
+        }
+      }, [state.minutesGenerating, state.minutesError, pending, minutes, viewing, refreshMinutes])
+
+      // A bounded wait from the click: the poll normally ends the request first.
+      React.useEffect(() => {
+        if (pendingAt === null) return undefined
+        const id = setTimeout(() => {
+          setMinutesHint(t('minutesTimeout'))
+          setPending(null)
+        }, MINUTES_TIMEOUT_MS)
+        return () => clearTimeout(id)
+      }, [pendingAt])
+
+      // A viewed meeting keeps refreshing while the engine generates its minutes.
+      React.useEffect(() => {
+        if (tab !== 'minutes' || !viewing) return undefined
+        void loadMeeting(viewing.id)
+        if (!state.minutesGenerating) return undefined
+        const id = setInterval(() => {
+          void loadMeeting(viewing.id)
+        }, 2000)
+        return () => clearInterval(id)
+      }, [tab, viewing && viewing.id, state.minutesGenerating, loadMeeting])
 
       // Keep the minutes tab live while auto-generation runs.
       React.useEffect(() => {
@@ -3263,32 +3306,43 @@ window.__ModuleLoader__.load({
       const [speakerNote, setSpeakerNote] = React.useState('')
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
 
-      const loadRegistry = async () => {
+      const loadRegistry = React.useCallback(async () => {
         const value = await getJson('/speakers/registry')
         if (value) setNameBook(value.names ?? [])
-      }
+      }, [])
 
       // The name book feeds the rename datalist; it is fetched once per page.
       React.useEffect(() => {
         void loadRegistry()
-      }, [])
+      }, [loadRegistry])
 
       const removeName = async name => {
         const value = await postAction('/speakers/registry/remove', { name })
         if (value) setNameBook(value.names ?? [])
       }
 
+      /**
+       * Latest rename target, kept out of `commitRename`'s dependencies: a
+       * keystroke replaces `renaming` on every render, and a changing callback
+       * would rebuild every caption row with it.
+       */
+      const renamingRef = React.useRef(null)
+      React.useEffect(() => {
+        renamingRef.current = renaming
+      }, [renaming])
+
       const commitRename = React.useCallback(async () => {
-        if (!renaming) return
+        const target = renamingRef.current
+        if (!target) return
         await postAction('/speakers/rename', {
           id: viewing ? viewing.id : undefined,
-          speaker: renaming.speaker,
-          name: renaming.value,
+          speaker: target.speaker,
+          name: target.value,
         })
         setRenaming(null)
         void loadRegistry()
         if (viewing) void loadMeeting(viewing.id, { open: true })
-      }, [renaming, viewing])
+      }, [viewing, loadRegistry, loadMeeting])
 
       /** Typing in the rename field; stable so caption rows can skip a re-render. */
       const renameInput = React.useCallback(value => setRenaming(previous => ({ ...previous, value })), [])
@@ -3689,7 +3743,7 @@ window.__ModuleLoader__.load({
       const config = useSettings()
       const captions = book.viewing ? book.viewing.captions : state.captions || []
       const speakers = useSpeakers(t, book.viewing, book.loadMeeting)
-      const minutes = useMinutes(t, tab, book.viewing, book.loadMeeting)
+      const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting)
       const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets)
       const view = useTranscriptView(t, tab, state, book.viewing, captions, setTab)
       const panel = usePanel(t, state)
@@ -3781,7 +3835,12 @@ window.__ModuleLoader__.load({
         if (!book.viewing || !retranslate) return
         if (retranslate.meetingId !== book.viewing.id) return
         void book.loadMeeting(book.viewing.id)
-      }, [retranslate && retranslate.rev, retranslate && retranslate.active, book.viewing && book.viewing.id])
+      }, [
+        retranslate && retranslate.rev,
+        retranslate && retranslate.active,
+        book.viewing && book.viewing.id,
+        book.loadMeeting,
+      ])
 
       return {
         tab,

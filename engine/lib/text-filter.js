@@ -1,7 +1,7 @@
 /** Reject non-speech artefacts that a VAD segment can still produce. */
+import { CJK_WORD } from '../../lib/cjk.js'
 
 const SENSE_VOICE_TAG = /<\|[^|>]*\|>/g
-const CJK = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/
 
 /**
  * True when the text carries actual words, not punctuation, a lone Latin
@@ -17,7 +17,7 @@ export function isMeaningfulText(raw) {
   const letters = text.replace(/[^\p{L}\p{N}]/gu, '')
   if (letters.length === 0) return false
   // One CJK character is a valid short answer ("好。"); a lone Latin letter is not.
-  if (CJK.test(text)) return true
+  if (CJK_WORD.test(text)) return true
   if (/^[A-Za-z][.。,，]?$/.test(text)) return false
   return letters.length >= 2
 }

@@ -6,6 +6,7 @@
  * afford one long request per many subtitles. The engine owns the job; this half
  * only builds prompts and posts the results.
  */
+import { isCjkChar } from '../lib/cjk.js'
 import { LANG_NAME } from './llm.js'
 
 const RETRANSLATE_FETCH_LIMIT = 200
@@ -21,16 +22,17 @@ const RETRANSLATE_CALLS_PER_TICK = 60
  * times out splits and retries, and that could take hours on a dead provider.
  */
 const RETRANSLATE_TICK_BUDGET_MS = 10 * 60 * 1000
-const CJK = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/
 
 /**
  * Rough token cost of one string: a CJK character is about a token, Latin
  * script is a few characters per token. It only has to err in a safe
- * direction, since a batch that does not fit is split and retried.
+ * direction, since a batch that does not fit is split and retried. The CJK
+ * definition is shared with the engine's transcript filter, so the two cannot
+ * disagree about what counts.
  */
 const estimateTokens = text => {
   let tokens = 0
-  for (const char of String(text ?? '')) tokens += CJK.test(char) ? 1 : 0.3
+  for (const char of String(text ?? '')) tokens += isCjkChar(char) ? 1 : 0.3
   return Math.ceil(tokens)
 }
 

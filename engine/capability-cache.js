@@ -1,0 +1,49 @@
+/**
+ * The three capability probes `/state` reports, cached for a couple of seconds.
+ *
+ * Each probe is a handful of `existsSync` calls over the models directory, and
+ * `/state` is polled by the page and by the host, so uncached it was the hottest
+ * filesystem path in the engine for data that changes only when a download
+ * finishes or a model is deleted. The TTL is short enough that a manual change is
+ * noticed within one poll interval, and the download route invalidates explicitly
+ * so a finished download is visible immediately.
+ */
+import { diarizationAvailable } from './lib/diarize.js'
+import { modelStatus } from './lib/models.js'
+import { whisperAvailable } from './lib/whisper.js'
+
+/** How long one answer stays good, in ms. */
+export const CAPABILITY_TTL_MS = 2000
+
+/**
+ * @param {string} models
+ * @param {number} [ttl]
+ * @returns {{read: () => {whisper: boolean, diarization: boolean,
+ *           models: {core: boolean, diarization: boolean, whisper: boolean, segmentation: boolean}},
+ *           invalidate: () => void}}
+ */
+export function createCapabilities(models, ttl = CAPABILITY_TTL_MS) {
+  let cached = null
+
+  const read = () => {
+    const now = Date.now()
+    if (!cached || now - cached.at >= ttl) {
+      cached = {
+        at: now,
+        value: {
+          whisper: whisperAvailable(models),
+          diarization: diarizationAvailable(models),
+          models: modelStatus(models),
+        },
+      }
+    }
+    return cached.value
+  }
+
+  /** Drop the answer: call this whenever the models directory may have changed. */
+  const invalidate = () => {
+    cached = null
+  }
+
+  return { read, invalidate }
+}

@@ -33,7 +33,8 @@ export function registerTools({ ctx, client, meetings, logThrottled }) {
       },
       async execute() {
         const state = await client.status()
-        const result = { status: state.status, count: state.count ?? 0 }
+        // `count` is the in-memory window (capped); `countTotal` is what was recorded.
+        const result = { status: state.status, count: state.countTotal ?? state.count ?? 0 }
         if (state.dir) result.dir = state.dir
         return result
       },
@@ -67,7 +68,10 @@ export function registerTools({ ctx, client, meetings, logThrottled }) {
         const limit = Math.max(1, Math.min(2000, Number(args.limit ?? 400)))
         const wanted = args.id ? String(args.id) : null
         const currentId = state.dir ? String(state.dir).split(/[\\/]/).pop() : null
-        const targetId = wanted ?? (state.count > (state.captions ?? []).length ? currentId : null)
+        // Compare the recorded total, not the capped in-memory window: only then does
+        // "/state carries fewer captions than the meeting has" mean the file is needed.
+        const total = state.countTotal ?? state.count ?? 0
+        const targetId = wanted ?? (total > (state.captions ?? []).length ? currentId : null)
         let captions = state.captions ?? []
         if (targetId) {
           try {

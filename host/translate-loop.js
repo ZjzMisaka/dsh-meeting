@@ -181,6 +181,27 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     reportProgress()
   }
 
+  /**
+   * Drop budget entries for captions the engine no longer lists. The queue is the
+   * only source of truth for what is still pending, so an entry for a caption that
+   * left it can never be retried and would otherwise live for the whole session.
+   */
+  const pruneRetryState = captions => {
+    if (captions.length === 0) return
+    const live = new Set()
+    for (const item of captions) if (item && typeof item.id === 'string') live.add(item.id)
+    for (const id of retries.keys()) if (!live.has(id)) retries.delete(id)
+    let dropped = false
+    for (const id of failed.keys()) {
+      if (live.has(id)) continue
+      failed.delete(id)
+      dropped = true
+    }
+    // The page renders the list this half pushes, so a pruned entry has to disappear
+    // from it too; otherwise the page keeps a failure the host has forgotten.
+    if (dropped) reportProgress()
+  }
+
   const scheduleTick = (delay = 80) => {
     // A translation that finishes while the plugin unloads still lands here; without
     // this guard it would re-arm a timer the disposer has already cleared.
@@ -241,8 +262,12 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
 
       const visibleRows = Math.max(2, Math.min(5, Number(queue.overlayLines) || 3))
       const maxSeq = Number(queue.maxSeq ?? 0)
+      // The queue is the only list of live captions: anything that dropped out of it
+      // can no longer be retried, so its budget entry must not outlive it.
+      const captions = Array.isArray(queue.captions) ? queue.captions : []
+      pruneRetryState(captions)
       const pending = []
-      for (const item of queue.captions ?? []) {
+      for (const item of captions) {
         if (!item || typeof item.id !== 'string' || !item.text) continue
         if (inFlight.has(item.id) || failed.has(item.id)) continue
         const backoffState = retries.get(item.id)

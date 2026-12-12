@@ -19,6 +19,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSegmenter, createRecognizer } from './asr.js'
+import { captionId } from './caption.js'
 import { loadPackage } from './deps.js'
 
 /** The segmentation model is the only extra file a re-cut needs. */
@@ -186,7 +187,7 @@ export function transcribeSegments({ models, samples, segments, language = 'auto
     }
     captions.push({
       seq: captions.length + 1,
-      id: `s${String(captions.length + 1).padStart(4, '0')}`,
+      id: captionId(captions.length + 1),
       t0: Number(segment.t0.toFixed(2)),
       t1: Number(segment.t1.toFixed(2)),
       text: result.text,
