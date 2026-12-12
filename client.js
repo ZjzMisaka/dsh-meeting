@@ -87,6 +87,7 @@ window.__ModuleLoader__.load({
         splitNoTokens: '这场会议录制时还没有该项功能，无法切分',
         splitNoModel: '未安装分段模型，无法检测',
         splitNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
+        splitApplying: '正在切开…',
         scanFailed: '扫描失败',
         splitFailed: '切开失败',
         diarizeAgain: '重新区分',
@@ -235,6 +236,7 @@ window.__ModuleLoader__.load({
         splitNoTokens: 'recorded before this feature, so it cannot be split',
         splitNoModel: 'segmentation model missing',
         splitNeedsRestart: 'model installed; restart DSH to use it',
+        splitApplying: 'Splitting…',
         scanFailed: 'Scan failed',
         splitFailed: 'Split failed',
         diarizeAgain: 'Separate again',
@@ -383,6 +385,7 @@ window.__ModuleLoader__.load({
         splitNoTokens: 'この機能より前の録音のため分割できません',
         splitNoModel: 'セグメンテーションモデルがありません',
         splitNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
+        splitApplying: '分割中…',
         scanFailed: 'スキャンに失敗しました',
         splitFailed: '分割に失敗しました',
         diarizeAgain: 'もう一度分ける',
@@ -512,6 +515,13 @@ window.__ModuleLoader__.load({
         const value = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
         // Speaker labels live in the saved transcript, so a new revision invalidates the cache.
         if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
+          engineStore.fullDir = null
+          engineStore.fullCaptions = []
+        }
+        // A split rewrites the transcript itself; without this the cached copy
+        // would merge the old lines back in and the cut would look like nothing
+        // happened.
+        if ((engineStore.state.transcriptRev ?? 0) !== (value.transcriptRev ?? 0)) {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
@@ -1277,8 +1287,9 @@ window.__ModuleLoader__.load({
       /** Apply one offer. The engine rewrites the transcript and renumbers it. */
       const applySplit = async (caption) => {
         const offer = splitOffers[caption.id]
-        if (!offer) return
-        setSplitNote('')
+        // Silent returns make a click look like nothing happened; say why.
+        if (!offer) { setSplitNote(t('splitFailed')); return }
+        setSplitNote(t('splitApplying'))
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/split/apply`, {
             method: 'POST',
@@ -1290,6 +1301,7 @@ window.__ModuleLoader__.load({
             }),
           })
           if (!response.ok) throw new Error('apply failed')
+          setSplitNote('')
           // The half lines get new ids, so every offer for this meeting is now
           // either applied or stale; drop them and let the user scan again.
           setSplitOffers({})

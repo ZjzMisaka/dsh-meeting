@@ -817,6 +817,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       diarizeProgress: state.diarizeProgress ?? null,
       speakerQuality: state.speakerQuality,
       diarizationRev: state.diarizationRev ?? 0,
+      // The page caches the full transcript; a split rewrites it, so it needs a
+      // revision to notice the cached copy is stale.
+      transcriptRev: state.transcriptRev ?? 0,
       refining: state.refining,
       progress: state.progress ?? null,
       skipped: state.refineSkipped,
