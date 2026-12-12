@@ -1262,8 +1262,9 @@ window.__ModuleLoader__.load({
           }
           if (!response.ok) throw new Error(payload.error || 'recut failed')
           setRecutNote(t('recutDone', { id: payload.id }))
-          setViewing(null)
           void loadHistory()
+          // Show the result rather than leaving the user to find it in history.
+          void refreshViewing(payload.id)
         } catch {
           setRecutNote(t('recutFailed'))
         }
