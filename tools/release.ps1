@@ -184,6 +184,53 @@ Info "packed $([math]::Round((Get-Item $tgz).Length / 1KB)) KB"
 $stableTgz = Join-Path $packDir "$pkgName.tgz"
 Copy-Item $tgz $stableTgz -Force
 
+# 3b. Refuse to ship a client bundle whose registration id drifted from the
+#     package name. The browser loader keys a module by its package name and
+#     only accepts a factory registered under that id, so a mismatch leaves the
+#     sidebar entry unloadable while the host half keeps running (0.4.1 shipped
+#     exactly that). Check the packed bytes, not the working tree.
+$checkDir = Join-Path $env:TEMP "$pkgName-identity-$Version"
+Remove-Item $checkDir -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $checkDir | Out-Null
+try {
+  & tar -xzf $tgz -C $checkDir package/package.json package/client.js package/cordis.patch.yml
+  $manifestPath = Join-Path $checkDir 'package\package.json'
+  if (-not (Test-Path $manifestPath)) { throw 'package.json is missing from the packed tarball.' }
+  $packed = Get-Content $manifestPath -Raw | ConvertFrom-Json
+  $packedName = $packed.name
+  if ($packedName -ne $pkgName) { throw "the tarball packages '$packedName', not '$pkgName'." }
+  if ($packed.version -ne $Version) { throw "the tarball is version $($packed.version), not $Version." }
+
+  if ($packed.dsh.client) {
+    if (-not $packed.exports.PSObject.Properties['./client']) {
+      throw "dsh.client is declared but package.json exports no './client' entry."
+    }
+    $clientPath = Join-Path $checkDir 'package\client.js'
+    if (-not (Test-Path $clientPath)) { throw 'client.js is not in the tarball; `files` drops it.' }
+    $clientText = [System.IO.File]::ReadAllText($clientPath)
+    $idMatch = [regex]::Match($clientText, "__ModuleLoader__\s*\.\s*load\(\s*\{\s*id:\s*'([^']+)'")
+    if (-not $idMatch.Success) { throw 'client.js does not register a browser module id; refusing to release.' }
+    $clientId = $idMatch.Groups[1].Value
+    if ($clientId -ne $packedName) {
+      throw "client.js registers '$clientId' but the package is '$packedName'; the sidebar entry would not load. Fix the id before releasing."
+    }
+  }
+
+  if ($packed.dsh.bundle -and $packed.dsh.bundle.patch) {
+    $patchPath = Join-Path $checkDir 'package\cordis.patch.yml'
+    if (-not (Test-Path $patchPath)) { throw 'cordis.patch.yml is not in the tarball; `files` drops it.' }
+    $patchText = [System.IO.File]::ReadAllText($patchPath)
+    $pattern = '(?m)^\s*name:\s*[''"]?' + [regex]::Escape($packedName) + '[''"]?\s*$'
+    if ($patchText -notmatch $pattern) {
+      throw "cordis.patch.yml does not load '$packedName'; the inserted row would resolve nothing."
+    }
+  }
+
+  Info "release identity OK: client id, patch row and package name all say $packedName"
+} finally {
+  Remove-Item $checkDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # 4. Publish to npm. The market prefers the registry copy over the release
 #    asset, and npm installs skip the build-approval step a git source needs.
 #    A retry must not silently republish a different tarball under a version
