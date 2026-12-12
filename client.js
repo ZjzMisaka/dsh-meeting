@@ -85,6 +85,9 @@ window.__ModuleLoader__.load({
         recutNoModel: '未安装分段模型，无法精切',
         recutNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
         recutHint: '按整场重新切分并重新识别，结果作为一场新会议保存；原会议不变',
+        openOriginal: '打开原版',
+        openRecut: '打开精切版',
+        recutTag: '精切',
         diarizeAgain: '重新区分',
         diarizeDelete: '删除区分',
         diarizeDeleteConfirm: '确认删除区分结果？',
@@ -122,6 +125,7 @@ window.__ModuleLoader__.load({
         modelsTitle: '本地模型',
         modelCore: '语音识别（必需）',
         modelDiarization: '说话人分离',
+        modelSegmentation: '重新精切分段',
         modelWhisper: 'Whisper 精修',
         installed: '已安装',
         missing: '未安装',
@@ -229,6 +233,9 @@ window.__ModuleLoader__.load({
         recutNoModel: 'segmentation model missing',
         recutNeedsRestart: 'model installed; restart DSH to use it',
         recutHint: 'Re-segments and re-transcribes the whole recording into a new meeting; the original is kept',
+        openOriginal: 'Open original',
+        openRecut: 'Open re-cut',
+        recutTag: 're-cut',
         diarizeAgain: 'Separate again',
         diarizeDelete: 'Delete speakers',
         diarizeDeleteConfirm: 'Delete the speaker labels?',
@@ -266,6 +273,7 @@ window.__ModuleLoader__.load({
         modelsTitle: 'Local models',
         modelCore: 'Speech recognition (required)',
         modelDiarization: 'Speaker separation',
+        modelSegmentation: 'Re-cut segmentation',
         modelWhisper: 'Whisper refinement',
         installed: 'installed',
         missing: 'missing',
@@ -373,6 +381,9 @@ window.__ModuleLoader__.load({
         recutNoModel: 'セグメンテーションモデルがありません',
         recutNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
         recutHint: '録音全体を切り直して再認識し、新しい会議として保存します。元の会議は残ります',
+        openOriginal: '元を開く',
+        openRecut: '再分割版を開く',
+        recutTag: '再分割',
         diarizeAgain: 'もう一度分ける',
         diarizeDelete: '話者を削除',
         diarizeDeleteConfirm: '話者の区別を削除しますか？',
@@ -410,6 +421,7 @@ window.__ModuleLoader__.load({
         modelsTitle: 'ローカルモデル',
         modelCore: '音声認識（必須）',
         modelDiarization: '話者分離',
+        modelSegmentation: '再分割セグメンテーション',
         modelWhisper: 'Whisper 精修',
         installed: '導入済み',
         missing: '未導入',
@@ -923,6 +935,18 @@ window.__ModuleLoader__.load({
       const audioRef = React.useRef(null)
       const recording = state.status === 'recording'
       const captions = viewing ? viewing.captions : (state.captions || [])
+      // A re-cut is a meeting of its own, so the way back to the other version is
+      // a meeting switch rather than a mode inside one transcript.
+      const currentMeetingId = viewing
+        ? viewing.id
+        : (state.dir ? String(state.dir).split(/[\\/]/).pop() : null)
+      const recutPair = React.useMemo(() => {
+        if (!currentMeetingId) return null
+        const source = viewing && viewing.recutOf
+        if (source) return { id: source, label: t('openOriginal') }
+        const derived = (history || []).find(meeting => meeting.recutOf === currentMeetingId)
+        return derived ? { id: derived.id, label: t('openRecut') } : null
+      }, [currentMeetingId, viewing, history, t])
       const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b)
       // An engine from before the manual-separation change has no /diarize route.
       const supportsDiarize = state.diarizationRev !== undefined
@@ -1323,6 +1347,7 @@ window.__ModuleLoader__.load({
             captions: value.captions ?? [],
             minutes: value.minutes ?? '',
             speakers: value.speakers ?? null,
+            recutOf: (value.meeting && value.meeting.recutOf) || null,
           }
           setViewing(next)
           return next.minutes
@@ -1469,6 +1494,7 @@ window.__ModuleLoader__.load({
                   section(t('modelsTitle')),
                   row('core', t('modelCore'), '232 MB'),
                   row('diarization', t('modelDiarization'), '34 MB'),
+                  row('segmentation', t('modelSegmentation'), '6 MB'),
                   row('whisper', t('modelWhisper'), '570 MB'),
                   progress !== null
                     ? h('div', { style: { fontSize: 12, marginTop: 8 } },
@@ -1860,6 +1886,14 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', style: buttonStyle, onClick: () => setViewing(null) }, t('backToCurrent')),
             )
             : null,
+          recutPair
+            ? h('button', {
+              type: 'button',
+              style: buttonStyle,
+              title: t('recutHint'),
+              onClick: () => void refreshViewing(recutPair.id),
+            }, recutPair.label)
+            : null,
           recording && state.remoteAudioPort
             ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
             : null,
@@ -2216,6 +2250,7 @@ window.__ModuleLoader__.load({
                 + (item.durationSeconds ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}` : '')),
             ),
             h('span', { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
+              item.recutOf ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(56,189,248,.22)' } }, t('recutTag')) : null,
               item.minutes ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeMinutes')) : null,
               item.refined ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeRefined')) : null,
               item.diarization ? h('span', { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } }, t('badgeSpeaker')) : null,

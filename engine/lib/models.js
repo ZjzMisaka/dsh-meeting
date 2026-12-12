@@ -10,6 +10,9 @@ const VAD = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c
 const EMBEDDING = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 const WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 const WHISPER_MODEL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
+// pyannote segmentation-3.0, converted to ONNX by csukuangfj; the file carries
+// that provenance in its own metadata.
+const SEGMENTATION = 'https://huggingface.co/csukuangfj/pyannote-models/resolve/main/segmentation-3.0/model.onnx'
 
 /** @param {string} models */
 export function modelStatus(models) {
@@ -19,7 +22,8 @@ export function modelStatus(models) {
   const diarization = existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
   const whisper = existsSync(join(models, 'whisper', 'Release', 'whisper-cli.exe'))
     && existsSync(join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin'))
-  return { core, diarization, whisper }
+  const segmentation = existsSync(join(models, 'segmentation', 'model.onnx'))
+  return { core, diarization, whisper, segmentation }
 }
 
 /**
@@ -36,6 +40,9 @@ export async function downloadModels({ models, want, onProgress = () => {} }) {
   }
   if (want.diarization) {
     files.push([EMBEDDING, join(models, 'diarization', '3dspeaker_campplus.onnx')])
+  }
+  if (want.segmentation) {
+    files.push([SEGMENTATION, join(models, 'segmentation', 'model.onnx')])
   }
   if (want.whisper) {
     files.push([WHISPER_BIN, join(models, 'whisper', 'whisper-blas.zip')])

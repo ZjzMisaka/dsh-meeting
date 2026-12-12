@@ -12,6 +12,7 @@ const React = {
   Fragment: 'Fragment',
   useState: (value) => [value, () => {}],
   useEffect: () => {},
+  useMemo: (fn) => fn(),
   useRef: () => ({ current: null }),
   useCallback: (fn) => fn,
 }

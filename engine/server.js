@@ -382,10 +382,12 @@ function writeFinalTranscript(dir, captions) {
  */
 async function runRecut(dir) {
   const id = basename(dir)
-  const outId = `${id}-recut`
-  const outDir = join(ROOT, outId)
+  // The meeting id has to stay a timestamp: the history lists nothing else, and
+  // every lookup validates the shape. Provenance lives in meta.json instead.
+  const outDir = freshMeetingDir()
   if (resolvePath(outDir) === resolvePath(dir)) throw new Error('refusing to overwrite the source meeting')
   if (!segmentationAvailable(MODELS)) throw new Error('segmentation model missing')
+  const outId = basename(outDir)
 
   state.recutting = true
   state.recutResult = null
@@ -463,6 +465,20 @@ function meetingDirOf(payload = {}) {
   if (typeof payload.dir === 'string' && payload.dir) return payload.dir
   if (typeof payload.id === 'string' && payload.id) return join(ROOT, payload.id)
   return state.dir
+}
+
+/** A free meeting directory named with the current local time. */
+function freshMeetingDir() {
+  const pad = value => String(value).padStart(2, '0')
+  const now = new Date()
+  const base = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+  for (let offset = 0; offset < 120; offset++) {
+    const at = new Date(now.getTime() + offset * 1000)
+    const id = `${base}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
+    const dir = join(ROOT, id)
+    if (!existsSync(dir)) return dir
+  }
+  throw new Error('could not find a free meeting id')
 }
 
 /** Persist the speaker labels of a meeting and tell the page about it. */
@@ -783,6 +799,9 @@ function meetingSummary(id) {
     minutes: existsSync(join(dir, 'minutes.md')),
     refined: existsSync(join(dir, 'transcript.whisper.jsonl')),
     diarization: existsSync(join(dir, 'speakers.json')),
+    // A re-cut is an ordinary meeting with a fresh id, so the page needs this to
+    // tell it apart and to offer the original or the re-cut as a pair.
+    recutOf: meta.recutOf ?? null,
   }
 }
 
@@ -1243,8 +1262,9 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         core: want.core === true && !installed.core,
         diarization: want.diarization === true && !installed.diarization,
         whisper: want.whisper === true && !installed.whisper,
+        segmentation: want.segmentation === true && !installed.segmentation,
       }
-      if (!plan.core && !plan.diarization && !plan.whisper) return send(400, { error: 'nothing to download' })
+      if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) return send(400, { error: 'nothing to download' })
       state.download = { active: true, label: '准备中', received: 0, total: 0 }
       send(202, { started: true })
       downloadModels({

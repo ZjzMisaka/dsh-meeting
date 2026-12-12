@@ -22,7 +22,11 @@ if (!meetingDir) {
   process.exit(2)
 }
 const meetingId = basename(meetingDir)
-const outId = outArg ?? `${meetingId}-recut`
+// The meeting id has to be a timestamp: that is the only shape the engine lists
+// and resolves, so provenance goes in meta.json instead of the name.
+const pad = value => String(value).padStart(2, '0')
+const stamp = new Date()
+const outId = outArg ?? `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`
 const outDir = join(dirname(meetingDir), outId)
 if (resolve(outDir) === resolve(meetingDir)) {
   console.error('refusing to write over the source meeting')
