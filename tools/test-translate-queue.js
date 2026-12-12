@@ -1,6 +1,9 @@
 /**
- * Exercises the engine-side translation queue: what is pending, what the host is
- * told to translate, and how a give-up is reported back.
+ * Exercises the engine-side translation pipeline:
+ *
+ *   - the gate: a restored (or finished) meeting is never handed to the host;
+ *   - what is eligible per language (the epoch rule);
+ *   - the manual retranslation job: queue, results, failures, persistence.
  *
  *   node tools/test-translate-queue.js
  *
@@ -10,13 +13,15 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { autoMissing, autoMode, epochsFor } from '../engine/lib/translate-gate.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const STAMP = '20261210-120000'
+const OLDER = '20261210-110000'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -35,19 +40,51 @@ async function api(port, path, body) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, body === undefined
     ? undefined
     : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  return response.json()
+  return { status: response.status, value: await response.json() }
 }
 
 async function waitForHealth(port, child) {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (child.exitCode !== null) throw new Error(`engine exited early (${child.exitCode})`)
     try {
-      const value = await api(port, '/health')
+      const value = (await api(port, '/health')).value
       if (value.ok) return
     } catch {}
     await sleep(100)
   }
   throw new Error('engine did not become healthy')
+}
+
+// —— The gate, as pure functions: the rules that keep a settings change from
+// turning a finished meeting into work. ——
+{
+  const t0 = 1_000_000
+  let epochs = epochsFor([], ['zh', 'en'], new Map(), t0)
+  assert.deepEqual([...epochs.keys()], ['zh', 'en'])
+  assert.equal(epochs.get('zh'), t0)
+
+  const t1 = t0 + 60_000
+  epochs = epochsFor(['zh', 'en'], ['zh', 'en', 'ja'], epochs, t1)
+  assert.equal(epochs.get('zh'), t0, 'an existing target keeps its epoch')
+  assert.equal(epochs.get('ja'), t1, 'a newly added target starts now')
+
+  const spokenBefore = { id: 's0001', lang: 'en', text: 'hello', at: t0 + 1, translations: {} }
+  const spokenAfter = { id: 's0002', lang: 'en', text: 'later', at: t1 + 1, translations: {} }
+  assert.deepEqual(autoMissing(spokenBefore, ['zh', 'en', 'ja'], epochs), ['zh'], 'an old line does not gain a new language')
+  assert.deepEqual(autoMissing(spokenAfter, ['zh', 'en', 'ja'], epochs), ['zh', 'ja'], 'a later line does')
+  assert.deepEqual(autoMissing(spokenBefore, ['zh', 'ja'], epochs), ['zh'], 'only the epoch of the language matters')
+  assert.deepEqual(autoMissing({ ...spokenBefore, translations: { zh: '你好' } }, ['zh'], epochs), [], 'an existing translation is not redone')
+  assert.deepEqual(autoMissing({ id: 's0003', lang: 'zh', text: '你好', at: t1 }, ['zh'], epochs), [], 'a line is never translated into its own language')
+
+  epochs = epochsFor(['zh', 'en', 'ja'], ['zh', 'en'], epochs, t0 + 2)
+  assert.equal(epochs.has('ja'), false, 'a removed target is forgotten')
+  epochs = epochsFor(['zh', 'en'], ['zh', 'en', 'ja'], epochs, t0 + 3)
+  assert.equal(epochs.get('ja'), t0 + 3, 're-adding a target counts as a new target, not a backfill')
+
+  assert.equal(autoMode({ status: 'recording', backfillUntil: null, now: t0 }), 'live')
+  assert.equal(autoMode({ status: 'idle', backfillUntil: t0 + 1000, now: t0 }), 'backfill')
+  assert.equal(autoMode({ status: 'idle', backfillUntil: t0 - 1, now: t0 }), 'off')
+  assert.equal(autoMode({ status: 'idle', backfillUntil: null, now: t0 }), 'off', 'a restored meeting has no window')
 }
 
 const captions = [
@@ -58,17 +95,24 @@ const captions = [
   { seq: 5, id: 's0005', t0: 13, t1: 15, text: '第五句', lang: 'zh' },
   { seq: 6, id: 's0006', t0: 16, t1: 17, text: '', lang: 'zh' },
   { seq: 7, id: 's0007', t0: 18, t1: 20, text: 'Seventh line', lang: 'en' },
+  // Neither target language: both are owed, so a half-answered reply cannot
+  // finish it, which is what makes the partial-result case testable.
+  { seq: 8, id: 's0008', t0: 21, t1: 23, text: 'Bonjour', lang: 'fr' },
 ]
-// s0001, s0002, s0005 and s0007 are untranslated; s0006 has no text and is not
-// translatable, so the queue skips it.
-const pendingIds = ['s0001', 's0002', 's0005', 's0007']
+
+const olderCaptions = [
+  { seq: 1, id: 'o0001', t0: 0.5, t1: 3, text: '旧一', lang: 'zh' },
+  { seq: 2, id: 'o0002', t0: 4, t1: 6, text: 'old two', lang: 'en' },
+]
 
 const work = mkdtempSync(join(tmpdir(), 'dsh-meeting-queue-'))
 const models = join(work, 'models')
 const meetings = join(work, 'meetings')
 const meeting = join(meetings, STAMP)
+const older = join(meetings, OLDER)
 mkdirSync(models, { recursive: true })
 mkdirSync(meeting, { recursive: true })
+mkdirSync(older, { recursive: true })
 writeFileSync(join(work, 'settings.json'), JSON.stringify({
   translateTo: ['zh', 'en'],
   translateContext: 2,
@@ -78,6 +122,10 @@ writeFileSync(join(meeting, 'transcript.jsonl'), captions.map(item => JSON.strin
 writeFileSync(join(meeting, 'translations.json'), JSON.stringify({
   s0003: { en: 'third' },
   s0004: { zh: '第四句' },
+}, null, 2))
+writeFileSync(join(older, 'transcript.jsonl'), olderCaptions.map(item => JSON.stringify(item)).join('\n') + '\n')
+writeFileSync(join(older, 'translations.json'), JSON.stringify({
+  o0001: { en: 'old one', ja: '旧一のja' },
 }, null, 2))
 
 const port = await freePort()
@@ -100,56 +148,111 @@ const cleanup = () => {
 try {
   await waitForHealth(port, engine)
 
-  const state = await api(port, '/state')
+  // —— A restored meeting is shown but never translated on its own. ——
+  const state = (await api(port, '/state')).value
   assert.equal(state.dir, meeting, 'restored the newest meeting')
-  assert.equal(state.captions.length, 7, 'all captions are in state')
+  assert.equal(state.captions.length, 8, 'all captions are in state')
   assert.deepEqual(state.translation.targets, ['zh', 'en'])
-  assert.equal(state.translation.pending, 4, `pending counts every missing target (${JSON.stringify(state.translation)})`)
-  assert.equal(state.translation.waiting, 4)
+  assert.equal(state.translation.mode, 'off', 'a restored meeting has no backfill window')
+  assert.equal(state.translation.missing, 5, `missing counts every gap (${JSON.stringify(state.translation)})`)
+  assert.equal(state.translation.pending, 0, 'nothing is pending after a restart')
+  assert.equal(state.translation.waiting, 0)
   assert.equal(state.translation.failed, 0)
 
-  const queue = await api(port, '/translate/queue?limit=2&newest=2')
-  assert.deepEqual(queue.captions.map(item => item.id), pendingIds, 'oldest batch plus the newest pending captions')
-  assert.equal(queue.counts.pending, 4)
-  assert.equal(queue.maxSeq, 7)
-  const byId = new Map(queue.captions.map(item => [item.id, item]))
-  assert.deepEqual(byId.get('s0002').missing, ['zh'], 'a missing target is computed per caption')
-  assert.deepEqual(byId.get('s0001').missing, ['en'])
+  const queue = (await api(port, '/translate/queue?limit=2&newest=2')).value
+  assert.equal(queue.mode, 'off')
+  assert.deepEqual(queue.captions, [], 'the host is given no work')
+  assert.equal(queue.counts.pending, 0)
+
+  // —— A language added now only covers lines spoken from now on. ——
+  const patched = (await api(port, '/settings', { translateTo: ['zh', 'en', 'ja'] })).value
+  assert.deepEqual(patched.translateTo, ['zh', 'en', 'ja'])
+  const afterSettings = (await api(port, '/state')).value
+  assert.equal(afterSettings.translation.mode, 'off', 'adding a language does not open a window')
+  assert.equal(afterSettings.translation.pending, 0, 'and does not make the meeting pending')
+  assert.equal(afterSettings.translation.missing, 7, 'it does show up as missing, for the manual pass')
+
+  // —— Manual retranslation of the meeting on screen. ——
+  const started = await api(port, '/translate/retranslate/start', { langs: ['zh', 'en'] })
+  assert.equal(started.status, 202, 'the job starts')
+  assert.equal(started.value.active, true)
+  assert.equal(started.value.total, 7, 'every caption with text owes the other language')
+  assert.equal(started.value.model, 'auto')
+  assert.deepEqual(started.value.langs, ['zh', 'en'])
+
+  const rq = (await api(port, '/translate/retranslate/queue?limit=3')).value
+  assert.equal(rq.active, true)
+  assert.deepEqual(rq.items.map(item => item.id), ['s0001', 's0002', 's0003'], 'oldest first')
+  assert.deepEqual(rq.items[0].langs, ['en'], 'only what the line still owes')
+  assert.deepEqual(rq.items[1].langs, ['zh'])
+
+  const all = (await api(port, '/translate/retranslate/queue?limit=100')).value
+  const byId = new Map(all.items.map(item => [item.id, item]))
   assert.deepEqual(byId.get('s0007').context, ['Fourth line', '第五句'], 'context keeps the recorded order and skips empty text')
+  assert.equal(byId.has('s0006'), false, 'a caption without text is not offered')
 
-  const stored = await api(port, '/translations', { items: [{ id: 's0001', lang: 'en', text: 'First line' }] })
-  assert.equal(stored.applied, 1)
-  assert.deepEqual(stored.ids, ['s0001'], 'the caller learns which captions landed')
-  let after = await api(port, '/state')
-  assert.equal(after.translation.pending, 3, 'a stored translation leaves the queue')
+  const stored = (await api(port, '/translate/retranslate/results', {
+    items: [
+      { id: 's0001', lang: 'en', text: 'First line (v2)' },
+      { id: 's0002', lang: 'zh', text: '第二句（v2）' },
+    ],
+  })).value
+  assert.equal(stored.applied, 2)
+  assert.equal(stored.done, 2, 'two captions are complete')
+  const saved = JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8'))
+  assert.equal(saved.s0001.en, 'First line (v2)', 'the retranslation is written to the meeting')
+  assert.equal(saved.s0003.en, 'third', 'other captions keep their translations')
+  // A second entry for a finished line is ignored, so a duplicated batch cannot
+  // clobber a translation the user already accepted.
+  const duplicate = (await api(port, '/translate/retranslate/results', { items: [{ id: 's0001', lang: 'en', text: 'First line (v3)' }] })).value
+  assert.equal(duplicate.applied, 0, 'a completed line is not rewritten')
+  assert.equal(JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8')).s0001.en, 'First line (v2)')
 
-  const unknown = await api(port, '/translations', { items: [{ id: 's9999', lang: 'en', text: 'nope' }] })
-  assert.equal(unknown.applied, 0, 'an unknown caption is not counted as applied')
-  assert.deepEqual(unknown.ids, [])
+  await api(port, '/translate/retranslate/results', { items: [{ id: 's0005', lang: 'en', text: 'fifth (v2)' }] })
 
-  const reported = await api(port, '/translate/progress', {
-    dir: meeting,
-    failed: [{ id: 's0002', langs: ['zh'], reason: 'model returned prose' }],
-  })
-  assert.equal(reported.failed, 1)
-  after = await api(port, '/state')
-  assert.equal(after.translation.failed, 1, 'a reported give-up shows up as failed')
-  assert.equal(after.translation.waiting, 2, 'waiting excludes the failed caption')
-  assert.equal(after.translation.pending, 3)
-  assert.equal(after.translation.failedItems[0].reason, 'model returned prose')
+  // A partial answer leaves the line open; only the missing language is asked for again.
+  await api(port, '/translate/retranslate/results', { items: [{ id: 's0008', lang: 'zh', text: '你好（v2）' }] })
+  const partially = (await api(port, '/translate/retranslate/queue?limit=100')).value
+  const partial = partially.items.find(item => item.id === 's0008')
+  assert.ok(partial, 'a half-answered line stays in the queue')
+  assert.deepEqual(partial.langs, ['en'], 'and only its missing language is asked for')
 
-  const retried = await api(port, '/translate/retry', {})
-  assert.ok(retried.retry >= 1, 'retry token bumps')
-  after = await api(port, '/state')
-  assert.equal(after.translation.failed, 0, 'a retry clears the reported failures')
-  assert.equal(after.translation.waiting, 3)
-  const retriedQueue = await api(port, '/translate/queue?limit=10&newest=2')
-  assert.equal(retriedQueue.retry, retried.retry, 'the queue carries the retry token')
+  const reported = (await api(port, '/translate/retranslate/progress', {
+    failed: [{ id: 's0007', reason: 'model returned prose' }],
+  })).value
+  assert.equal(reported.failed, 1, 'a give-up is counted')
+  const afterFailed = (await api(port, '/translate/retranslate/queue?limit=100')).value
+  assert.equal(afterFailed.items.some(item => item.id === 's0007'), false, 'a failed line leaves the queue')
 
-  const foreign = await api(port, '/translate/progress', { dir: 'C:\\elsewhere', failed: [{ id: 's0001' }] })
-  assert.equal(foreign.failed, 1)
-  after = await api(port, '/state')
-  assert.equal(after.translation.failed, 0, 'progress from another meeting is ignored')
+  const finished = (await api(port, '/translate/retranslate/finish', {})).value
+  assert.equal(finished.active, false)
+  const doneState = (await api(port, '/state')).value
+  assert.equal(doneState.retranslate.active, false)
+  assert.equal(doneState.retranslate.done, 3, 'the finished job keeps its result')
+  assert.equal(doneState.retranslate.failed, 1)
+
+  // —— A finished meeting that is not the current one: same job, own files. ——
+  const olderStart = await api(port, '/translate/retranslate/start', { id: OLDER, langs: ['zh', 'en'] })
+  assert.equal(olderStart.status, 202)
+  assert.equal(olderStart.value.total, 2, 'both older captions need the other language')
+  const olderQueue = (await api(port, '/translate/retranslate/queue?limit=10')).value
+  assert.deepEqual(olderQueue.items.map(item => item.id), ['o0001', 'o0002'])
+  assert.deepEqual(olderQueue.items[0].langs, ['en'])
+  await api(port, '/translate/retranslate/results', { items: [{ id: 'o0001', lang: 'en', text: 'old one (v2)' }] })
+  const olderSaved = JSON.parse(readFileSync(join(older, 'translations.json'), 'utf8'))
+  assert.equal(olderSaved.o0001.en, 'old one (v2)')
+  assert.equal(olderSaved.o0001.ja, '旧一のja', 'a language that was not requested survives')
+  // The meeting on screen did not move, and its file was not written by this job.
+  const stillCurrent = (await api(port, '/state')).value
+  assert.equal(stillCurrent.dir, meeting)
+  assert.equal(stillCurrent.retranslate.dir, older)
+
+  const canceled = (await api(port, '/translate/retranslate/cancel', {})).value
+  assert.equal(canceled.active, false)
+  assert.equal(canceled.canceled, true)
+
+  const refused = await api(port, '/translate/retranslate/start', { id: '20240101-000000', langs: ['zh'] })
+  assert.equal(refused.status, 404, 'an unknown meeting is refused')
 
   console.log('engine translation queue: all assertions passed')
 } catch (error) {

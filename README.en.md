@@ -14,7 +14,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Remote meeting | Mixes the computer's system audio into the meeting when enabled in Settings; off by default, existing behavior unchanged |
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
-| Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; a caption that keeps failing is reported and can be retried |
+| Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; gaps are filled automatically only within 30 minutes of the meeting ending, and **Retranslate** redoes the whole meeting with its own (optionally thinking) model; failures can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
 | Re-cut | After the meeting, press **Re-cut**: the whole recording is segmented again (splitting turns and joining sentences the live pass broke) and transcribed again, saved as a new meeting with the original kept; the toolbar switches between the two versions |
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
@@ -89,7 +89,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
-3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed).
+3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed). A language added while recording only covers what is said after it; a language added after the meeting is not backfilled — press **Retranslate** on the transcript tab to cover the whole meeting.
 4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is no longer automatic.
 5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
@@ -100,7 +100,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: brief (one paragraph; long meetings add a short per-topic outline), summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
-- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when a saved meeting is open it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, re-cut and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings appear in a thin status line only when there is something to say.
+- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when a saved meeting is open it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, re-cut, retranslate and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings for separation, refinement, re-cut, translation and retranslation appear in a thin status line only when there is something to say.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
@@ -116,6 +116,9 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `translateModel` | `auto` | Model for live translation, selectable in Settings |
 | `translateEffort` | `off` | Reasoning level for translation: `auto` / `off` / `low` / `high` / `max`; off is fastest for subtitles |
 | `translateContext` | `2` | Preceding subtitles sent as translation context (0-5 lines, `0` disables) |
+| `retranslateModel` | `auto` | Model for retranslation, independent of live translation; a finished meeting can afford a thinking model |
+| `retranslateEffort` | `auto` | Reasoning level for retranslation: `auto` follows the model |
+| `retranslateBudget` | `8000` | Estimated output tokens per retranslation request (500-32000); bigger means more lines at once, and a truncated reply is split and retried |
 | `remoteMeeting` | `false` | Remote meeting: mix the computer output into the meeting; needs the sidecar, headphones recommended, applies to the next meeting |
 | `autoMinutes` | `true` | Generate minutes after the meeting |
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |

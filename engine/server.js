@@ -24,6 +24,7 @@ import { modelStatus, downloadModels } from './lib/models.js'
 import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 import { speechRegions, findChangePoints, buildSegments, transcribeSegments, segmentationAvailable } from './lib/recut.js'
+import { BACKFILL_WINDOW_MS, autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
 
 const args = parseArgs(process.argv.slice(2))
 setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
@@ -96,6 +97,11 @@ const DEFAULT_SETTINGS = {
   translateModel: 'auto',
   translateEffort: 'off',
   translateContext: 2,
+  // Retranslation is a separate, manual pass: a thinking model is allowed here,
+  // and the budget is the estimated output tokens of one request.
+  retranslateModel: 'auto',
+  retranslateEffort: 'auto',
+  retranslateBudget: 8000,
   remoteMeeting: false,
 }
 
@@ -118,6 +124,12 @@ function normalizeContext(value, fallback) {
   return Number.isInteger(count) && count >= 0 && count <= 5 ? count : fallback
 }
 
+/** One retranslation request: a few hundred tokens is pointless, a huge one truncates. */
+function normalizeBudget(value, fallback) {
+  const tokens = Math.trunc(Number(value))
+  return Number.isFinite(tokens) && tokens >= 500 && tokens <= 32000 ? tokens : fallback
+}
+
 function loadSettings() {
   let stored = {}
   try { stored = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8')) } catch { stored = {} }
@@ -125,13 +137,22 @@ function loadSettings() {
   merged.translateTo = normalizeTargets(merged.translateTo)
   merged.translateEffort = normalizeEffort(merged.translateEffort, 'off')
   merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
+  merged.retranslateEffort = normalizeEffort(merged.retranslateEffort, 'auto')
   merged.translateContext = normalizeContext(merged.translateContext, 2)
+  merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
   merged.remoteMeeting = merged.remoteMeeting === true
   merged.expectedSpeakers = Math.max(0, Math.min(20, Math.trunc(Number(merged.expectedSpeakers) || 0)))
   return merged
 }
 
 let settings = loadSettings()
+
+/**
+ * When each target language was turned on. A line spoken before that never gets
+ * the language automatically, which is what keeps "add a language in settings"
+ * from turning a finished meeting into a backfill job.
+ */
+let targetEpoch = epochsFor([], settings.translateTo, new Map(), Date.now())
 
 function saveSettings() {
   try { writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2)) } catch (error) {
@@ -140,7 +161,7 @@ function saveSettings() {
 }
 
 /** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
-const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, recutting: false, recutProgress: null, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null }
+const state = { status: 'idle', dir: null, startedAt: null, captions: [], seq: 0, diarizing: false, refining: false, recutting: false, recutProgress: null, speakerCount: 0, speakerQuality: null, diarizationRev: 0, diarizeProgress: null, refineSkipped: null, llmRoutes: [], minutesRequest: 0, minutesRequestDir: null, minutesGenerating: false, minutesError: null, remoteAudioPort: null, translateRetry: 0, translateProgress: null, backfillUntil: null, retranslate: null, retranslateRev: 0 }
 let wav = null
 let overlay = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
@@ -219,9 +240,13 @@ function translationContext(captions, caption, count) {
 }
 
 /**
- * Translation progress over the whole meeting: captions still missing a target,
- * how many of those the host is still working on, and which ones it stopped
- * retrying.
+ * Translation progress over the whole meeting.
+ *
+ * `missing` counts every line that is short of a current target, because that is
+ * what "retranslate" would fill. `pending` counts only the lines the host may
+ * still translate by itself: a finished meeting outside its backfill window, or
+ * a language added after a line was spoken, is missing but not pending — the
+ * user has to ask for it.
  */
 function translationView() {
   const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
@@ -229,12 +254,17 @@ function translationView() {
     ? state.translateProgress
     : null
   const failedById = new Map((progress?.failed ?? []).map(item => [item.id, item]))
+  const mode = autoMode({ status: state.status, backfillUntil: state.backfillUntil, now: Date.now() })
+  let missing = 0
   let pending = 0
   let waiting = 0
   const failed = []
   if (state.dir && targets.length > 0) {
     for (const caption of state.captions) {
       if (missingTargets(caption, targets).length === 0) continue
+      missing++
+      if (mode === 'off') continue
+      if (autoMissing(caption, targets, targetEpoch).length === 0) continue
       pending++
       const entry = failedById.get(caption.id)
       if (entry) failed.push(entry)
@@ -244,12 +274,228 @@ function translationView() {
   return {
     dir: state.dir,
     targets,
+    mode,
+    backfillUntil: state.backfillUntil ?? null,
     pending,
     waiting,
+    missing,
     failed: failed.length,
     failedItems: failed.slice(0, 20),
     retry: state.translateRetry ?? 0,
   }
+}
+
+/**
+ * A manual retranslation of one meeting, with a model of its own.
+ *
+ * The engine owns the job because it is the only side that can write a meeting
+ * directory, and because a finished meeting may not even be the current one. The
+ * host polls it for work, calls the model and posts results back; the job keeps
+ * its own copy of the captions, so it can run while the page looks at something
+ * else, and a new recording cancels it outright.
+ */
+function retranslateView() {
+  const job = state.retranslate
+  if (!job) return { active: false, dir: null, total: 0, done: 0, failed: 0, rev: state.retranslateRev ?? 0 }
+  return {
+    active: job.active === true,
+    canceled: job.canceled === true,
+    error: job.error ?? null,
+    dir: job.dir,
+    meetingId: job.meetingId,
+    langs: job.langs,
+    model: job.model,
+    effort: job.effort,
+    budget: job.budget,
+    total: job.total,
+    done: job.done,
+    failed: job.failed.length,
+    failedItems: job.failed.slice(0, 20),
+    rev: job.rev,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt ?? null,
+  }
+}
+
+/**
+ * @param {{id?: string, langs?: string[]}} payload
+ * @returns {{job: object}|{error: string, status: number}}
+ */
+function buildRetranslateJob(payload) {
+  const id = typeof payload.id === 'string' && payload.id ? payload.id : null
+  const dir = id ? meetingDir(id) : state.dir
+  if (!dir) return { error: 'no-such-meeting', status: 404 }
+  if (dir === state.dir && state.status === 'recording') return { error: 'meeting-recording', status: 409 }
+  const langs = normalizeTargets(payload.langs ?? settings.translateTo)
+  if (langs.length === 0) return { error: 'no-targets', status: 400 }
+  let captions
+  if (dir === state.dir) {
+    captions = state.captions
+  } else {
+    captions = readMeetingCaptions(dir)
+    applyTranslations(dir, captions)
+  }
+  const items = new Map()
+  const order = []
+  for (const caption of captions) {
+    if (!caption || !caption.text) continue
+    const wanted = langs.filter(lang => lang !== caption.lang)
+    if (wanted.length === 0) continue
+    items.set(caption.id, {
+      id: caption.id,
+      seq: Number(caption.seq) || 0,
+      caption,
+      // What this item still owes; the host is asked for exactly this set.
+      pending: new Set(wanted),
+      status: 'open',
+    })
+    order.push(caption.id)
+  }
+  if (order.length === 0) return { error: 'nothing-to-translate', status: 400 }
+  order.sort((a, b) => (items.get(a).seq - items.get(b).seq) || a.localeCompare(b))
+  return {
+    job: {
+      active: true,
+      canceled: false,
+      error: null,
+      dir,
+      meetingId: basename(dir),
+      langs,
+      model: settings.retranslateModel ?? 'auto',
+      effort: settings.retranslateEffort ?? 'auto',
+      budget: normalizeBudget(settings.retranslateBudget, 8000),
+      captions,
+      items,
+      order,
+      total: order.length,
+      done: 0,
+      failed: [],
+      rev: 0,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      finishedAt: null,
+    },
+  }
+}
+
+/** Apply one batch of model output; a line only leaves the queue once all its languages landed. */
+function applyRetranslateResults(entries) {
+  const job = state.retranslate
+  if (!job || !job.active) return { applied: 0, done: 0 }
+  const applied = []
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const item = job?.items.get(entry?.id)
+    if (!item || item.status !== 'open') continue
+    const text = typeof entry.text === 'string' ? entry.text.trim() : ''
+    if (!text || !item.pending.has(entry.lang)) continue
+    item.caption.translations = { ...(item.caption.translations ?? {}), [entry.lang]: text }
+    item.pending.delete(entry.lang)
+    applied.push({ id: item.id, lang: entry.lang, text })
+    if (item.pending.size === 0) {
+      item.status = 'done'
+      job.done += 1
+    }
+  }
+  if (applied.length === 0) return { applied: 0, done: job.done }
+  job.updatedAt = Date.now()
+  job.rev += 1
+  state.retranslateRev = (state.retranslateRev ?? 0) + 1
+  if (job.dir === state.dir) {
+    // The live meeting: keep the overlay and the transcript in step.
+    state.translationRev = (state.translationRev ?? 0) + 1
+    for (const entry of applied) {
+      const caption = state.captions.find(item => item.id === entry.id)
+      if (caption) caption.trRev = state.translationRev
+    }
+    persistTranslations()
+    broadcast({ type: 'translations', items: applied })
+  } else {
+    try {
+      writeMeetingTranslations(job.dir, job.captions)
+    } catch (error) {
+      console.error('[engine] cannot save retranslations:', error.message)
+      job.error = 'cannot-save'
+    }
+  }
+  broadcast({ type: 'retranslate', rev: job.rev })
+  return { applied: applied.length, done: job.done }
+}
+
+/** Lines the host gave up on: they leave the queue and stay visible as failures. */
+function reportRetranslateFailures(entries) {
+  const job = state.retranslate
+  if (!job || !job.active) return 0
+  let count = 0
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const item = job?.items.get(entry?.id)
+    if (!item || item.status !== 'open') continue
+    item.status = 'failed'
+    job.failed.push({
+      id: item.id,
+      langs: [...item.pending],
+      reason: String(entry.reason ?? '').slice(0, 120),
+    })
+    count += 1
+  }
+  if (count > 0) {
+    job.updatedAt = Date.now()
+    job.rev += 1
+    broadcast({ type: 'retranslate', rev: job.rev })
+  }
+  return count
+}
+
+function finishRetranslate() {
+  const job = state.retranslate
+  if (!job || !job.active) return false
+  job.active = false
+  job.finishedAt = Date.now()
+  job.rev += 1
+  broadcast({ type: 'retranslate', rev: job.rev })
+  console.log(`[engine] retranslated ${job.done}/${job.total} captions of ${job.meetingId}`
+    + (job.failed.length > 0 ? ` (${job.failed.length} failed)` : ''))
+  return true
+}
+
+function cancelRetranslate(reason) {
+  const job = state.retranslate
+  if (!job || !job.active) return false
+  job.active = false
+  job.canceled = true
+  job.error = reason
+  job.finishedAt = Date.now()
+  job.rev += 1
+  broadcast({ type: 'retranslate', rev: job.rev })
+  console.log(`[engine] retranslation of ${job.meetingId} canceled: ${reason}`)
+  return true
+}
+
+/** The next slice of work, oldest first; `pending` narrows to what the line still owes. */
+function retranslateQueue(limit) {
+  const job = state.retranslate
+  if (!job || !job.active) return { ...retranslateView(), items: [] }
+  // A host that died mid-call leaves the job active forever; stop crediting it.
+  if (Date.now() - job.updatedAt > 10 * 60 * 1000) {
+    cancelRetranslate('the translator stopped responding')
+    return { ...retranslateView(), items: [] }
+  }
+  const view = retranslateView()
+  const contextCount = Math.max(0, Math.min(5, Number(settings.translateContext ?? 0) || 0))
+  const items = []
+  for (const id of job.order) {
+    const item = job.items.get(id)
+    if (!item || item.status !== 'open') continue
+    items.push({
+      id,
+      seq: item.seq,
+      lang: item.caption.lang,
+      text: item.caption.text,
+      langs: [...item.pending],
+      context: translationContext(job.captions, item.caption, contextCount),
+    })
+    if (items.length >= limit) break
+  }
+  return { ...view, items }
 }
 
 function startMeeting() {
@@ -274,6 +520,10 @@ function startMeeting() {
   state.translationRev = 0
   state.translateProgress = null
   state.progress = null
+  // The previous meeting's backfill window belongs to the previous meeting, and a
+  // retranslation of it would be writing while a new one is being recorded.
+  state.backfillUntil = null
+  if (state.retranslate?.active) cancelRetranslate('a new meeting started')
   state.receivedSamples = 0
   state.firstChunkLogged = false
   // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
@@ -311,6 +561,10 @@ function stopMeeting() {
     console.log(`[engine] received ${audio.toFixed(1)}s of audio over ${wall.toFixed(1)}s wall (client sent ${sent}s, dropped ${dropped}s, reconnects ${reconnects})`)
   }
   state.status = 'idle'
+  // The only window in which the host may still fill gaps on its own. It is
+  // bounded, and it is not re-opened by a restart: a restored meeting has no
+  // window, so opening an old one never starts spending tokens.
+  state.backfillUntil = state.captions.length > 0 ? Date.now() + BACKFILL_WINDOW_MS : null
   broadcast({ type: 'status', status: 'idle', dir: state.dir })
   console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
   ensureOverlay(false)
@@ -704,14 +958,20 @@ function emit(segment) {
 function persistTranslations() {
   if (!state.dir) return
   try {
-    const map = {}
-    for (const caption of state.captions) {
-      if (caption.translations && Object.keys(caption.translations).length > 0) map[caption.id] = caption.translations
-    }
-    writeFileSync(join(state.dir, 'translations.json'), JSON.stringify(map, null, 2))
+    writeMeetingTranslations(state.dir, state.captions)
   } catch (error) {
     console.error('[engine] cannot persist translations:', error.message)
   }
+}
+
+/** The one place that writes a meeting's translations.json, live meeting or not. */
+function writeMeetingTranslations(dir, captions) {
+  if (!dir) return
+  const map = {}
+  for (const caption of captions) {
+    if (caption.translations && Object.keys(caption.translations).length > 0) map[caption.id] = caption.translations
+  }
+  writeFileSync(join(dir, 'translations.json'), JSON.stringify(map, null, 2))
 }
 
 const sockets = new Set()
@@ -869,6 +1129,10 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       translateContext: Number(settings.translateContext ?? 2),
       translateRetry: state.translateRetry ?? 0,
       translation: translationView(),
+      retranslateModel: settings.retranslateModel ?? 'auto',
+      retranslateEffort: settings.retranslateEffort ?? 'auto',
+      retranslateBudget: settings.retranslateBudget ?? 8000,
+      retranslate: retranslateView(),
       remoteMeeting: settings.remoteMeeting === true,
       remoteAudioPort: state.remoteAudioPort ?? null,
       llmRoutes: state.llmRoutes,
@@ -936,28 +1200,33 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     const newest = Math.max(1, Math.min(40, Number(url.searchParams.get('newest') ?? 8) || 8))
     const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
     const contextCount = Math.max(0, Math.min(5, Number(settings.translateContext ?? 0) || 0))
+    const view = translationView()
     const captions = state.captions
     const pending = []
-    for (const caption of captions) {
-      const missing = missingTargets(caption, targets)
-      if (missing.length > 0) pending.push({ caption, missing })
+    // `off` is the whole point of the gate: a finished meeting outside its
+    // window, or one restored from disk, hands the host nothing to translate.
+    if (view.mode !== 'off') {
+      for (const caption of captions) {
+        const missing = autoMissing(caption, targets, targetEpoch)
+        if (missing.length > 0) pending.push({ caption, missing })
+      }
     }
     // Oldest first for the backfill, but always keep the newest ones: those are the
     // captions the overlay is showing while the meeting is recorded.
     const picked = new Map()
     for (const item of pending.slice(0, limit)) picked.set(item.caption.id, item)
     for (const item of pending.slice(-newest)) picked.set(item.caption.id, item)
-    const view = translationView()
     return send(200, {
       dir: state.dir,
       status: state.status,
+      mode: view.mode,
       maxSeq: captions.length > 0 ? captions[captions.length - 1].seq : 0,
       targets,
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
       overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
       retry: state.translateRetry ?? 0,
-      counts: { pending: view.pending, waiting: view.waiting, failed: view.failed },
+      counts: { pending: view.pending, waiting: view.waiting, failed: view.failed, missing: view.missing },
       captions: [...picked.values()]
         .sort((a, b) => a.caption.seq - b.caption.seq)
         .map(item => ({
@@ -975,6 +1244,62 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     state.translateRetry = (state.translateRetry ?? 0) + 1
     state.translateProgress = null
     return send(200, { retry: state.translateRetry })
+  }
+  // —— Manual retranslation: the engine owns the job, the host owns the model ——
+  if (url.pathname === '/translate/retranslate/queue') {
+    const limit = Math.max(1, Math.min(400, Number(url.searchParams.get('limit') ?? 64) || 64))
+    return send(200, retranslateQueue(limit))
+  }
+  if (url.pathname === '/translate/retranslate/start' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      if (state.retranslate?.active) return send(409, { error: 'already-running' })
+      const built = buildRetranslateJob(payload)
+      if (built.error) return send(built.status ?? 400, { error: built.error })
+      state.retranslate = built.job
+      // The manual pass supersedes the automatic one for this meeting: its
+      // failure list is what the page was showing, and it is about to be redone.
+      if (built.job.dir === state.dir) {
+        state.backfillUntil = null
+        state.translateProgress = null
+      }
+      state.retranslateRev = (state.retranslateRev ?? 0) + 1
+      console.log(`[engine] retranslating ${built.job.meetingId}: ${built.job.total} captions → ${built.job.langs.join(',')}`)
+      broadcast({ type: 'retranslate', rev: 0 })
+      return send(202, retranslateView())
+    })
+    return
+  }
+  if (url.pathname === '/translate/retranslate/results' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const applied = applyRetranslateResults(payload.items)
+      return send(200, { ...applied, ...retranslateView() })
+    })
+    return
+  }
+  if (url.pathname === '/translate/retranslate/progress' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      let payload = {}
+      try { payload = JSON.parse(body || '{}') } catch { return send(400, { error: 'bad json' }) }
+      const failed = reportRetranslateFailures(payload.failed)
+      return send(200, { failed, ...retranslateView() })
+    })
+    return
+  }
+  if (url.pathname === '/translate/retranslate/finish' && req.method === 'POST') {
+    return send(200, { finished: finishRetranslate(), ...retranslateView() })
+  }
+  if (url.pathname === '/translate/retranslate/cancel' && req.method === 'POST') {
+    return send(200, { canceled: cancelRetranslate('canceled by the page'), ...retranslateView() })
   }
   if (url.pathname === '/translate/progress' && req.method === 'POST') {
     let body = ''
@@ -1202,6 +1527,8 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
         try {
           rmSync(dir, { recursive: true, force: true })
           deleted.push(id)
+          // A job writing into a deleted directory would fail on every batch.
+          if (state.retranslate?.dir === dir) cancelRetranslate('the meeting was deleted')
           if (state.dir === dir) { state.dir = null; state.captions = []; state.seq = 0; state.speakerCount = 0 }
         } catch { failed.push(id) }
       }
@@ -1217,13 +1544,21 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
     req.on('end', () => {
       try {
         const patch = JSON.parse(body || '{}')
+        const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
         for (const key of Object.keys(DEFAULT_SETTINGS)) {
           if (key in patch) settings[key] = patch[key]
         }
+        settings.translateTo = normalizeTargets(settings.translateTo)
         settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
         settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
+        settings.retranslateEffort = normalizeEffort(settings.retranslateEffort, 'auto')
         settings.translateContext = normalizeContext(settings.translateContext, 2)
+        settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
         settings.remoteMeeting = settings.remoteMeeting === true
+        // A language turned on from now on only covers lines spoken from now on.
+        // That is what keeps a settings change from turning a finished meeting
+        // (or its earlier lines) into automatic work.
+        targetEpoch = epochsFor(previousTargets, settings.translateTo, targetEpoch, Date.now())
         saveSettings()
         if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlay) {
           const wasRecording = state.status === 'recording'

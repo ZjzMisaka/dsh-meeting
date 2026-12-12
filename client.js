@@ -151,7 +151,23 @@ window.__ModuleLoader__.load({
         engineDownPill: '会议引擎未启动',
         translatingPending: '翻译补全中 · 还剩 {n} 条',
         translatingFailed: '翻译失败 {n} 条',
-        retryTranslate: '重试',
+        retryTranslate: '重试失败',
+        retranslate: '重新翻译',
+        retranslateRunning: '重译中 {done}/{total}',
+        retranslateCancel: '取消重译',
+        retranslateFailed: '重译失败 {n} 条',
+        retranslateMissing: '{n} 行缺译文',
+        retranslateModel: '重译模型',
+        retranslateEffort: '重译思考',
+        retranslateEffortHint: '会后重译不怕慢：换成思考模型质量更高；默认跟随模型。',
+        retranslateBudget: '重译批量（tokens）',
+        retranslateBudgetHint: '单次请求的预估输出上限，越大一次翻的行越多；过大被截断时会自动拆小重试。',
+        retranslateHint: '新加的语言不会自动补翻译；用「重新翻译」把整场补成这个语言。',
+        retranslateNote: '重译未能开始：{reason}',
+        retranslateRecording: '会议进行中，结束后才能重译',
+        retranslateNothing: '没有可重译的字幕',
+        retranslateNoTargets: '先在设置里选翻译目标',
+        retranslateAlready: '已有重译任务在进行',
         engineOfflineHint: '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
         translate: '译',
         overlayOn: '浮窗字幕已开启',
@@ -300,7 +316,23 @@ window.__ModuleLoader__.load({
         engineDownPill: 'Engine is not running',
         translatingPending: 'Translating · {n} left',
         translatingFailed: '{n} translations failed',
-        retryTranslate: 'Retry',
+        retryTranslate: 'Retry failed',
+        retranslate: 'Retranslate',
+        retranslateRunning: 'Retranslating {done}/{total}',
+        retranslateCancel: 'Cancel',
+        retranslateFailed: '{n} retranslations failed',
+        retranslateMissing: '{n} lines without a translation',
+        retranslateModel: 'Retranslate model',
+        retranslateEffort: 'Retranslation reasoning',
+        retranslateEffortHint: 'A finished meeting can afford to be slow: a thinking model gives better results. Default follows the model.',
+        retranslateBudget: 'Retranslate batch (tokens)',
+        retranslateBudgetHint: 'Estimated output per request; bigger means more lines at once, and a truncated reply is split and retried.',
+        retranslateHint: 'A newly added language is not backfilled automatically; use Retranslate to cover the whole meeting.',
+        retranslateNote: 'Retranslation did not start: {reason}',
+        retranslateRecording: 'the meeting is still being recorded',
+        retranslateNothing: 'no captions to retranslate',
+        retranslateNoTargets: 'pick a translation target first',
+        retranslateAlready: 'a retranslation is already running',
         engineOfflineHint: 'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         translate: 'To',
         overlayOn: 'Floating captions on',
@@ -449,7 +481,23 @@ window.__ModuleLoader__.load({
         engineDownPill: 'エンジンが起動していません',
         translatingPending: '翻訳を補完中 · 残り {n} 件',
         translatingFailed: '翻訳に失敗 {n} 件',
-        retryTranslate: '再試行',
+        retryTranslate: '失敗を再試行',
+        retranslate: '再翻訳',
+        retranslateRunning: '再翻訳中 {done}/{total}',
+        retranslateCancel: '中止',
+        retranslateFailed: '再翻訳に失敗 {n} 件',
+        retranslateMissing: '未翻訳 {n} 行',
+        retranslateModel: '再翻訳モデル',
+        retranslateEffort: '再翻訳の思考',
+        retranslateEffortHint: '会議後の再翻訳は時間をかけられます。思考モデルにすると品質が上がります。既定はモデル準拠。',
+        retranslateBudget: '再翻訳バッチ（tokens）',
+        retranslateBudgetHint: '1 リクエストの推定出力上限。大きいほど一度に多く翻訳します。切り捨てられた場合は自動で分割して再試行します。',
+        retranslateHint: '後から追加した言語は自動補完されません。「再翻訳」で会議全体を補ってください。',
+        retranslateNote: '再翻訳を開始できませんでした：{reason}',
+        retranslateRecording: '会議中です。終了後に実行できます',
+        retranslateNothing: '再翻訳できる字幕がありません',
+        retranslateNoTargets: '先に設定で翻訳先を選んでください',
+        retranslateAlready: '再翻訳が実行中です',
         engineOfflineHint: 'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         translate: '訳',
         overlayOn: 'フローティング字幕オン',
@@ -577,7 +625,7 @@ window.__ModuleLoader__.load({
         try {
           const message = JSON.parse(String(event.data))
           if (message && (message.type === 'caption' || message.type === 'status' || message.type === 'translations'
-            || message.type === 'speakers' || message.type === 'diarization')) {
+            || message.type === 'speakers' || message.type === 'diarization' || message.type === 'retranslate')) {
             engineRefreshSoon()
           }
         } catch {}
@@ -968,7 +1016,7 @@ window.__ModuleLoader__.load({
       const failedDetail = translation && Array.isArray(translation.failedItems) ? translation.failedItems : []
       const statusTargets = Array.isArray(state.translateTo) ? state.translateTo : targets
 
-      const pendingTranslations = !recording && statusTargets.length > 0
+      const pendingTranslations = !recording && !viewing && statusTargets.length > 0
         ? (translation && typeof translation.waiting === 'number'
           ? translation.waiting
           : (state.captions || []).reduce((count, caption) => {
@@ -977,6 +1025,25 @@ window.__ModuleLoader__.load({
             return count + (missing ? 1 : 0)
           }, 0))
         : 0
+
+      // Manual retranslation: its own job, model and progress. The engine owns the
+      // state so a page reload does not lose the run.
+      const retranslate = state.retranslate && typeof state.retranslate === 'object' ? state.retranslate : null
+      const retranslateActive = Boolean(retranslate && retranslate.active)
+      const [retranslateNote, setRetranslateNote] = React.useState('')
+      /**
+       * What the retranslation button would cover: a line is missing when any
+       * current target is absent, whichever language was added when. Counted on
+       * the meeting on screen, which may be a saved one rather than the live one.
+       */
+      const countMissing = list => (Array.isArray(list) ? list : []).reduce((count, caption) => {
+        const map = caption.translations || {}
+        const missing = statusTargets.some(lang => lang !== caption.lang && !map[lang])
+        return count + (missing ? 1 : 0)
+      }, 0)
+      const missingTranslations = viewing || !translation
+        ? countMissing(captions)
+        : (typeof translation.missing === 'number' ? translation.missing : countMissing(captions))
 
       const reasonText = skipped => {
         if (!skipped) return ''
@@ -1054,6 +1121,46 @@ window.__ModuleLoader__.load({
       /** Clears the failure list and retries the captions it lists. */
       const retryTranslations = () => {
         void fetch(`http://127.0.0.1:${PORT}/translate/retry`, { method: 'POST' })
+          .then(() => engineRefreshSoon())
+          .catch(() => {})
+      }
+
+      /** Engine error codes, said in the page's language. */
+      const retranslateErrorText = code => ({
+        'meeting-recording': t('retranslateRecording'),
+        'nothing-to-translate': t('retranslateNothing'),
+        'no-targets': t('retranslateNoTargets'),
+        'already-running': t('retranslateAlready'),
+      })[code] ?? String(code || 'engine error')
+
+      /**
+       * Retranslate the meeting on screen with the retranslation model. This is
+       * the only path that fills a language added after the meeting, or redoes a
+       * translation; nothing about it is automatic.
+       */
+      const startRetranslate = async () => {
+        setRetranslateNote('')
+        try {
+          const body = viewing ? { id: viewing.id, langs: targets } : { langs: targets }
+          const response = await fetch(`http://127.0.0.1:${PORT}/translate/retranslate/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (!response.ok) {
+            let code = ''
+            try { code = (await response.json()).error || '' } catch {}
+            setRetranslateNote(t('retranslateNote', { reason: retranslateErrorText(code) }))
+            return
+          }
+          engineRefreshSoon()
+        } catch (error) {
+          setRetranslateNote(t('retranslateNote', { reason: String((error && error.message) || error) }))
+        }
+      }
+
+      const cancelRetranslate = () => {
+        void fetch(`http://127.0.0.1:${PORT}/translate/retranslate/cancel`, { method: 'POST' })
           .then(() => engineRefreshSoon())
           .catch(() => {})
       }
@@ -1364,6 +1471,14 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id)
       }, [tab, viewing && viewing.id, state.minutesGenerating])
 
+      // A retranslation of a viewed meeting writes that meeting's own file, so the
+      // page follows the job instead of waiting for the next manual refresh.
+      React.useEffect(() => {
+        if (!viewing || !retranslate) return
+        if (retranslate.meetingId !== viewing.id) return
+        void refreshViewing(viewing.id)
+      }, [retranslate && retranslate.rev, retranslate && retranslate.active, viewing && viewing.id])
+
       const openMeeting = async id => {
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
@@ -1439,9 +1554,16 @@ window.__ModuleLoader__.load({
           h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
           control,
         )
-        const numberInput = (value, step, min, max, onchange) => h('input', {
-          type: 'number', step, min, max, value,
-          onChange: event => onchange(Number(event.target.value)),
+        /**
+         * A number field. `commitOnBlur` is for values that are typed digit by
+         * digit: saving on every keystroke would send "1" and clamp it back,
+         * fighting the user.
+         */
+        const numberInput = (value, step, min, max, onchange, commitOnBlur = false) => h('input', {
+          type: 'number', step, min, max,
+          ...(commitOnBlur
+            ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
+            : { value, onChange: event => onchange(Number(event.target.value)) }),
           style: { width: 78, height: 26, borderRadius: 7, fontSize: 12, background: 'rgba(255,255,255,.06)', color: '#f2f3f5', border: '1px solid rgba(255,255,255,.22)' },
         })
         const tabButton = (id, label) => h('button', {
@@ -1580,6 +1702,14 @@ window.__ModuleLoader__.load({
                       field(t('translateModel'), modelSelect(settings.translateModel || 'auto', 'translateModel')),
                       effortRow(t('translateEffort'), t('translateEffortHint'), 'translateEffort', settings.translateEffort || 'off'),
                       contextRow(t('translateContext'), t('translateContextHint'), 'translateContext', settings.translateContext ?? 2),
+                      // A language added here is not backfilled: the lines spoken
+                      // before it existed are left to the retranslation button.
+                      section(t('retranslate')),
+                      h('div', { style: { fontSize: 11, color: '#7f8896', marginBottom: 8 } }, t('retranslateHint')),
+                      field(t('retranslateModel'), modelSelect(settings.retranslateModel || 'auto', 'retranslateModel')),
+                      effortRow(t('retranslateEffort'), t('retranslateEffortHint'), 'retranslateEffort', settings.retranslateEffort || 'auto'),
+                      field(t('retranslateBudget'), numberInput(settings.retranslateBudget ?? 8000, 500, 500, 32000, value => void patchSettings({ retranslateBudget: value }), true)),
+                      h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158 } }, t('retranslateBudgetHint')),
                     )
                     : null,
                 )
@@ -1792,6 +1922,17 @@ window.__ModuleLoader__.load({
               { key: 'recut', disabled: !!state.recutting, title: t('recutHint') },
             ))
           }
+          // Retranslation is manual by design: it is the only way a finished
+          // meeting gains a language added later, or gets a better pass.
+          if (!recording) {
+            buttons.push(actionButton(
+              retranslateActive
+                ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
+                : t('retranslate'),
+              () => void startRetranslate(),
+              { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
+            ))
+          }
           buttons.push(actionButton(t('copy'), copyTranscript, { key: 'copy' }))
         } else if (tab === 'minutes') {
           buttons.push(actionButton(
@@ -1845,6 +1986,37 @@ window.__ModuleLoader__.load({
         if (!recording && pendingTranslations > 0) {
           items.push(h('span', { key: 'pending', style: { color: '#fbbf24' } },
             t('translatingPending', { n: pendingTranslations })))
+        }
+        // Manual retranslation: progress, the remaining gaps, and its failures.
+        if (retranslateActive) {
+          items.push(h('span', { key: 'retranslate-run', style: { color: '#38bdf8' } },
+            t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })))
+          items.push(h('button', { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: cancelRetranslate }, t('retranslateCancel')))
+        }
+        if (!retranslateActive && missingTranslations > 0) {
+          items.push(h('span', {
+            key: 'missing',
+            style: { color: '#fbbf24' },
+            title: t('retranslateHint'),
+          }, t('retranslateMissing', { n: missingTranslations })))
+          if (!recording) {
+            items.push(h('button', {
+              key: 'retranslate',
+              type: 'button',
+              style: buttonStyle,
+              onClick: () => void startRetranslate(),
+            }, t('retranslate')))
+          }
+        }
+        if (!retranslateActive && retranslate && (retranslate.failed || 0) > 0) {
+          items.push(h('span', {
+            key: 'retranslate-failed',
+            style: { color: '#f87171' },
+            title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
+          }, t('retranslateFailed', { n: retranslate.failed })))
+        }
+        if (retranslateNote) {
+          items.push(h('span', { key: 'retranslate-note', style: { color: '#f87171' } }, retranslateNote))
         }
         if (minutesTab && minutesHint) {
           items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
