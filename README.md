@@ -217,22 +217,13 @@ $node = '<node.exe 路径>'
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-重新编译浮窗与远程会议的侧车（使用系统自带的 .NET Framework 编译器，无需 SDK）。`/codepage:65001` 不能省：`Overlay.cs` 是没有 BOM 的 UTF-8，里面「中」「日」「｜」这些字面量少了它会编译成乱码：
+重新编译浮窗与远程会议的侧车：
 
 ```powershell
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-
-# 浮窗字幕
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
-  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
-  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
-
-# 远程会议的系统声音侧车
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
+powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 ```
+
+脚本使用系统自带的 .NET Framework 编译器（无需 SDK），默认把两个 `.exe` 写到 `sidecar\`；`-Only overlay` 只编译浮窗，`-OutDir <目录>` 换个输出目录。`/codepage:65001` 由脚本固定传入：`Overlay.cs` 是没有 BOM 的 UTF-8，少了它里面的「中」「日」「｜」会编译成乱码。
 
 ### 新增界面语言
 
@@ -249,7 +240,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
 ```
 
-- `release.ps1`：重新编译浮窗 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
+- `release.ps1`：重新编译两个侧车 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
 - `publish-awesome.ps1`：只在要改商店条目时用一次。条目现在指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。
 
 依赖 Node（默认使用 DSH 运行时里的 node）、pnpm、已登录的 `gh`，以及环境变量 `NPM_TOKEN`（npm 的 publish token）。

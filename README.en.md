@@ -156,6 +156,7 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
 - **Microphone**: captures the microphone only by default. For remote meetings, enable Settings → Behavior → Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
+- **Speaker separation**: captions are clustered, so one person talking at length, several people interrupting each other, and far-field recordings all lower the accuracy. In automatic mode the engine stores **no** labels when the result is not trustworthy and says so instead; set “Expected speakers” to the real number to force that many speakers. You can also relabel or merge by hand.
 - **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. A re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s, so it under-splits rather than mis-splits), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The original meeting is kept, so you can compare or go back at any time.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
@@ -216,22 +217,13 @@ $node = '<path to node.exe>'
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-Rebuild the overlay and the remote-meeting sidecar with the compiler that ships with .NET Framework (no SDK needed). Keep `/codepage:65001`: `Overlay.cs` is UTF-8 without a BOM, so the `中`, `日` and `｜` literals inside it compile to mojibake without it:
+Rebuild the overlay and the remote-meeting sidecar:
 
 ```powershell
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-
-# Caption overlay
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
-  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
-  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
-
-# System-audio sidecar for remote meetings
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
+powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 ```
+
+The script uses the .NET Framework compiler that ships with Windows (no SDK needed) and writes both `.exe` files into `sidecar\`; `-Only overlay` builds just the overlay and `-OutDir <dir>` writes somewhere else. It always passes `/codepage:65001`, which matters: `Overlay.cs` is UTF-8 without a BOM, so the `中`, `日` and `｜` literals inside it compile to mojibake without it.
 
 ### Adding a UI language
 

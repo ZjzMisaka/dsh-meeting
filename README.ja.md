@@ -156,6 +156,7 @@ meetings/<タイムスタンプ>/
 - **原文が基準**：画面には常に SenseVoice の原文を表示し、Whisper は開いて見る参考情報です。議事録やツール出力も原文を使います。
 - **幻覚フィルタ**：無音区間で Whisper が広告やチャンネル宣伝を「読む」ことがあります。該当する行や、原文と長さが大きく違う行は破棄します。
 - **マイク**：既定ではマイクのみを録音します。リモート会議では設定 → 動作 → 「リモート会議」をオンにしてシステム音声を混ぜてください。ハウリング防止のためヘッドホン推奨です。
+- **話者分離**：行ごとのクラスタリングなので、1 人が長く話す・複数人が同時に話す・遠くからの録音では精度が下がります。自動モードで信頼度が足りないときエンジンは番号を**付けず**、その旨を表示します。「想定人数」に実際の人数を入れるとその人数で分けます。手動でラベルを変えたり統合したりもできます。
 - **再分割**：リアルタイムの区切りは無音だけを見るため、短い間で文が割れ、相槌や割り込みが 1 行に混ざります。再分割は録音全体で話者の切り替わりを判定し直し（両側が約 0.7 秒続くことを条件にするので、誤って割るより見落とす側に倒します）、短い間隔を繋ぎ直してから各区分を認識し直します。したがって **テキストは元と異なります**（同じ文章の組み替えではなく再認識です）。元の会議は残るので、いつでも比べたり戻したりできます。
 - **対応 OS**：Windows 10/11 x64（字幕ウィンドウは .NET Framework 4.8）。
 - 録音する旨を同席者に伝えてください。
@@ -216,22 +217,13 @@ $node = '<node.exe のパス>'
 & $node engine\server.js --models models --root meetings --port 41871
 ```
 
-字幕ウィンドウとリモート会議用サイドカーの再ビルド（.NET Framework 同梱のコンパイラを使用、SDK 不要）。`/codepage:65001` は必須です：`Overlay.cs` は BOM なしの UTF-8 で、中の「中」「日」「｜」といったリテラルがこれ無しでは文字化けしてコンパイルされます：
+字幕ウィンドウとリモート会議用サイドカーを再ビルドする：
 
 ```powershell
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-
-# 字幕ウィンドウ
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\MeetingOverlay.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" "/r:$ref\System.Net.Http.dll" `
-  "/r:$ref\PresentationFramework.dll" "/r:$ref\PresentationCore.dll" "/r:$ref\WindowsBase.dll" `
-  "/r:$ref\System.Xaml.dll" "/r:$ref\System.Web.Extensions.dll" sidecar\Overlay.cs
-
-# リモート会議用のシステム音声サイドカー
-& $csc /nologo /noconfig /target:winexe /codepage:65001 /out:sidecar\SystemAudio.exe `
-  "/r:$ref\System.dll" "/r:$ref\System.Core.dll" sidecar\SystemAudio.cs
+powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 ```
+
+スクリプトは Windows 同梱の .NET Framework コンパイラを使うため SDK は不要です。既定では 2 つの `.exe` を `sidecar\` に書き出し、`-Only overlay` で字幕ウィンドウのみ、`-OutDir <ディレクトリ>` で出力先を変更できます。`/codepage:65001` はスクリプトが常に付けます：`Overlay.cs` は BOM なしの UTF-8 なので、これが無いと中の「中」「日」「｜」が文字化けしてコンパイルされます。
 
 ### UI 言語の追加
 

@@ -3,13 +3,15 @@
   Point the awesome-dsh-plugin entry at a released tarball and open/refresh the PR.
 
 .EXAMPLE
-  pwsh tools/publish-awesome.ps1 -Version 0.1.12
-  pwsh tools/publish-awesome.ps1 -Version 0.1.12 -DryRun
+  pwsh tools/publish-awesome.ps1 -Version 0.4.2
+  pwsh tools/publish-awesome.ps1 -Version 0.4.2 -DryRun
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Version,
-  [string]$Repo = 'F:\_programming\deepseek\awesome-dsh-plugin',
+  # Checkout of the awesome-dsh-plugin fork. Resolved after the param block:
+  # -Repo, then $env:AWESOME_DSH_REPO, then this maintainer machine's default.
+  [string]$Repo,
   [string]$Branch,
   [string]$ForkOwner = 'ZjzMisaka',
   [string]$Upstream = 'awesome-dsh-plugin/awesome-dsh-plugin',
@@ -20,12 +22,23 @@ param(
 
 $ErrorActionPreference = 'Continue'
 function Info($message) { Write-Host "[awesome] $message" }
-function Resolve-Gh($candidate) {
-  if ($candidate -and (Test-Path $candidate)) { return $candidate }
+
+# Maintainer machine default; AWESOME_DSH_REPO keeps the script usable from a
+# different checkout without editing it.
+if (-not $Repo) {
+  $Repo = if ($env:AWESOME_DSH_REPO) { $env:AWESOME_DSH_REPO } else { 'F:\_programming\deepseek\awesome-dsh-plugin' }
+}
+
+# gh sits in a different place on each machine: an explicit -Gh wins, then PATH,
+# then $env:GH_PATH, then the path this maintainer machine happens to use.
+function Resolve-Gh([string]$explicit) {
+  if ($explicit -and (Test-Path $explicit)) { return $explicit }
   $found = Get-Command gh -ErrorAction SilentlyContinue
-  if ($found) { return $found.Source }
-  if (Test-Path 'D:\GitHub CLI\gh.exe') { return 'D:\GitHub CLI\gh.exe' }
-  throw 'Cannot find gh; pass -Gh.'
+  if ($found -and $found.Source) { return $found.Source }
+  if ($env:GH_PATH -and (Test-Path $env:GH_PATH)) { return $env:GH_PATH }
+  $legacy = 'D:\GitHub CLI\gh.exe'
+  if (Test-Path $legacy) { return $legacy }
+  throw "Cannot find gh. It is not on PATH, GH_PATH ('$($env:GH_PATH)') is not an existing file, and the fallback '$legacy' does not exist. Install the GitHub CLI, set GH_PATH, or pass -Gh <path>."
 }
 $Gh = Resolve-Gh $Gh
 if (-not $Node) {

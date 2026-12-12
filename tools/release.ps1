@@ -3,14 +3,15 @@
   Build, tag and publish a dsh-meeting release.
 
 .DESCRIPTION
-  Rebuilds the overlay, bumps package.json, commits, pushes, packs the tarball,
-  publishes the same version to npm, creates the GitHub release and verifies
-  both the registry tarball and the release asset are reachable.
+  Rebuilds both sidecars (scripts/build-sidecar.ps1), bumps package.json,
+  commits, pushes, packs the tarball, publishes the same version to npm, creates
+  the GitHub release and verifies both the registry tarball and the release
+  asset are reachable.
 
   Needs NPM_TOKEN in the environment: an npm publish token for `dsh-meeting-plugin`.
 
 .EXAMPLE
-  pwsh tools/release.ps1 -Version 0.1.12 -Notes "Fixes ..."
+  pwsh tools/release.ps1 -Version 0.4.2 -Notes "Fixes ..."
   pwsh tools/release.ps1            # bumps the patch version
   pwsh tools/release.ps1 -DryRun    # prints the steps, changes nothing
 #>
@@ -40,6 +41,18 @@ function Resolve-Tool($name, $candidate, $fallback) {
   throw "Cannot find $name; pass it explicitly."
 }
 
+# gh sits in a different place on each machine: an explicit -Gh wins, then PATH,
+# then $env:GH_PATH, then the path this maintainer machine happens to use.
+function Resolve-Gh([string]$explicit) {
+  if ($explicit -and (Test-Path $explicit)) { return $explicit }
+  $found = Get-Command gh -ErrorAction SilentlyContinue
+  if ($found -and $found.Source) { return $found.Source }
+  if ($env:GH_PATH -and (Test-Path $env:GH_PATH)) { return $env:GH_PATH }
+  $legacy = 'D:\GitHub CLI\gh.exe'
+  if (Test-Path $legacy) { return $legacy }
+  throw "Cannot find gh. It is not on PATH, GH_PATH ('$($env:GH_PATH)') is not an existing file, and the fallback '$legacy' does not exist. Install the GitHub CLI, set GH_PATH, or pass -Gh <path>."
+}
+
 if (-not $Node) {
   $runtime = Join-Path $homeDir '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies'
   $candidate = Join-Path $runtime 'node\bin\node.exe'
@@ -58,7 +71,7 @@ if (-not $Pnpm) {
   if (Test-Path $candidate) { $Pnpm = $candidate }
 }
 $Pnpm = Resolve-Tool 'pnpm' $Pnpm $null
-$Gh = Resolve-Tool 'gh' $Gh 'D:\GitHub CLI\gh.exe'
+$Gh = Resolve-Gh $Gh
 
 if (-not (Test-Path (Join-Path $root 'package.json'))) { throw "Run from the plugin repository (package.json missing)." }
 
@@ -115,7 +128,7 @@ else { Info "version $($package.version) -> $Version" }
 
 if ($DryRun) {
   if ($SkipBump) { Info "dry run: would pack, publish $pkgName@$Version to npm and release $tag" }
-  else { Info "dry run: would bump to $Version, build the overlay, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
+  else { Info "dry run: would bump to $Version, build the sidecars, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
   return
 }
 $exists = $false
@@ -125,32 +138,15 @@ $dirty = & git status --porcelain
 if ($dirty -and -not $DryRun) { throw "Working tree is dirty; commit or stash first." }
 
 if (-not $SkipBump) {
-# 1. Rebuild the overlay from source.
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
-if (-not (Test-Path $ref)) { throw "Reference assemblies not found at $ref" }
-$sources = @(
-  Join-Path $root 'sidecar\Overlay.cs'
-)
-$references = @('System.dll', 'System.Core.dll', 'System.Net.Http.dll', 'PresentationFramework.dll',
-  'PresentationCore.dll', 'WindowsBase.dll', 'System.Xaml.dll', 'System.Web.Extensions.dll') |
-  ForEach-Object { '/r:' + (Join-Path $ref $_) }
-$outExe = Join-Path $root 'sidecar\MeetingOverlay.exe'
-$cscArgs = @('/nologo', '/noconfig', '/target:winexe', '/codepage:65001', "/out:$outExe") + $references + $sources
-Info "compiling overlay"
-& $csc @cscArgs
-if ($LASTEXITCODE -ne 0) { throw "Overlay build failed." }
-
-# Remote-meeting sidecar; compiled with the same compiler and codepage.
-$sysExe = Join-Path $root 'sidecar\SystemAudio.exe'
-$sysArgs = @('/nologo', '/noconfig', '/target:winexe', '/codepage:65001', "/out:$sysExe",
-  ('/r:' + (Join-Path $ref 'System.dll')),
-  ('/r:' + (Join-Path $ref 'System.Core.dll')),
-  (Join-Path $root 'sidecar\SystemAudio.cs'))
-Info "compiling system audio sidecar"
-& $csc @sysArgs
-if ($LASTEXITCODE -ne 0) { throw "System audio build failed." }
+# 1. Rebuild both sidecars. The csc invocation lives in scripts/build-sidecar.ps1
+#    so the release, the READMEs and a plain local build cannot drift apart.
+$buildScript = Join-Path $root 'scripts\build-sidecar.ps1'
+if (-not (Test-Path $buildScript)) { throw "Sidecar build script not found: $buildScript" }
+try {
+  & $buildScript
+} catch {
+  throw "Sidecar build failed: $($_.Exception.Message)"
+}
 
 # 2. Bump package.json without touching formatting or adding a BOM.
 $text = [System.IO.File]::ReadAllText($packagePath)
