@@ -33,9 +33,11 @@
     "LICENSE"
   ],
   "dependencies": {
-    "onnxruntime-node": "^1.31.1",
     "sherpa-onnx-node": "1.13.8",
     "ws": "^8.23.1"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.31.1"
   },
   "dsh": {
     "bundle": {

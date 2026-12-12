@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
         recutFailed: '精切失败',
         recutNoModel: '未安装分段模型，无法精切',
         recutNoEngine: '重新精切所需的组件不可用',
+        recutNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
         recutHint: '按整场重新切分并重新识别，结果作为一场新会议保存；原会议不变',
         openOriginal: '打开原版',
         openRecut: '打开精切版',
@@ -232,6 +233,7 @@ window.__ModuleLoader__.load({
         recutFailed: 'Re-cut failed',
         recutNoModel: 'segmentation model missing',
         recutNoEngine: 'the re-cut component is unavailable',
+        recutNeedsRestart: 'model installed; restart DSH to use it',
         recutHint: 'Re-segments and re-transcribes the whole recording into a new meeting; the original is kept',
         openOriginal: 'Open original',
         openRecut: 'Open re-cut',
@@ -380,6 +382,7 @@ window.__ModuleLoader__.load({
         recutFailed: '再分割に失敗しました',
         recutNoModel: 'セグメンテーションモデルがありません',
         recutNoEngine: '再分割に必要なコンポーネントが使えません',
+        recutNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
         recutHint: '録音全体を切り直して再認識し、新しい会議として保存します。元の会議は残ります',
         openOriginal: '元を開く',
         openRecut: '再分割版を開く',
@@ -1271,7 +1274,8 @@ window.__ModuleLoader__.load({
           })
           const payload = await response.json()
           if (payload.available === false) {
-            setRecutNote(payload.reason === 'no-engine' ? t('recutNoEngine') : t('recutNoModel'))
+            const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
+            setRecutNote(t(why[payload.reason] ?? 'recutNoModel'))
             return
           }
           if (!response.ok) throw new Error(payload.error || 'recut failed')

@@ -48,17 +48,20 @@ if (!MODELS) {
  * cannot run %1." Recording loads sherpa, so a re-cut could only ever run in an
  * engine that had never recorded anything.
  *
- * Loading ours at start-up fixes the order. It also means a segmentation model
- * downloaded later works without a restart, which is why this does not wait for
- * the model to be present; if the package is missing or broken the engine still
- * runs, and only the re-cut reports it.
+ * Loading ours at start-up fixes the order. It costs the DLL in every engine, so
+ * it only happens when the segmentation model is present; downloading the model
+ * later therefore needs a restart, which /recut reports by name instead of
+ * failing with a native-module error.
  */
+const ortWanted = segmentationAvailable(MODELS)
 let ortReady = false
-try {
-  loadPackage('onnxruntime-node')
-  ortReady = true
-} catch (error) {
-  console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)
+if (ortWanted) {
+  try {
+    loadPackage('onnxruntime-node')
+    ortReady = true
+  } catch (error) {
+    console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)
+  }
 }
 
 let segmenter = null
@@ -1169,7 +1172,10 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       if (!dir) return send(400, { error: 'no meeting' })
       if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'that meeting has no audio' })
       if (!segmentationAvailable(MODELS)) return send(200, { available: false, reason: 'no-model' })
-      if (!ortReady) return send(200, { available: false, reason: 'no-engine' })
+      // The package loads once at start-up, so a model that arrived afterwards
+      // cannot be served until the engine restarts; a package that failed to
+      // load is a different problem and says so.
+      if (!ortReady) return send(200, { available: false, reason: ortWanted ? 'no-engine' : 'restart' })
       try {
         const result = await runRecut(dir)
         return send(200, { available: true, ok: true, ...result })
