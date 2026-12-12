@@ -28,7 +28,7 @@ $SileroVad = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675
 $Embedding = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 $WhisperBin = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 $WhisperModel = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
-$Segmentation = 'https://huggingface.co/csukuangfj/pyannote-models/resolve/main/segmentation-3.0/model.onnx'
+$Segmentation = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx'
 
 function Get-File([string]$Url, [string]$Path, [string]$Label) {
   if (Test-Path $Path) {

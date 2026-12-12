@@ -10,9 +10,10 @@ const VAD = 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c
 const EMBEDDING = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx'
 const WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip'
 const WHISPER_MODEL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin'
-// pyannote segmentation-3.0, converted to ONNX by csukuangfj; the file carries
-// that provenance in its own metadata.
-const SEGMENTATION = 'https://huggingface.co/csukuangfj/pyannote-models/resolve/main/segmentation-3.0/model.onnx'
+// pyannote segmentation-3.0, exported to ONNX by the sherpa-onnx project. The
+// model file itself records csukuangfj/pyannote-models as its origin, but that
+// repository only holds the PyTorch weights; the .onnx lives in this export.
+const SEGMENTATION = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx'
 
 /** @param {string} models */
 export function modelStatus(models) {
