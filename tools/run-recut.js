@@ -60,7 +60,7 @@ console.log(
 )
 
 process.stderr.write('  re-transcribing ')
-const captions = transcribeSegments({
+const captions = await transcribeSegments({
   models,
   samples,
   segments,

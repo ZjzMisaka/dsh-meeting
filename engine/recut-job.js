@@ -116,8 +116,15 @@ export function createRecut(runtime) {
 
     state.recutting = true
     state.recutProgress = { phase: 'recut-segmenting', percent: 0 }
+    // The page refetches state on every status message, and a meeting has
+    // hundreds of segments but only about fifty distinct percentages, so only a
+    // change in the number is worth telling it about.
+    let lastPercent = -1
     const report = (phase, fraction) => {
-      state.recutProgress = { phase, percent: Math.max(1, Math.min(99, Math.round(fraction * 100))) }
+      const percent = Math.max(1, Math.min(99, Math.round(fraction * 100)))
+      state.recutProgress = { phase, percent }
+      if (percent === lastPercent) return
+      lastPercent = percent
       runtime.broadcast({
         type: 'status',
         status: state.status,
@@ -137,7 +144,7 @@ export function createRecut(runtime) {
         onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
       })
       const segments = buildSegments(regions, points)
-      const captions = transcribeSegments({
+      const captions = await transcribeSegments({
         models: runtime.models,
         samples,
         segments,

@@ -13,7 +13,16 @@
  * Pure: regions and change points are plain numbers, no model, no audio.
  */
 import assert from 'node:assert/strict'
-import { buildSegments, RECUT_DEFAULTS } from '../engine/lib/recut.js'
+import { buildSegments, transcribeSegments, RECUT_DEFAULTS } from '../engine/lib/recut.js'
+
+// A synchronous transcriber blocks the engine's only thread for the whole second
+// half of a re-cut; measured, /state stopped answering for 20 s at the phase
+// boundary and the page looked frozen. Keeping this async is what lets it yield.
+assert.equal(
+  transcribeSegments.constructor.name,
+  'AsyncFunction',
+  'transcribeSegments must stay async so it can yield between segments',
+)
 
 const region = (t0, t1) => ({ t0, t1 })
 const near = (actual, expected, message) =>

@@ -196,7 +196,7 @@ export function buildSegments(regions, changePoints, options = {}) {
  *          segments: Array<{t0: number, t1: number}>,
  *          language?: string, pinLanguage?: boolean, onProgress?: (fraction: number) => void}} options
  */
-export function transcribeSegments({
+export async function transcribeSegments({
   models,
   samples,
   segments,
@@ -212,6 +212,7 @@ export function transcribeSegments({
     const result = recognizer.transcribe(samples.subarray(from, to), language)
     if (!result.text) {
       onProgress((index + 1) / segments.length)
+      await new Promise(resolve => setImmediate(resolve))
       continue
     }
     captions.push({
@@ -223,6 +224,10 @@ export function transcribeSegments({
       lang: pinLanguage ? language : (normalizeLang(result.lang) ?? language),
     })
     onProgress((index + 1) / segments.length)
+    // Recognition is a blocking native call, and a whole meeting of them ran on
+    // the engine's only thread: /state could not answer for the entire second
+    // half of a re-cut, so the page sat at the phase boundary looking frozen.
+    await new Promise(resolve => setImmediate(resolve))
   }
   return captions
 }
