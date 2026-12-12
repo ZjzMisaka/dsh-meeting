@@ -1,18 +1,23 @@
 /**
- * Score the raw pyannote powerset against the human benchmark.
+ * Score the raw pyannote powerset against every human-labelled benchmark.
  *
  * sherpa's wrapper clusters first and hides the per-frame decision. Reading the
- * model directly gives, for every 10 s window, which of up to three local voices
+ * model directly gives, for each 10 s window, which of up to three local voices
  * is active per frame — overlap included. For "does this caption hold two
- * people" the absolute frame time does not matter: what matters is how the
- * speech inside a window covering the caption splits between voices.
+ * people" the absolute frame time does not matter; what matters is the temporal
+ * shape of the speech in a window covering the caption.
  *
- * The window is placed to cover the caption (centred when short, first and last
- * 10 s when long) and the worst split over those windows is kept.
+ * Two rules are compared:
+ *   share    — the second voice's share of all voice-time in the window
+ *   handover — the longest clean A-then-B switch, i.e. a turn change rather than
+ *              the rapid alternation produced by over-segmentation
  *
- * Usage: node tools/score-powerset.js <meeting-dir> <seg-model>
+ * Fixtures live in tools/benchmarks/split-judgements*.json; each names its
+ * meeting and the time offset its stored captions need.
+ *
+ * Usage: node tools/score-powerset.js <meetings-root> <seg-model>
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { readWav } from '../engine/lib/wav.js'
@@ -20,25 +25,25 @@ import { readWav } from '../engine/lib/wav.js'
 const require = createRequire(import.meta.url)
 const ort = require('onnxruntime-node')
 
-const [, , meetingDir, segModel] = process.argv
+const [, , meetingsRoot = 'meetings', segModel] = process.argv
 if (!segModel) {
-  console.error('usage: score-powerset.js <meeting-dir> <seg-model.onnx>')
+  console.error('usage: score-powerset.js <meetings-root> <seg-model.onnx>')
   process.exit(2)
 }
 const RATE = 16000
 const WINDOW = 10 * RATE
-const OFFSET = 0.55 // this recording predates the timeline fix
-const fixture = JSON.parse(readFileSync('tools/benchmarks/split-judgements.json', 'utf8'))
-const { samples } = readWav(join(meetingDir, 'audio.wav'))
+const FRAME_SECONDS = 0.017 // 589 frames over a 10 s window
+const ACTIVE = [[], [0], [1], [2], [0, 1], [0, 2], [1, 2]]
+
+const fixtures = readdirSync('tools/benchmarks')
+  .filter(name => /^split-judgements.*\.json$/.test(name))
+  .map(name => JSON.parse(readFileSync(join('tools/benchmarks', name), 'utf8')))
 
 const session = await ort.InferenceSession.create(segModel, { intraOpNumThreads: 4 })
 const inputName = session.inputNames[0]
 const outputName = session.outputNames[0]
 
-/** Which local voices are active in each frame, from the powerset argmax. */
-const ACTIVE = [[], [0], [1], [2], [0, 1], [0, 2], [1, 2]]
-
-async function voicesIn(startSample) {
+async function voicesIn(samples, startSample) {
   const buffer = new Float32Array(WINDOW)
   const available = Math.max(0, Math.min(WINDOW, samples.length - startSample))
   if (available > 0) buffer.set(samples.subarray(startSample, startSample + available))
@@ -47,7 +52,6 @@ async function voicesIn(startSample) {
   const frames = out.dims[out.dims.length - 2]
   const classes = out.dims[out.dims.length - 1]
   const counts = [0, 0, 0]
-  let speech = 0
   const sequence = []
   for (let f = 0; f < frames; f++) {
     let best = 0
@@ -58,14 +62,11 @@ async function voicesIn(startSample) {
     }
     const active = ACTIVE[best] ?? []
     if (active.length === 0) continue
-    speech += 1
     for (const voice of active) counts[voice] += 1
-    sequence.push(active.length === 1 ? active[0] : 3) // 3 marks overlap
+    sequence.push(active.length === 1 ? active[0] : 3)
   }
-  if (speech === 0) return { speech: 0, share: 0, counts, runs: 0, handover: 0 }
+  if (sequence.length === 0) return { speech: 0, share: 0, counts, handover: 0 }
 
-  // A turn change is one sustained handover; over-segmentation is rapid
-  // alternation. Runs say which one we are looking at.
   const runs = []
   for (const value of sequence) {
     if (runs.length === 0 || runs[runs.length - 1].voice !== value) runs.push({ voice: value, length: 1 })
@@ -78,40 +79,40 @@ async function voicesIn(startSample) {
     if (a.voice === 3 || b.voice === 3 || a.voice === b.voice) continue
     handover = Math.max(handover, Math.min(a.length, b.length))
   }
-
   const total = counts.reduce((sum, n) => sum + n, 0) || 1
   const sorted = [...counts].sort((x, y) => y - x)
-  return { speech, share: sorted[1] / total, counts, runs: runs.length, handover }
+  return { speech: sequence.length, share: sorted[1] / total, counts, handover }
 }
 
-function windowsFor(caption) {
-  const t0 = Math.max(0, caption.t0 - OFFSET)
-  const t1 = Math.max(t0 + 0.5, caption.t1 - OFFSET)
+function windowsFor(samples, t0, t1, offset) {
+  const from = Math.max(0, t0 - offset)
+  const to = Math.max(from + 0.5, t1 - offset)
   const ten = WINDOW / RATE
-  const limit = samples.length / RATE - ten
+  const limit = Math.max(0, samples.length / RATE - ten)
   const clamp = value => Math.max(0, Math.min(limit, value))
-  // The model's usable frames start a couple of seconds into a window, so a
-  // change close to the caption's start disappears if the window starts there.
-  // Offer several offsets and keep the clearest handover of the set.
-  const starts = [t0 - 4, t0 - 2, t0, (t0 + t1) / 2 - ten / 2, t1 - ten]
+  const starts = [from - 4, from - 2, from, (from + to) / 2 - ten / 2, to - ten]
   return [...new Set(starts.map(value => Number(clamp(value).toFixed(2))))]
 }
 
 const rows = []
-for (const caption of fixture.captions) {
-  let best = { share: 0, counts: [0, 0, 0], speech: 0, runs: 0, handover: 0 }
-  for (const start of windowsFor(caption)) {
-    const found = await voicesIn(Math.round(start * RATE))
-    // Keep the window that looks most like a real turn change, not merely the
-    // one with the most second-voice time.
-    if (found.handover > best.handover || (found.handover === best.handover && found.share > best.share)) best = found
+for (const fixture of fixtures) {
+  const { samples } = readWav(join(meetingsRoot, fixture.meeting, 'audio.wav'))
+  for (const caption of fixture.captions) {
+    // Start from null so a caption whose windows all look like one voice still
+    // reports that window's real counts instead of an untouched initialiser.
+    let best = null
+    for (const start of windowsFor(samples, caption.t0, caption.t1, fixture.offset ?? 0)) {
+      const found = await voicesIn(samples, Math.round(start * RATE))
+      if (!best || found.handover > best.handover || (found.handover === best.handover && found.share > best.share)) best = found
+    }
+    rows.push({ meeting: fixture.meeting, id: caption.id, truth: caption.mixed, ...best })
   }
-  rows.push({ id: caption.id, truth: caption.mixed, seconds: caption.seconds, ...best })
 }
 
-console.log('caption   truth   2nd share  runs  longest handover   voices A/B/C')
+console.log(`${fixtures.length} meetings, ${rows.length} captions, ${rows.filter(r => r.truth).length} mixed\n`)
 for (const row of rows) {
-  console.log(`${row.id}  ${row.truth ? 'mixed ' : 'single'}  ${(row.share * 100).toFixed(0).padStart(4)}%  ${String(row.runs).padStart(4)}  ${String(row.handover).padStart(4)} frames (${(row.handover * 0.017).toFixed(1)}s)   ${row.counts.join('/')}`)
+  const flag = row.truth === (row.handover >= 45) ? ' ' : 'X'
+  console.log(`${flag} ${row.meeting.slice(-6)} ${row.id}  ${row.truth ? 'mixed ' : 'single'}  share ${(row.share * 100).toFixed(0).padStart(4)}%  handover ${(row.handover * FRAME_SECONDS).toFixed(1).padStart(4)}s  ${row.counts.join('/')}`)
 }
 
 const evaluate = (label, rule) => {
@@ -125,16 +126,16 @@ const evaluate = (label, rule) => {
   }
   const precision = tp / Math.max(1, tp + fp)
   const recall = tp / Math.max(1, tp + fn)
-  console.log(`  ${label}  TP ${tp} FP ${fp} FN ${fn} TN ${tn}   precision ${(precision * 100).toFixed(0)}%  recall ${(recall * 100).toFixed(0)}%`)
+  console.log(`  ${label.padEnd(34)} TP ${tp} FP ${fp} FN ${fn} TN ${tn}   precision ${(precision * 100).toFixed(0)}%  recall ${(recall * 100).toFixed(0)}%`)
 }
 
-console.log('\nsecond-voice share alone:')
-for (const threshold of [0.25, 0.3, 0.35, 0.4]) evaluate(`share >= ${threshold}`, row => row.share >= threshold)
-
-console.log('\na sustained handover instead of a share:')
-for (const frames of [30, 45, 60, 90]) {
-  for (const share of [0.2, 0.25]) {
-    evaluate(`handover >= ${(frames * 0.017).toFixed(1)}s and share >= ${share}`,
-      row => row.handover >= frames && row.share >= share)
-  }
+console.log('\nshare only:')
+for (const threshold of [0.3, 0.4, 0.5]) evaluate(`share >= ${threshold}`, row => row.share >= threshold)
+console.log('\nsustained handover:')
+for (const seconds of [0.5, 1.0, 1.5, 2.0]) {
+  evaluate(`handover >= ${seconds}s`, row => row.handover * FRAME_SECONDS >= seconds)
+}
+console.log('\nhandover plus a second-voice share:')
+for (const seconds of [1.0, 1.5]) {
+  evaluate(`handover >= ${seconds}s and share >= 0.2`, row => row.handover * FRAME_SECONDS >= seconds && row.share >= 0.2)
 }

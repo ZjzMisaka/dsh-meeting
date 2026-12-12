@@ -1,0 +1,157 @@
+{
+  "meeting": "20261212-042558",
+  "offset": 0,
+  "judgedBy": "human, listening to exported clips",
+  "caveat": "Recorded after the timeline fix: stored t0/t1 align with audio.wav.",
+  "scope": "Every caption at or above 12 s.",
+  "counts": {
+    "judged": 16,
+    "mixed": 1
+  },
+  "captions": [
+    {
+      "id": "s0002",
+      "t0": 10.76,
+      "t1": 28.83,
+      "seconds": 18.07,
+      "text": "So we'll start with the apologies. And Im guess we had Hel. Everyone else sends be here, I think, So could I have a move, please, Andrew just, just before you did just before you do, I have to leave the meeting at 1,30 to attend a future proof meeting. So sorry about that. So my apologies.",
+      "mixed": true,
+      "note": ""
+    },
+    {
+      "id": "s0049",
+      "t0": 241.06,
+      "t1": 253.37,
+      "seconds": 12.31,
+      "text": "Perfect so just first a couple of slides, obviously justing off some data we're now receiving international national data on a weekly basis from the government and also from the airlines.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0050",
+      "t0": 253.73,
+      "t1": 268.06,
+      "seconds": 14.33,
+      "text": "So of no surprise, obviously, since COVID lockdown and international t restrictions were put in place, international visitor arrivals into New Zealand has been dropping it out at a very sharp break, we still do have airline connectivity, which I will go through.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0058",
+      "t0": 314.89,
+      "t1": 327.55,
+      "seconds": 12.66,
+      "text": "So the impact for us is a sector, again, the community all of this has been reported, but just to cover off in summary, we were already impacted through the loss of China group travel, we've started in the secondnd to last week of January.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0059",
+      "t0": 327.97,
+      "t1": 342.84,
+      "seconds": 14.87,
+      "text": "So with that, all of our international facing products, our hotels, our motels, our AirbnBs were immediately impacted by it because many of China group travel actually bitstone in the White Cu, they were our fourth largest international visit market.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0061",
+      "t0": 348.2,
+      "t1": 361.56,
+      "seconds": 13.36,
+      "text": "It does shut us down pretty much once international travel restrictions hit us and the visitor economy covers more than just the touristism operators again, will niche accommodation, It also known peak retail, hospitality, transport providers, our operators.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0065",
+      "t0": 386.15,
+      "t1": 398.78,
+      "seconds": 12.63,
+      "text": "Some have gone topic we call temporary or seasonal closure, so again we have a lot of seasonality in tourism, many who were close for winter have closed but those that potentially those forward, who suggested they go into hibernation.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0066",
+      "t0": 398.89,
+      "t1": 412.06,
+      "seconds": 13.17,
+      "text": "And so there' the quarantine Re closures, we've had a number of businesses, you know Hoitton is obviously one of the most public ones reported in the media, but again all our motels, hotels, retail, hospitality.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0086",
+      "t0": 527.05,
+      "t1": 540.03,
+      "seconds": 12.98,
+      "text": "Not that they are a tourism operator. but most of our, you know, popular destinations, I think a computer code, you know, they're actually managed by the department. and, and I just wonder.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0093",
+      "t0": 564.55,
+      "t1": 576.86,
+      "seconds": 12.31,
+      "text": "Review of tourism and it's only because they both actually contributed to national tourism out all strategy, so they are definitely part of it. We don't obviously have a lot of any national park, but we do still have a lot of ground state.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0094",
+      "t0": 577.22,
+      "t1": 589.47,
+      "seconds": 12.25,
+      "text": "In some of the around state in our region or obviously some out in our waterfalls and lake areas so again and all on our rivers Swt they've all be engaging in there as well because we did it obviously have some opportunities with do.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0100",
+      "t0": 624.39,
+      "t1": 636.44,
+      "seconds": 12.05,
+      "text": "Just one of the things I just wanted to check in with you on and that's we do have a presentation a little bit later for moment T and I see you also gave the important and that's really great who we reliant on a lot of the international,",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0102",
+      "t0": 638.47,
+      "t1": 651,
+      "seconds": 12.53,
+      "text": "I guess it's lucky for us in some ways that there's not that many whitepower operators that are relied on internationals, monetary territory Korea is probably one of them, perhaps our eyesight to a6 degree in 16 international pi.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0105",
+      "t0": 661.16,
+      "t1": 673.28,
+      "seconds": 12.12,
+      "text": "And so's only going to be the sports, the sports code, so I if we can try and get some of the international sporting events back up running as soon as possible, depending on travel restrictions they will be the main.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0106",
+      "t0": 674.73,
+      "t1": 687.16,
+      "seconds": 12.43,
+      "text": "But you are correct for pretty much most of our beans shop great and our operators in us talk to the domestic market and I still feel that again, the way up on expressway and the other work that teach being put forward for shovel ready.",
+      "mixed": false,
+      "note": ""
+    },
+    {
+      "id": "s0131",
+      "t0": 799.49,
+      "t1": 815.2,
+      "seconds": 15.71,
+      "text": "Look today I've also got Scott Kendall, my finance manager, so Scott will peel with a couple of finance slides and as most of what we have to talk about is and the real of finance are useful to having here.",
+      "mixed": false,
+      "note": ""
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "meeting": "20261211-234115",
+  "offset": 0.55,
   "source": "GitLab Unfiltered Product Marketing Meeting (weekly) 2021-06-28",
   "judgedBy": "human, listening to exported clips (2 s padding either side)",
   "caveat": "Recorded before the timeline fix: stored t0/t1 sit ~0.55 s late relative to audio.wav.",
