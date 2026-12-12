@@ -577,6 +577,17 @@ function emit(segment) {
     lang: lockedLanguage ?? String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
     at: Date.now(),
   }
+  // Keep the token times when they reconstruct the text exactly: they are what
+  // lets a caption be cut later without recognising it again. A recogniser that
+  // does not supply them (or supplies a different tokenisation) simply leaves
+  // the caption unsplittable instead of risking the text.
+  const tokens = result.raw && result.raw.tokens
+  const stamps = result.raw && result.raw.timestamps
+  if (Array.isArray(tokens) && Array.isArray(stamps) && tokens.length === stamps.length
+    && tokens.length > 1 && tokens.join('') === result.text) {
+    caption.tokens = tokens
+    caption.timestamps = stamps.map(value => Number(Number(value).toFixed(3)))
+  }
   state.captions.push(caption)
   if (state.captions.length > 5000) state.captions.shift()
   appendFileSync(join(state.dir, 'transcript.jsonl'), JSON.stringify(caption) + '\n')
