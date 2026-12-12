@@ -2,6 +2,17 @@
 // equal package.json's name; a mismatch leaves the sidebar entry unloadable.
 // HMR invalidates the old factory before it re-evaluates this bundle, so the
 // registration below must run again on every evaluation and must not be guarded.
+//
+// The file is layered, top to bottom:
+//   i18n      — the zh/en/ja dictionary, its style constants and small helpers
+//   transport — the shared /state store, its poller, its socket, the microphone
+//   page      — MeetingPage: state, derived data, effects, actions, view
+//   wiring    — the slot and locale registrations at the very bottom
+//
+// Contract with the engine, which listens on 127.0.0.1:41871 (PORT): a JSON
+// /state snapshot every 5 s plus a WebSocket push on /ingest that only triggers
+// an early refresh, so the page never depends on the socket being up. Every
+// other call goes out over fetch; the engine owns all meeting files on disk.
 window.__ModuleLoader__.load({
   id: 'dsh-meeting-plugin',
   factory(require) {
@@ -10,6 +21,7 @@ window.__ModuleLoader__.load({
     const PORT = 41871
     const NS = 'meeting'
 
+    // ── i18n ──
     /** UI copy; the active DSH locale selects the dictionary at render time. */
     const DICT = {
       zh: {
@@ -70,6 +82,7 @@ window.__ModuleLoader__.load({
         historyEmpty: '还没有保存的会议。',
         selectAll: '全选',
         selectNone: '取消全选',
+        selectMeeting: '选择这场会议',
         deleteSelected: '删除选中',
         deleteConfirm: '确认删除 {n} 场会议？会议目录会被永久删除。',
         confirm: '删除',
@@ -144,13 +157,10 @@ window.__ModuleLoader__.load({
         missingCore: '尚未安装语音识别模型',
         missingCoreHint: '请在设置页面下载（约 232 MB）。',
         diarizing: '分离说话人中…',
-        refining: 'Whisper 精修中…',
         refiningProgress: '精修中 {n}%',
         skipped: '未精修：{reason}',
         speaker: '发言人 {n}',
         segments: '{n} 段',
-        idle: '会议未开始',
-        engineDownPill: '会议引擎未启动',
         translatingPending: '翻译补全中 · 还剩 {n} 条',
         translatingFailed: '翻译失败 {n} 条',
         retryTranslate: '重试失败',
@@ -172,7 +182,6 @@ window.__ModuleLoader__.load({
         retranslateAlready: '已有重译任务在进行',
         engineOfflineHint:
           '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
-        translate: '译',
         overlayOn: '浮窗字幕已开启',
         engineLabel: '引擎 127.0.0.1:{port}',
         reasonOff: '精修已关闭',
@@ -238,6 +247,7 @@ window.__ModuleLoader__.load({
         historyEmpty: 'No saved meetings yet.',
         selectAll: 'Select all',
         selectNone: 'Clear selection',
+        selectMeeting: 'Select this meeting',
         deleteSelected: 'Delete selected',
         deleteConfirm: 'Delete {n} meetings? Their folders are removed permanently.',
         confirm: 'Delete',
@@ -314,13 +324,10 @@ window.__ModuleLoader__.load({
         missingCore: 'Speech recognition model is missing',
         missingCoreHint: 'Download it from Settings (about 232 MB).',
         diarizing: 'Separating speakers…',
-        refining: 'Refining with Whisper…',
         refiningProgress: 'Refining {n}%',
         skipped: 'Not refined: {reason}',
         speaker: 'Speaker {n}',
         segments: '{n} captions',
-        idle: 'No meeting yet',
-        engineDownPill: 'Engine is not running',
         translatingPending: 'Translating · {n} left',
         translatingFailed: '{n} translations failed',
         retryTranslate: 'Retry failed',
@@ -345,7 +352,6 @@ window.__ModuleLoader__.load({
         retranslateAlready: 'a retranslation is already running',
         engineOfflineHint:
           'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
-        translate: 'To',
         overlayOn: 'Floating captions on',
         engineLabel: 'Engine 127.0.0.1:{port}',
         reasonOff: 'refinement is off',
@@ -411,6 +417,7 @@ window.__ModuleLoader__.load({
         historyEmpty: '保存された会議はまだありません。',
         selectAll: 'すべて選択',
         selectNone: '選択を解除',
+        selectMeeting: 'この会議を選択',
         deleteSelected: '選択を削除',
         deleteConfirm: '{n} 件の会議を削除しますか？フォルダは完全に削除されます。',
         confirm: '削除',
@@ -485,13 +492,10 @@ window.__ModuleLoader__.load({
         missingCore: '音声認識モデルがありません',
         missingCoreHint: '設定ページからダウンロードしてください（約 232 MB）。',
         diarizing: '話者を分離中…',
-        refining: 'Whisper で精修中…',
         refiningProgress: '精修中 {n}%',
         skipped: '精修なし：{reason}',
         speaker: '話者 {n}',
         segments: '{n} 件',
-        idle: '会議は未開始',
-        engineDownPill: 'エンジンが起動していません',
         translatingPending: '翻訳を補完中 · 残り {n} 件',
         translatingFailed: '翻訳に失敗 {n} 件',
         retryTranslate: '失敗を再試行',
@@ -515,7 +519,6 @@ window.__ModuleLoader__.load({
         retranslateAlready: '再翻訳が実行中です',
         engineOfflineHint:
           'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
-        translate: '訳',
         overlayOn: 'フローティング字幕オン',
         engineLabel: 'エンジン 127.0.0.1:{port}',
         reasonOff: '精修がオフです',
@@ -525,6 +528,7 @@ window.__ModuleLoader__.load({
       },
     }
 
+    // ── styles and shared helpers ──
     const buttonStyle = {
       height: 28,
       padding: '0 12px',
@@ -535,10 +539,66 @@ window.__ModuleLoader__.load({
       background: 'transparent',
       color: 'inherit',
     }
-    const dotStyle = { width: 8, height: 8, borderRadius: 4, flex: '0 0 auto' }
+    /** The one 26 px control style used by every select and number field. */
+    const selectStyle = {
+      height: 26,
+      borderRadius: 7,
+      fontSize: 12,
+      colorScheme: 'dark',
+      background: 'rgba(255,255,255,.06)',
+      color: '#f2f3f5',
+      border: '1px solid rgba(255,255,255,.22)',
+    }
+    /** `<option>`s are painted by the OS, so they need the panel colours inline. */
+    const optionStyle = { background: '#1e222c', color: '#f2f3f5' }
+    /** Compact variant for the speaker menu. */
+    const smallButtonStyle = { height: 22, padding: '0 8px', borderRadius: 7, fontSize: 11 }
+    const ACCENT = 'var(--dsw-alias-accent, #4c6fff)'
+
+    /** The three languages the engine speaks; `short` labels the chips and tags. */
+    const LANGS = [
+      { code: 'zh', short: '中', name: '中文' },
+      { code: 'ja', short: '日', name: '日本語' },
+      { code: 'en', short: 'EN', name: 'English' },
+    ]
+    const LANG_TAGS = Object.fromEntries(LANGS.map(lang => [lang.code, lang.short]))
+    /** The shared `<datalist>` id behind the speaker rename field. */
+    const NAME_LIST_ID = 'speaker-names'
 
     const fallback = key => key
     const tr = props => (props && typeof props.t === 'function' ? props.t : fallback)
+
+    /** React key or DOM id in one `prefix-id` shape. */
+    const domKey = (prefix, value) => `${prefix}-${value}`
+
+    /** Minutes files carry `<a id="…"></a>` anchors next to their headings. */
+    const stripAnchors = text => String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+
+    /** GET a JSON resource; null when the engine refuses or does not answer. */
+    const getJson = async path => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { cache: 'no-store' })
+        if (!response.ok) return null
+        return await response.json()
+      } catch {
+        return null
+      }
+    }
+
+    /** POST a JSON body; the parsed answer, or null on a transport/non-2xx failure. */
+    const postAction = async (path, body) => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body === undefined ? {} : body),
+        })
+        if (!response.ok) return null
+        return await response.json()
+      } catch {
+        return null
+      }
+    }
 
     function fmtTime(seconds) {
       const m = Math.floor((seconds || 0) / 60)
@@ -546,6 +606,7 @@ window.__ModuleLoader__.load({
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
     }
 
+    // ── transport ──
     // One shared /state store for the whole page: the microphone keeper and the
     // meeting page subscribe to the same poller, requests never overlap, engine
     // broadcasts trigger an early refresh, and long meetings read their full
@@ -558,11 +619,14 @@ window.__ModuleLoader__.load({
       inFlight: false,
       timer: null,
       refreshTimer: null,
+      reconnectTimer: null,
       socket: null,
+      snapshot: '',
       fullDir: null,
       fullCaptions: [],
     }
 
+    /** Hand the current snapshot to every subscriber; one bad listener is isolated. */
     const engineNotify = () => {
       for (const listener of engineStore.listeners) {
         try {
@@ -580,11 +644,20 @@ window.__ModuleLoader__.load({
       return [...merged.values()]
     }
 
+    /** Poll `/state` once, merge the full transcript in, and notify subscribers. */
     const engineFetch = async () => {
       if (engineStore.inFlight) return
       engineStore.inFlight = true
       try {
-        const value = await (await fetch(`http://127.0.0.1:${PORT}/state`, { cache: 'no-store' })).json()
+        const response = await fetch(`http://127.0.0.1:${PORT}/state`, {
+          cache: 'no-store',
+          // A hung request must not latch `inFlight` forever and stop the poll.
+          signal: AbortSignal.timeout(4000),
+        })
+        // A live engine answering 4xx/5xx is not an unreachable engine, so keep
+        // the last good snapshot instead of blanking the page.
+        if (!response.ok) return
+        const value = await response.json()
         // Speaker labels live in the saved transcript, so a new revision invalidates the cache.
         if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
           engineStore.fullDir = null
@@ -595,7 +668,7 @@ window.__ModuleLoader__.load({
           engineStore.fullCaptions = []
         }
         // Re-read the full meeting once the recording stops.
-        if (engineStore.state && engineStore.state.status === 'recording' && value.status !== 'recording') {
+        if (engineStore.state.status === 'recording' && value.status !== 'recording') {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
@@ -614,11 +687,15 @@ window.__ModuleLoader__.load({
         }
         if (engineStore.fullDir === value.dir && engineStore.fullCaptions.length > 0) {
           value.captions = mergeCaptions(value.captions, engineStore.fullCaptions)
-          value.count = Math.max(value.count || 0, engineStore.fullCaptions.length)
         }
+        // An idle 5 s poll must not re-render the page: compare the snapshot first.
+        const snapshot = JSON.stringify(value)
+        if (snapshot === engineStore.snapshot) return
+        engineStore.snapshot = snapshot
         engineStore.state = value
       } catch {
         if (engineStore.state.status !== 'offline') {
+          engineStore.snapshot = ''
           engineStore.state = { status: 'offline', captions: [], count: 0 }
         }
       } finally {
@@ -627,6 +704,7 @@ window.__ModuleLoader__.load({
       engineNotify()
     }
 
+    /** Coalesce the socket bursts into one refresh at most every 250 ms. */
     const engineRefreshSoon = () => {
       if (engineStore.refreshTimer) return
       engineStore.refreshTimer = setTimeout(() => {
@@ -635,6 +713,7 @@ window.__ModuleLoader__.load({
       }, 250)
     }
 
+    /** Open the push socket; a close schedules exactly one stored reconnect. */
     const engineConnect = () => {
       if (engineStore.closed) return
       const SocketImpl = globalThis.WebSocket
@@ -643,7 +722,7 @@ window.__ModuleLoader__.load({
       try {
         socket = new SocketImpl(`ws://127.0.0.1:${PORT}/ingest`)
       } catch {
-        setTimeout(engineConnect, 2000)
+        engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
         return
       }
       engineStore.socket = socket
@@ -670,10 +749,11 @@ window.__ModuleLoader__.load({
       })
       socket.addEventListener('close', () => {
         if (engineStore.socket === socket) engineStore.socket = null
-        if (!engineStore.closed) setTimeout(engineConnect, 2000)
+        if (!engineStore.closed) engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
       })
     }
 
+    /** First subscriber starts the 5 s poll and the socket. */
     const engineStart = () => {
       if (engineStore.started) return
       engineStore.started = true
@@ -683,6 +763,7 @@ window.__ModuleLoader__.load({
       engineConnect()
     }
 
+    /** Last unsubscribe stops every timer, including a pending reconnect. */
     const engineStop = () => {
       engineStore.started = false
       engineStore.closed = true
@@ -690,12 +771,15 @@ window.__ModuleLoader__.load({
       engineStore.timer = null
       if (engineStore.refreshTimer) clearTimeout(engineStore.refreshTimer)
       engineStore.refreshTimer = null
+      if (engineStore.reconnectTimer) clearTimeout(engineStore.reconnectTimer)
+      engineStore.reconnectTimer = null
       try {
         engineStore.socket && engineStore.socket.close()
       } catch {}
       engineStore.socket = null
     }
 
+    /** Subscribe to the store; the returned function also stops the poller. */
     const engineSubscribe = listener => {
       engineStore.listeners.add(listener)
       engineStart()
@@ -706,12 +790,14 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** The engine snapshot, re-rendering the caller whenever a poll changes it. */
     function useEngine() {
       const [state, setState] = React.useState(engineStore.state)
       React.useEffect(() => engineSubscribe(setState), [])
       return state
     }
 
+    /** Start or stop the recording; the only fire-and-forget POST left. */
     function control(action) {
       return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
     }
@@ -736,11 +822,13 @@ window.__ModuleLoader__.load({
         let reconnects = 0
         let keepAlive = null
         let keepAliveGain = null
-        // REMOTE-AUDIO-BEGIN
+        // Set by startFallback: the audio element and the document own listeners
+        // that the disposer below has to remove again.
+        let detachAudio = null
+        // Optional second socket: the system audio of a remote meeting.
         const remotePort = engineStore.state.remoteMeeting === true ? engineStore.state.remoteAudioPort : null
         let remoteSocket = null
         let remoteTimer = null
-        // REMOTE-AUDIO-END
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
@@ -790,18 +878,16 @@ window.__ModuleLoader__.load({
         }
 
         const startFallback = async () => {
-          if (!stream || stream.getAudioTracks().length === 0) {
-            try {
-              stream && stream.getTracks().forEach(track => track.stop())
-            } catch {}
-            stream = await navigator.mediaDevices.getUserMedia(MIC)
-          }
           audio = new AudioContext({ sampleRate: 16000 })
           const resumeAudio = () => {
             if (audio && audio.state === 'suspended') void audio.resume()
           }
           document.addEventListener('visibilitychange', resumeAudio)
           audio.addEventListener('statechange', resumeAudio)
+          detachAudio = () => {
+            document.removeEventListener('visibilitychange', resumeAudio)
+            audio.removeEventListener('statechange', resumeAudio)
+          }
           resumeAudio()
           connect()
           const source = audio.createMediaStreamSource(stream)
@@ -888,7 +974,8 @@ window.__ModuleLoader__.load({
             node.onaudioprocess = event => push(event.inputBuffer.getChannelData(0))
           }
 
-          // REMOTE-AUDIO-BEGIN
+          // Mix the system-audio socket into the same worklet stream, so the
+          // engine receives one PCM track whether the meeting is local or remote.
           if (remotePort) {
             const connectRemote = () => {
               if (disposed) return
@@ -919,7 +1006,6 @@ window.__ModuleLoader__.load({
             }
             connectRemote()
           }
-          // REMOTE-AUDIO-END
 
           statsTimer = setInterval(() => {
             if (!socket || socket.readyState !== 1) return
@@ -964,14 +1050,13 @@ window.__ModuleLoader__.load({
         start().catch(error => console.error('[dsh-meeting] microphone unavailable:', error))
         return () => {
           disposed = true
+          if (detachAudio) detachAudio()
           if (reconnectTimer) clearTimeout(reconnectTimer)
           if (statsTimer) clearInterval(statsTimer)
-          // REMOTE-AUDIO-BEGIN
           try {
             remoteSocket && remoteSocket.close()
           } catch {}
           if (remoteTimer) clearTimeout(remoteTimer)
-          // REMOTE-AUDIO-END
           try {
             keepAlive && keepAlive.stop()
           } catch {}
@@ -1031,15 +1116,16 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ── page ──
+    /** The meeting panel: transcript, minutes, history and the settings dialog. */
     function MeetingPage(props) {
       const t = tr(props)
       const state = useEngine()
+      // ── session state ──
       const [tab, setTab] = React.useState('transcript')
       const [minutes, setMinutes] = React.useState(null)
       const [minutesHint, setMinutesHint] = React.useState('')
       const [settings, setSettings] = React.useState({
-        refine: true,
-        diarize: true,
         autoMinutes: true,
         refineMaxMinutes: 30,
         translateTo: [],
@@ -1067,6 +1153,9 @@ window.__ModuleLoader__.load({
       const [matchIndex, setMatchIndex] = React.useState(0)
       const listRef = React.useRef(null)
       const audioRef = React.useRef(null)
+      /** Pending `jump()` timers, cleared when the page goes away. */
+      const jumpTimers = React.useRef([])
+      // ── derived view data ──
       const recording = state.status === 'recording'
       const captions = viewing ? viewing.captions : state.captions || []
       // A re-cut is a meeting of its own, so the way back to the other version is
@@ -1082,8 +1171,25 @@ window.__ModuleLoader__.load({
       const speakerIds = [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort(
         (a, b) => a - b,
       )
-      // An engine from before the manual-separation change has no /diarize route.
-      const supportsDiarize = state.diarizationRev !== undefined
+      /**
+       * One scan per render instead of one per caption row: the first name given
+       * to a speaker, and how many captions that speaker owns.
+       */
+      const speakerIndex = new Map()
+      for (const caption of captions) {
+        if (caption.speaker == null) continue
+        const entry = speakerIndex.get(caption.speaker) ?? { name: '', count: 0 }
+        entry.count += 1
+        if (!entry.name && caption.speakerName) entry.name = caption.speakerName
+        speakerIndex.set(caption.speaker, entry)
+      }
+      const lookupSpeakerName = speaker => speakerIndex.get(speaker)?.name ?? ''
+      const speakerCountText = speaker => t('segments', { n: speakerIndex.get(speaker)?.count ?? 0 })
+      // An engine from before the manual-separation change has no /diarize route,
+      // and one built without the model reports diarization: false.
+      const supportsDiarize = state.diarizationRev !== undefined && state.diarization !== false
+      /** Whether the engine reports a downloaded model for `name`. */
+      const modelInstalled = name => state.models?.[name] === true
       /** Transcript search: one entry per occurrence, in reading order. */
       const query = search.trim().toLowerCase()
       const occurrences = []
@@ -1153,26 +1259,22 @@ window.__ModuleLoader__.load({
         return t('reasonFailed')
       }
 
+      // ── loaders ──
       const loadMinutes = React.useCallback(async () => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/minutes`, { cache: 'no-store' })
-          const value = await response.json()
-          setMinutes(value.minutes || '')
-          return value.minutes || ''
-        } catch {
-          setMinutes('')
-          return ''
-        }
+        const value = await getJson('/minutes')
+        const text = (value && value.minutes) || ''
+        setMinutes(text)
+        return text
       }, [])
 
+      // ── effects ──
       React.useEffect(() => {
-        fetch(`http://127.0.0.1:${PORT}/settings`, { cache: 'no-store' })
-          .then(response => response.json())
-          .then(value => setSettings(value))
-          .catch(() => {})
+        void getJson('/settings').then(value => {
+          if (value) setSettings(value)
+        })
       }, [])
 
-      // Keep the minutes tab live while auto-generation runs.
+      // The name book feeds the rename datalist; it is fetched once per page.
       React.useEffect(() => {
         void loadRegistry()
       }, [])
@@ -1181,6 +1283,7 @@ window.__ModuleLoader__.load({
         if (tab === 'history') void loadHistory()
       }, [tab])
 
+      // Keep the minutes tab live while auto-generation runs.
       React.useEffect(() => {
         if (tab !== 'minutes' || viewing) return undefined
         void loadMinutes()
@@ -1198,10 +1301,11 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (!query || occurrences.length === 0) return
-        const node = document.getElementById('mtg-' + occurrences[safeMatchIndex].id)
+        const node = document.getElementById(domKey('mtg', occurrences[safeMatchIndex].id))
         if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
       }, [matchIndex, query])
 
+      // ── actions ──
       const patchSettings = async patch => {
         setSettings(previous => ({ ...previous, ...patch }))
         try {
@@ -1270,26 +1374,36 @@ window.__ModuleLoader__.load({
           .catch(() => {})
       }
 
+      /** Scroll to a segment and flash it; the timers die with the page. */
       const jump = segmentId => {
         setTab('transcript')
         setHighlight(segmentId)
-        setTimeout(() => {
-          const node = document.getElementById('mtg-' + segmentId)
-          if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        }, 60)
-        setTimeout(() => setHighlight(null), 2200)
+        jumpTimers.current.push(
+          setTimeout(() => {
+            const node = document.getElementById(domKey('mtg', segmentId))
+            if (node && node.scrollIntoView) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          }, 60),
+          setTimeout(() => setHighlight(null), 2200),
+        )
       }
 
-      const writeClipboard = text => {
-        if (!text) return
-        if (navigator.clipboard) navigator.clipboard.writeText(text)
+      // A copy that fails (no permission, no clipboard API) stays silent, but it
+      // must not leave an unhandled rejection behind.
+      const writeClipboard = async text => {
+        if (!text || !navigator.clipboard) return false
+        try {
+          await navigator.clipboard.writeText(text)
+          return true
+        } catch {
+          return false
+        }
       }
 
-      const copyTranscript = () => writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
+      const copyTranscript = () => void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
 
       const copyMinutes = () => {
         const source = viewing ? viewing.minutes : minutes
-        writeClipboard(String(source || ''))
+        void writeClipboard(String(source || ''))
       }
 
       const stepMatch = delta => {
@@ -1364,7 +1478,9 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // A different meeting starts from a clean slate: no clip, no open refined rows.
       React.useEffect(() => {
+        setOpenRefined({})
         stopPlayback()
         return () => {
           const audio = audioRef.current
@@ -1377,24 +1493,21 @@ window.__ModuleLoader__.load({
         }
       }, [viewing && viewing.id, state.dir])
 
+      React.useEffect(() => {
+        const timers = jumpTimers.current
+        return () => {
+          for (const timer of timers) clearTimeout(timer)
+        }
+      }, [])
+
       const loadRegistry = async () => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/speakers/registry`, { cache: 'no-store' })
-          const value = await response.json()
-          setNameBook(value.names ?? [])
-        } catch {}
+        const value = await getJson('/speakers/registry')
+        if (value) setNameBook(value.names ?? [])
       }
 
       const removeName = async name => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/speakers/registry/remove`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name }),
-          })
-          const value = await response.json()
-          setNameBook(value.names ?? [])
-        } catch {}
+        const value = await postAction('/speakers/registry/remove', { name })
+        if (value) setNameBook(value.names ?? [])
       }
 
       const requestMinutes = async () => {
@@ -1435,7 +1548,7 @@ window.__ModuleLoader__.load({
             return
           }
           if (snapshot && snapshot.minutesGenerating) seenGenerating = true
-          const latest = targetId ? await refreshViewing(targetId) : await loadMinutes()
+          const latest = targetId ? await loadMeeting(targetId) : await loadMinutes()
           if (snapshot && !snapshot.minutesGenerating) {
             if (seenGenerating) return
             if (latest !== null && latest !== before) return
@@ -1448,20 +1561,14 @@ window.__ModuleLoader__.load({
 
       const commitRename = async () => {
         if (!renaming) return
-        try {
-          await fetch(`http://127.0.0.1:${PORT}/speakers/rename`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              id: viewing ? viewing.id : undefined,
-              speaker: renaming.speaker,
-              name: renaming.value,
-            }),
-          })
-        } catch {}
+        await postAction('/speakers/rename', {
+          id: viewing ? viewing.id : undefined,
+          speaker: renaming.speaker,
+          name: renaming.value,
+        })
         setRenaming(null)
         void loadRegistry()
-        if (viewing) void openMeeting(viewing.id)
+        if (viewing) void loadMeeting(viewing.id, { open: true })
       }
 
       /** Speaker separation is explicit: run it, re-run it, or delete the result. */
@@ -1481,7 +1588,8 @@ window.__ModuleLoader__.load({
               code = (await response.json()).error || ''
             } catch {}
             if (code === 'diarization-model-missing') setSpeakerNote(t('diarizeNoModel'))
-            else if (code === 'stop the meeting first') setSpeakerNote(t('stop'))
+            // The engine still answers with a sentence here; accept a code too.
+            else if (code === 'meeting-recording' || code === 'stop the meeting first') setSpeakerNote(t('stop'))
             else setSpeakerNote(t('diarizeFailed'))
           }
         } catch {
@@ -1492,14 +1600,8 @@ window.__ModuleLoader__.load({
       const deleteDiarization = async () => {
         setConfirmDiarizeDelete(false)
         setSpeakerMenu(null)
-        try {
-          await fetch(`http://127.0.0.1:${PORT}/diarize/delete`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
-          })
-        } catch {}
-        if (viewing) void refreshViewing(viewing.id)
+        await postAction('/diarize/delete', viewing ? { id: viewing.id } : {})
+        if (viewing) void loadMeeting(viewing.id)
       }
 
       /**
@@ -1517,17 +1619,26 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
-          const payload = await response.json()
+          // A refused re-cut carries the reason in the body, so a non-2xx answer
+          // is reported as a failure rather than parsed as a success.
+          if (!response.ok) {
+            setRecutNote(t('recutFailed'))
+            return
+          }
+          const payload = await response.json().catch(() => ({}))
           if (payload.available === false) {
             const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
             setRecutNote(t(why[payload.reason] ?? 'recutNoModel'))
             return
           }
-          if (!response.ok) throw new Error(payload.error || 'recut failed')
+          if (!payload.id) {
+            setRecutNote(t('recutFailed'))
+            return
+          }
           setRecutNote(t('recutDone', { id: payload.id }))
           void loadHistory()
           // Show the result rather than leaving the user to find it in history.
-          void refreshViewing(payload.id)
+          void loadMeeting(payload.id)
         } catch {
           setRecutNote(t('recutFailed'))
         }
@@ -1535,49 +1646,27 @@ window.__ModuleLoader__.load({
 
       const assignSpeaker = async (captionId, speaker) => {
         setSpeakerMenu(null)
-        try {
-          await fetch(`http://127.0.0.1:${PORT}/speakers/assign`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...(viewing ? { id: viewing.id } : {}), captionId, speaker }),
-          })
-        } catch {}
-        if (viewing) void refreshViewing(viewing.id)
+        await postAction('/speakers/assign', { ...(viewing ? { id: viewing.id } : {}), captionId, speaker })
+        if (viewing) void loadMeeting(viewing.id)
       }
 
       const mergeSpeaker = async (from, to) => {
         setSpeakerMenu(null)
-        try {
-          await fetch(`http://127.0.0.1:${PORT}/speakers/merge`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...(viewing ? { id: viewing.id } : {}), from, to }),
-          })
-        } catch {}
-        if (viewing) void refreshViewing(viewing.id)
+        await postAction('/speakers/merge', { ...(viewing ? { id: viewing.id } : {}), from, to })
+        if (viewing) void loadMeeting(viewing.id)
       }
-
-      const speakerName = speaker => {
-        const found = captions.find(caption => caption.speaker === speaker && caption.speakerName)
-        return found ? found.speakerName : ''
-      }
-
-      const speakerCountText = speaker =>
-        t('segments', {
-          n: captions.filter(caption => caption.speaker === speaker).length,
-        })
 
       const loadHistory = async () => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings`, { cache: 'no-store' })
-          const value = await response.json()
-          setHistory(value.meetings ?? [])
-        } catch {
-          setHistory([])
-        }
+        const value = await getJson('/meetings')
+        setHistory(value ? (value.meetings ?? []) : [])
       }
 
-      const refreshViewing = async id => {
+      /**
+       * Load one saved meeting into `viewing`. `open` also switches to the
+       * transcript tab; the return value is its minutes, so a caller can wait
+       * for the text to change.
+       */
+      const loadMeeting = async (id, options = {}) => {
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
             cache: 'no-store',
@@ -1588,10 +1677,10 @@ window.__ModuleLoader__.load({
             id,
             captions: value.captions ?? [],
             minutes: value.minutes ?? '',
-            speakers: value.speakers ?? null,
             recutOf: (value.meeting && value.meeting.recutOf) || null,
           }
           setViewing(next)
+          if (options.open === true) setTab('transcript')
           return next.minutes
         } catch {
           return null
@@ -1600,16 +1689,16 @@ window.__ModuleLoader__.load({
 
       // A finished separation or a manual speaker edit changes the saved meeting too.
       React.useEffect(() => {
-        if (viewing) void refreshViewing(viewing.id)
+        if (viewing) void loadMeeting(viewing.id)
       }, [state.diarizationRev])
 
       // While a viewed meeting generates minutes, keep refreshing until it finishes.
       React.useEffect(() => {
         if (tab !== 'minutes' || !viewing) return undefined
-        void refreshViewing(viewing.id)
+        void loadMeeting(viewing.id)
         if (!state.minutesGenerating) return undefined
         const id = setInterval(() => {
-          void refreshViewing(viewing.id)
+          void loadMeeting(viewing.id)
         }, 2000)
         return () => clearInterval(id)
       }, [tab, viewing && viewing.id, state.minutesGenerating])
@@ -1619,36 +1708,13 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!viewing || !retranslate) return
         if (retranslate.meetingId !== viewing.id) return
-        void refreshViewing(viewing.id)
+        void loadMeeting(viewing.id)
       }, [retranslate && retranslate.rev, retranslate && retranslate.active, viewing && viewing.id])
-
-      const openMeeting = async id => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}`, {
-            cache: 'no-store',
-          })
-          if (!response.ok) return
-          const value = await response.json()
-          setViewing({
-            id,
-            captions: value.captions ?? [],
-            minutes: value.minutes ?? '',
-            speakers: value.speakers ?? null,
-          })
-          setTab('transcript')
-        } catch {}
-      }
 
       const deleteSelected = async () => {
         const ids = Object.keys(selected).filter(id => selected[id])
         if (ids.length === 0) return
-        try {
-          await fetch(`http://127.0.0.1:${PORT}/meetings/delete`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ids }),
-          })
-        } catch {}
+        await postAction('/meetings/delete', { ids })
         setSelected({})
         setConfirming(false)
         if (viewing && ids.includes(viewing.id)) setViewing(null)
@@ -1672,16 +1738,18 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Settings dialog: five tabs over the engine settings; every change POSTs. */
       const renderSettings = () => {
-        const models = state.models || { core: false, diarization: false, whisper: false }
         const progress =
           state.download && state.download.active
             ? state.download.total > 0
               ? Math.round((state.download.received / state.download.total) * 100) + '%'
               : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB'
             : null
-        const row = (key, label, size) =>
-          h(
+        /** One row of the model list: name, installed state, download button. */
+        const modelRow = (key, label, size) => {
+          const installed = modelInstalled(key)
+          return h(
             'div',
             {
               style: {
@@ -1695,10 +1763,10 @@ window.__ModuleLoader__.load({
             h('span', { style: { flex: 1 } }, label),
             h(
               'span',
-              { style: { fontSize: 12, color: models[key] ? '#86efac' : '#fbbf24' } },
-              models[key] ? t('installed') : t('missing'),
+              { style: { fontSize: 12, color: installed ? '#86efac' : '#fbbf24' } },
+              installed ? t('installed') : t('missing'),
             ),
-            models[key]
+            installed
               ? null
               : h(
                   'button',
@@ -1712,6 +1780,7 @@ window.__ModuleLoader__.load({
                   `${t('download')} ${size}`,
                 ),
           )
+        }
         const section = label => h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 6px' } }, label)
         const field = (label, control) =>
           h(
@@ -1720,6 +1789,11 @@ window.__ModuleLoader__.load({
             h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, label),
             control,
           )
+        /** The auto option plus one entry per supported language. */
+        const languageOptions = autoLabel => [
+          h('option', { key: 'auto', value: 'auto', style: optionStyle }, autoLabel),
+          ...LANGS.map(lang => h('option', { key: lang.code, value: lang.code, style: optionStyle }, lang.name)),
+        ]
         /**
          * A number field. `commitOnBlur` is for values that are typed digit by
          * digit: saving on every keystroke would send "1" and clamp it back,
@@ -1734,17 +1808,9 @@ window.__ModuleLoader__.load({
             ...(commitOnBlur
               ? { defaultValue: value, onBlur: event => onchange(Number(event.target.value)) }
               : { value, onChange: event => onchange(Number(event.target.value)) }),
-            style: {
-              width: 78,
-              height: 26,
-              borderRadius: 7,
-              fontSize: 12,
-              background: 'rgba(255,255,255,.06)',
-              color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.22)',
-            },
+            style: { ...selectStyle, width: 78 },
           })
-        const tabButton = (id, label) =>
+        const settingsTabButton = (id, label) =>
           h(
             'button',
             {
@@ -1756,7 +1822,7 @@ window.__ModuleLoader__.load({
                 border: 'none',
                 borderRadius: 0,
                 padding: '5px 10px',
-                borderBottom: '2px solid ' + (settingsTab === id ? '#4c6fff' : 'transparent'),
+                borderBottom: `2px solid ${settingsTab === id ? ACCENT : 'transparent'}`,
                 fontWeight: settingsTab === id ? 600 : 400,
                 opacity: settingsTab === id ? 1 : 0.7,
               },
@@ -1797,22 +1863,29 @@ window.__ModuleLoader__.load({
               role: 'dialog',
               'aria-modal': 'true',
               'aria-label': t('settings'),
+              onKeyDown: event => {
+                if (event.key === 'Escape') setShowSettings(false)
+              },
             },
             h(
               'div',
               { style: { display: 'flex', alignItems: 'center', padding: '14px 20px 6px' } },
               h('span', { style: { fontWeight: 600, fontSize: 15 } }, t('settings')),
               h('span', { style: { flex: 1 } }),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => setShowSettings(false) }, t('close')),
+              h(
+                'button',
+                { type: 'button', style: buttonStyle, autoFocus: true, onClick: () => setShowSettings(false) },
+                t('close'),
+              ),
             ),
             h(
               'div',
               { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
-              tabButton('models', t('tabModels')),
-              tabButton('minutes', t('tabMinutes')),
-              tabButton('translate', t('tabTranslate')),
-              tabButton('speakers', t('tabSpeakers')),
-              tabButton('overlay', t('tabOverlay')),
+              settingsTabButton('models', t('tabModels')),
+              settingsTabButton('minutes', t('tabMinutes')),
+              settingsTabButton('translate', t('tabTranslate')),
+              settingsTabButton('speakers', t('tabSpeakers')),
+              settingsTabButton('overlay', t('tabOverlay')),
             ),
             h(
               'div',
@@ -1823,15 +1896,15 @@ window.__ModuleLoader__.load({
                     React.Fragment,
                     null,
                     section(t('modelsTitle')),
-                    row('core', t('modelCore'), '232 MB'),
-                    row('diarization', t('modelDiarization'), '34 MB'),
-                    row('segmentation', t('modelSegmentation'), '6 MB'),
-                    row('whisper', t('modelWhisper'), '570 MB'),
+                    modelRow('core', t('modelCore'), '232 MB'),
+                    modelRow('diarization', t('modelDiarization'), '34 MB'),
+                    modelRow('segmentation', t('modelSegmentation'), '6 MB'),
+                    modelRow('whisper', t('modelWhisper'), '570 MB'),
                     progress !== null
                       ? h(
                           'div',
                           { style: { fontSize: 12, marginTop: 8 } },
-                          t('downloading') + ' ' + (state.download.label || '') + ' ' + progress,
+                          `${t('downloading')} ${state.download.label || ''} ${progress}`,
                         )
                       : null,
                     downloadNote
@@ -1845,24 +1918,9 @@ window.__ModuleLoader__.load({
                         {
                           value: settings.meetingLanguage || 'auto',
                           onChange: event => void patchSettings({ meetingLanguage: event.target.value }),
-                          style: {
-                            height: 26,
-                            borderRadius: 7,
-                            fontSize: 12,
-                            colorScheme: 'dark',
-                            background: 'rgba(255,255,255,.06)',
-                            color: '#f2f3f5',
-                            border: '1px solid rgba(255,255,255,.22)',
-                          },
+                          style: selectStyle,
                         },
-                        h(
-                          'option',
-                          { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } },
-                          t('meetingLanguageAuto'),
-                        ),
-                        h('option', { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } }, '中文'),
-                        h('option', { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } }, '日本語'),
-                        h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
+                        languageOptions(t('meetingLanguageAuto')),
                       ),
                     ),
                     section(t('behavior')),
@@ -1915,32 +1973,9 @@ window.__ModuleLoader__.load({
                         {
                           value: settings.minutesLanguage || 'auto',
                           onChange: event => void patchSettings({ minutesLanguage: event.target.value }),
-                          style: {
-                            height: 26,
-                            borderRadius: 7,
-                            fontSize: 12,
-                            colorScheme: 'dark',
-                            background: 'rgba(255,255,255,.06)',
-                            color: '#f2f3f5',
-                            border: '1px solid rgba(255,255,255,.22)',
-                          },
+                          style: selectStyle,
                         },
-                        h(
-                          'option',
-                          { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } },
-                          t('autoLanguage'),
-                        ),
-                        h(
-                          'option',
-                          { value: 'zh', style: { background: '#1e222c', color: '#f2f3f5' } },
-                          '\u4e2d\u6587',
-                        ),
-                        h(
-                          'option',
-                          { value: 'ja', style: { background: '#1e222c', color: '#f2f3f5' } },
-                          '\u65e5\u672c\u8a9e',
-                        ),
-                        h('option', { value: 'en', style: { background: '#1e222c', color: '#f2f3f5' } }, 'English'),
+                        languageOptions(t('autoLanguage')),
                       ),
                     ),
                     state.llmRoutes && state.llmRoutes.length > 0
@@ -1996,27 +2031,21 @@ window.__ModuleLoader__.load({
                     h(
                       'div',
                       { style: { display: 'flex', gap: 6 } },
-                      ...[
-                        ['zh', '\u4e2d'],
-                        ['ja', '\u65e5'],
-                        ['en', 'EN'],
-                      ].map(([lang, label]) =>
+                      ...LANGS.map(lang =>
                         h(
                           'button',
                           {
-                            key: lang,
+                            key: lang.code,
                             type: 'button',
-                            onClick: () => toggleTarget(lang),
+                            onClick: () => toggleTarget(lang.code),
                             style: {
                               ...buttonStyle,
                               minWidth: 40,
-                              border:
-                                '1px solid ' +
-                                (targets.includes(lang) ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
-                              background: targets.includes(lang) ? 'rgba(76,111,255,.18)' : 'transparent',
+                              border: `1px solid ${targets.includes(lang.code) ? ACCENT : 'rgba(127,127,127,.3)'}`,
+                              background: targets.includes(lang.code) ? 'rgba(76,111,255,.18)' : 'transparent',
                             },
                           },
-                          label,
+                          lang.short,
                         ),
                       ),
                     ),
@@ -2140,7 +2169,7 @@ window.__ModuleLoader__.load({
                           h(
                             'div',
                             {
-                              key: 'sp-' + speaker,
+                              key: domKey('sp', speaker),
                               style: {
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2152,7 +2181,7 @@ window.__ModuleLoader__.load({
                             h(
                               'span',
                               { style: { minWidth: 96 } },
-                              speakerName(speaker) || t('speaker', { n: speaker }),
+                              lookupSpeakerName(speaker) || t('speaker', { n: speaker }),
                             ),
                             h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                             h('span', { style: { flex: 1 } }),
@@ -2165,20 +2194,12 @@ window.__ModuleLoader__.load({
                                       const target = Number(event.target.value)
                                       if (target > 0) void mergeSpeaker(speaker, target)
                                     },
-                                    style: {
-                                      height: 24,
-                                      borderRadius: 7,
-                                      fontSize: 11,
-                                      colorScheme: 'dark',
-                                      background: 'rgba(255,255,255,.06)',
-                                      color: '#f2f3f5',
-                                      border: '1px solid rgba(255,255,255,.22)',
-                                    },
+                                    style: { ...selectStyle, height: 24, fontSize: 11 },
                                   },
                                   h(
                                     'option',
                                     { value: '', style: { background: '#1e222c' } },
-                                    t('speakerMerge', { name: speakerName(speaker) || speaker }),
+                                    t('speakerMerge', { name: lookupSpeakerName(speaker) || speaker }),
                                   ),
                                   speakerIds
                                     .filter(other => other !== speaker)
@@ -2224,6 +2245,7 @@ window.__ModuleLoader__.load({
                                 {
                                   type: 'button',
                                   title: t('removeName'),
+                                  'aria-label': t('removeName'),
                                   onClick: () => void removeName(name),
                                   style: {
                                     border: 'none',
@@ -2235,7 +2257,7 @@ window.__ModuleLoader__.load({
                                     padding: 0,
                                   },
                                 },
-                                '\u00d7',
+                                '×',
                               ),
                             ),
                           ),
@@ -2247,6 +2269,7 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /** Model picker over the routes the host advertises; `key` is the setting name. */
       const modelSelect = (value, key) =>
         h(
           'select',
@@ -2254,25 +2277,16 @@ window.__ModuleLoader__.load({
             value,
             onChange: event => void patchSettings({ [key]: event.target.value }),
             title: t(key),
-            style: {
-              height: 26,
-              borderRadius: 7,
-              fontSize: 12,
-              maxWidth: 160,
-              colorScheme: 'dark',
-              background: 'rgba(255,255,255,.06)',
-              color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.22)',
-            },
+            style: { ...selectStyle, maxWidth: 160 },
           },
-          h('option', { value: 'auto', style: { background: '#1e222c', color: '#f2f3f5' } }, t('autoModel')),
-          state.llmRoutes.map(item =>
+          h('option', { value: 'auto', style: optionStyle }, t('autoModel')),
+          (state.llmRoutes || []).map(item =>
             h(
               'option',
               {
                 key: `${item.provider}|${item.model}`,
                 value: `${item.provider}|${item.model}`,
-                style: { background: '#1e222c', color: '#f2f3f5' },
+                style: optionStyle,
               },
               item.name || item.model,
             ),
@@ -2287,6 +2301,7 @@ window.__ModuleLoader__.load({
         ['max', 'effortMax'],
       ]
 
+      /** Reasoning-level picker; the same five levels for every model. */
       const effortSelect = (value, key) =>
         h(
           'select',
@@ -2294,16 +2309,7 @@ window.__ModuleLoader__.load({
             value,
             onChange: event => void patchSettings({ [key]: event.target.value }),
             title: t(key),
-            style: {
-              height: 26,
-              borderRadius: 7,
-              fontSize: 12,
-              maxWidth: 160,
-              colorScheme: 'dark',
-              background: 'rgba(255,255,255,.06)',
-              color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.22)',
-            },
+            style: { ...selectStyle, maxWidth: 160 },
           },
           EFFORT_LEVELS.map(([level, label]) =>
             h(
@@ -2311,7 +2317,7 @@ window.__ModuleLoader__.load({
               {
                 key: level,
                 value: level,
-                style: { background: '#1e222c', color: '#f2f3f5' },
+                style: optionStyle,
               },
               t(label),
             ),
@@ -2334,6 +2340,7 @@ window.__ModuleLoader__.load({
 
       const CONTEXT_LEVELS = [0, 1, 2, 3, 4, 5]
 
+      /** How many preceding captions go along as translation context. */
       const contextSelect = (value, key) =>
         h(
           'select',
@@ -2341,16 +2348,7 @@ window.__ModuleLoader__.load({
             value: String(value),
             onChange: event => void patchSettings({ [key]: Number(event.target.value) }),
             title: t(key),
-            style: {
-              height: 26,
-              borderRadius: 7,
-              fontSize: 12,
-              maxWidth: 160,
-              colorScheme: 'dark',
-              background: 'rgba(255,255,255,.06)',
-              color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.22)',
-            },
+            style: { ...selectStyle, maxWidth: 160 },
           },
           CONTEXT_LEVELS.map(n =>
             h(
@@ -2358,7 +2356,7 @@ window.__ModuleLoader__.load({
               {
                 key: n,
                 value: String(n),
-                style: { background: '#1e222c', color: '#f2f3f5' },
+                style: optionStyle,
               },
               n === 0 ? t('contextOff') : t('contextLines', { n }),
             ),
@@ -2379,7 +2377,8 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: 3 } }, hint),
         )
 
-      const tabButton = (label, key) => {
+      /** One tab of the page toolbar (transcript / minutes / history). */
+      const pageTabButton = (label, key) => {
         const active = tab === key
         return h(
           'button',
@@ -2389,7 +2388,7 @@ window.__ModuleLoader__.load({
             onClick: () => setTab(key),
             style: {
               ...buttonStyle,
-              border: '1px solid ' + (active ? 'var(--dsw-alias-accent, #4c6fff)' : 'rgba(127,127,127,.3)'),
+              border: `1px solid ${active ? ACCENT : 'rgba(127,127,127,.3)'}`,
               background: active ? 'rgba(76,111,255,.14)' : 'transparent',
               fontWeight: active ? 600 : 400,
             },
@@ -2398,6 +2397,10 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /**
+       * One toolbar/menu button. `size: 'small'` is the speaker-menu variant;
+       * `ariaLabel` is for glyph-only labels, where `title` is not announced.
+       */
       const actionButton = (label, onClick, options = {}) =>
         h(
           'button',
@@ -2406,18 +2409,22 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick,
             disabled: options.disabled === true,
-            title: options.title,
+            title: options.title ?? options.ariaLabel,
+            'aria-label': options.ariaLabel,
             style: {
               ...buttonStyle,
+              ...(options.size === 'small' ? smallButtonStyle : null),
               ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
             },
           },
           label,
         )
 
+      const smallButton = (label, onClick, key) => actionButton(label, onClick, { key, size: 'small' })
+
       /** Minutes belong to the meeting on screen, not only to the live one. */
       const refreshMinutes = () => {
-        if (viewing) void refreshViewing(viewing.id)
+        if (viewing) void loadMeeting(viewing.id)
         else void loadMinutes()
       }
 
@@ -2427,7 +2434,7 @@ window.__ModuleLoader__.load({
         const buttons = []
         if (tab === 'transcript') {
           const busy = state.diarizing || state.refining
-          const canDiarize = !recording && supportsDiarize && state.diarization !== false && !busy
+          const canDiarize = !recording && supportsDiarize && !busy
           const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
           if (canDiarize) {
             buttons.push(
@@ -2670,14 +2677,22 @@ window.__ModuleLoader__.load({
               flexWrap: 'wrap',
             },
           },
-          h('span', { style: { ...dotStyle, background: recording ? '#22c55e' : '#94a3b8' } }),
+          h('span', {
+            style: {
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              flex: '0 0 auto',
+              background: recording ? '#22c55e' : '#94a3b8',
+            },
+          }),
           h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
           h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
           viewing
             ? h(
                 React.Fragment,
                 null,
-                h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('viewingHistory') + ' ' + viewing.id),
+                h('span', { style: { fontSize: 12, opacity: 0.75 } }, `${t('viewingHistory')} ${viewing.id}`),
                 h(
                   'button',
                   { type: 'button', style: buttonStyle, onClick: () => setViewing(null) },
@@ -2692,7 +2707,7 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   style: buttonStyle,
                   title: t('recutHint'),
-                  onClick: () => void refreshViewing(recutPair.id),
+                  onClick: () => void loadMeeting(recutPair.id),
                 },
                 recutPair.label,
               )
@@ -2701,9 +2716,9 @@ window.__ModuleLoader__.load({
             ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
             : null,
           divider(),
-          tabButton(t('transcript'), 'transcript'),
-          tabButton(t('minutes'), 'minutes'),
-          tabButton(t('history'), 'history'),
+          pageTabButton(t('transcript'), 'transcript'),
+          pageTabButton(t('minutes'), 'minutes'),
+          pageTabButton(t('history'), 'history'),
           h('span', { style: { flex: 1 } }),
           h(
             'label',
@@ -2730,7 +2745,7 @@ window.__ModuleLoader__.load({
               title: t('settings'),
               onClick: () => setShowSettings(true),
             },
-            '\u2699 ' + t('settings'),
+            `⚙ ${t('settings')}`,
           ),
         ),
         // Second row: what you can do with the meeting on screen (search + actions).
@@ -2782,10 +2797,26 @@ window.__ModuleLoader__.load({
                           occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
                         )
                       : null,
-                    query ? actionButton('\u25c0', () => stepMatch(-1), { key: 'prev', title: t('searchPrev') }) : null,
-                    query ? actionButton('\u25b6', () => stepMatch(1), { key: 'next', title: t('searchNext') }) : null,
                     query
-                      ? actionButton('\u00d7', () => updateSearch(''), { key: 'clear', title: t('searchClear') })
+                      ? actionButton('◀', () => stepMatch(-1), {
+                          key: 'prev',
+                          title: t('searchPrev'),
+                          ariaLabel: t('searchPrev'),
+                        })
+                      : null,
+                    query
+                      ? actionButton('▶', () => stepMatch(1), {
+                          key: 'next',
+                          title: t('searchNext'),
+                          ariaLabel: t('searchNext'),
+                        })
+                      : null,
+                    query
+                      ? actionButton('×', () => updateSearch(''), {
+                          key: 'clear',
+                          title: t('searchClear'),
+                          ariaLabel: t('searchClear'),
+                        })
                       : null,
                   )
                 : null,
@@ -2795,7 +2826,7 @@ window.__ModuleLoader__.load({
             )
           : null,
         renderStatusStrip(),
-        state.models && !state.models.core
+        state.models && !modelInstalled('core')
           ? h(
               'div',
               {
@@ -2817,7 +2848,7 @@ window.__ModuleLoader__.load({
           : null,
         h(
           'datalist',
-          { id: 'speaker-names' },
+          { id: NAME_LIST_ID },
           nameBook.map(name => h('option', { key: name, value: name })),
         ),
         h(
@@ -2855,22 +2886,20 @@ window.__ModuleLoader__.load({
         ),
       )
 
+      /** The translations of one caption, tagged and in a stable language order. */
       function translationLines(caption) {
-        const map =
-          caption.translations ||
-          (caption.translation ? { [caption.translationLang || 'zh']: caption.translation } : {})
-        const tags = { zh: '中', ja: '日', en: 'EN' }
-        const order = ['zh', 'ja', 'en']
+        const map = caption.translations || {}
+        const order = LANGS.map(lang => lang.code)
         return Object.keys(map)
           .sort((a, b) => order.indexOf(a) - order.indexOf(b))
           .map(lang =>
             h(
               'div',
               {
-                key: 't-' + lang,
+                key: domKey('t', lang),
                 style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
               },
-              h('span', { style: { opacity: 0.65, marginRight: 4 } }, tags[lang] || lang),
+              h('span', { style: { opacity: 0.65, marginRight: 4 } }, LANG_TAGS[lang] || lang),
               map[lang],
             ),
           )
@@ -2891,7 +2920,7 @@ window.__ModuleLoader__.load({
             h(
               'mark',
               {
-                key: 'm-' + key++,
+                key: domKey('m', key++),
                 style: { background: 'rgba(250,204,21,.38)', color: 'inherit', borderRadius: 3, padding: '0 1px' },
               },
               value.slice(at, at + query.length),
@@ -2905,6 +2934,7 @@ window.__ModuleLoader__.load({
         return parts
       }
 
+      /** The caption list, or the reason there is none. */
       function renderTranscript() {
         if (captions.length === 0) {
           return h(
@@ -2918,7 +2948,7 @@ window.__ModuleLoader__.load({
             'div',
             {
               key: caption.id,
-              id: 'mtg-' + caption.id,
+              id: domKey('mtg', caption.id),
               style: {
                 display: 'flex',
                 gap: 10,
@@ -2939,6 +2969,7 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 title: playingId === caption.id ? t('stopClip') : t('playClip'),
+                'aria-label': playingId === caption.id ? t('stopClip') : t('playClip'),
                 onClick: () => playCaption(caption),
                 style: {
                   flex: '0 0 auto',
@@ -2956,7 +2987,7 @@ window.__ModuleLoader__.load({
                   opacity: playingId === caption.id ? 0.95 : 0.55,
                 },
               },
-              h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '\u25a0' : '\u25b6'),
+              h('span', { style: { fontSize: 9, opacity: 0.8 } }, playingId === caption.id ? '■' : '▶'),
               fmtTime(caption.t0),
             ),
             h(
@@ -2968,7 +2999,7 @@ window.__ModuleLoader__.load({
               ? renaming && renaming.id === caption.id
                 ? h('input', {
                     autoFocus: true,
-                    list: 'speaker-names',
+                    list: NAME_LIST_ID,
                     value: renaming.value,
                     placeholder: t('speakerPlaceholder'),
                     onChange: event => setRenaming({ ...renaming, value: event.target.value }),
@@ -2995,11 +3026,14 @@ window.__ModuleLoader__.load({
                       title: t('speakerHint'),
                       onClick: event => {
                         const rect = event.currentTarget.getBoundingClientRect()
+                        // Keep the popover inside the viewport on both axes.
+                        const width = 250
+                        const height = 200
                         setSpeakerMenu({
                           id: caption.id,
                           speaker: caption.speaker ?? null,
-                          x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - 280)),
-                          y: rect.bottom + 4,
+                          x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - width - 8)),
+                          y: Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 800) - height - 8)),
                         })
                       },
                       style: {
@@ -3036,6 +3070,8 @@ window.__ModuleLoader__.load({
                         onClick: () =>
                           setOpenRefined(previous => ({ ...previous, [caption.id]: !previous[caption.id] })),
                         title: t('showRefined'),
+                        'aria-label': t('showRefined'),
+                        'aria-expanded': Boolean(showRefined || openRefined[caption.id]),
                         style: {
                           ...buttonStyle,
                           height: 19,
@@ -3058,31 +3094,12 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /** The speaker popover: rename, reassign this caption, or merge speakers. */
       function renderSpeakerMenu() {
         if (!speakerMenu) return null
         const current = speakerMenu.speaker
         const close = () => setSpeakerMenu(null)
-        const small = (label, onClick, key) =>
-          h(
-            'button',
-            {
-              key: key ?? label,
-              type: 'button',
-              onClick,
-              style: {
-                height: 22,
-                padding: '0 8px',
-                borderRadius: 7,
-                cursor: 'pointer',
-                fontSize: 11,
-                border: '1px solid rgba(255,255,255,.22)',
-                background: 'transparent',
-                color: 'inherit',
-              },
-            },
-            label,
-          )
-        const row = (label, children) =>
+        const menuRow = (label, children) =>
           h(
             'div',
             {
@@ -3092,7 +3109,11 @@ window.__ModuleLoader__.load({
             ...children,
           )
         const chips = speakerIds.map(id =>
-          small(id === current ? `[${id}]` : String(id), () => void assignSpeaker(speakerMenu.id, id), 'assign-' + id),
+          smallButton(
+            id === current ? `[${id}]` : String(id),
+            () => void assignSpeaker(speakerMenu.id, id),
+            domKey('assign', id),
+          ),
         )
         return h(
           React.Fragment,
@@ -3122,13 +3143,15 @@ window.__ModuleLoader__.load({
               h(
                 'span',
                 { style: { fontSize: 12, fontWeight: 600 } },
-                current == null ? t('speakerUnknown') : speakerName(current) || t('speaker', { n: current }),
+                current == null ? t('speakerUnknown') : lookupSpeakerName(current) || t('speaker', { n: current }),
               ),
               h('span', { style: { flex: 1 } }),
               h(
                 'button',
                 {
                   type: 'button',
+                  title: t('close'),
+                  'aria-label': t('close'),
                   onClick: close,
                   style: {
                     border: 'none',
@@ -3140,42 +3163,45 @@ window.__ModuleLoader__.load({
                     lineHeight: 1,
                   },
                 },
-                '\u00d7',
+                '×',
               ),
             ),
             current != null
               ? h(
                   'div',
                   { style: { marginTop: 6 } },
-                  small(
+                  smallButton(
                     t('renameSpeaker'),
                     () => {
                       setSpeakerMenu(null)
-                      setRenaming({ id: speakerMenu.id, speaker: current, value: speakerName(current) })
+                      setRenaming({ id: speakerMenu.id, speaker: current, value: lookupSpeakerName(current) })
                     },
                     'rename',
                   ),
                 )
               : null,
-            row(t('speakerAssign'), [
+            menuRow(t('speakerAssign'), [
               ...chips,
-              small(t('speakerNew'), () => void assignSpeaker(speakerMenu.id, 'new'), 'new'),
+              smallButton(t('speakerNew'), () => void assignSpeaker(speakerMenu.id, 'new'), 'new'),
               current != null
-                ? small(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear')
+                ? smallButton(t('speakerClear'), () => void assignSpeaker(speakerMenu.id, 'none'), 'clear')
                 : null,
             ]),
             current != null && speakerIds.filter(id => id !== current).length > 0
-              ? row(
-                  t('speakerMerge', { name: speakerName(current) || t('speaker', { n: current }) }),
+              ? menuRow(
+                  t('speakerMerge', { name: lookupSpeakerName(current) || t('speaker', { n: current }) }),
                   speakerIds
                     .filter(id => id !== current)
-                    .map(id => small(t('speaker', { n: id }), () => void mergeSpeaker(current, id), 'merge-' + id)),
+                    .map(id =>
+                      smallButton(t('speaker', { n: id }), () => void mergeSpeaker(current, id), domKey('merge', id)),
+                    ),
                 )
               : null,
           ),
         )
       }
 
+      /** The minutes of the meeting on screen, rendered from markdown. */
       function renderMinutes() {
         const source = viewing ? viewing.minutes : minutes
         if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
@@ -3203,6 +3229,7 @@ window.__ModuleLoader__.load({
         return renderMarkdown(source)
       }
 
+      /** Saved meetings: open one, or multi-select and delete. */
       function renderHistory() {
         if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
         if (history.length === 0)
@@ -3284,13 +3311,14 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: !!selected[item.id],
+                'aria-label': t('selectMeeting'),
                 onChange: event => setSelected(previous => ({ ...previous, [item.id]: event.target.checked })),
               }),
               h(
                 'button',
                 {
                   type: 'button',
-                  onClick: () => openMeeting(item.id),
+                  onClick: () => void loadMeeting(item.id, { open: true }),
                   style: {
                     border: 'none',
                     background: 'transparent',
@@ -3315,9 +3343,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { style: { fontSize: 11, opacity: 0.6, marginTop: 1 } },
                   t('segments', { n: item.captions }) +
-                    (item.durationSeconds
-                      ? ` · ${Math.floor(item.durationSeconds / 60)}:${String(Math.floor(item.durationSeconds % 60)).padStart(2, '0')}`
-                      : ''),
+                    (item.durationSeconds ? ` · ${fmtTime(item.durationSeconds)}` : ''),
                 ),
               ),
               h(
@@ -3357,6 +3383,7 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /** Render the markdown subset the engine writes: headings, tables, bullets. */
       function renderMarkdown(markdown) {
         const lines = markdown.split('\n')
         const out = []
@@ -3396,10 +3423,7 @@ window.__ModuleLoader__.load({
           table = null
         }
         for (const raw of lines) {
-          const line = raw
-            .replace(/<a\s+id="[^"]*"><\/a>/gi, '')
-            .replace(/^\s+/, '')
-            .trimEnd()
+          const line = stripAnchors(raw).replace(/^\s+/, '').trimEnd()
           if (line.startsWith('|')) {
             table = table || []
             table.push(line.trim())
@@ -3470,8 +3494,9 @@ window.__ModuleLoader__.load({
         return out
       }
 
+      /** Inline markdown: only minutes anchors, turned into jump buttons. */
       function inline(text) {
-        text = String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+        text = stripAnchors(text)
         const parts = []
         const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
         let last = 0
@@ -3485,7 +3510,7 @@ window.__ModuleLoader__.load({
             h(
               'button',
               {
-                key: 'a' + index++,
+                key: domKey('a', index++),
                 type: 'button',
                 onClick: () => jump(target),
                 style: {
@@ -3493,7 +3518,7 @@ window.__ModuleLoader__.load({
                   background: 'transparent',
                   padding: 0,
                   cursor: 'pointer',
-                  color: 'var(--dsw-alias-accent, #7ea2ff)',
+                  color: ACCENT,
                   font: 'inherit',
                   textDecoration: 'underline',
                   textUnderlineOffset: 2,
@@ -3509,6 +3534,7 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // ── wiring ──
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {

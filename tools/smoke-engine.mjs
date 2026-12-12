@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { WebSocket } from 'ws'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = 41999
@@ -99,6 +100,33 @@ try {
 
   const unknown = await request('/nope')
   check('unknown route is a 404', unknown.status === 404)
+
+  // The ingest socket is not covered by CORS, so it must refuse a foreign Origin
+  // itself while still accepting a native client, which sends no Origin at all.
+  const probeSocket = options =>
+    new Promise(resolve => {
+      const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`, options)
+      const timer = setTimeout(() => {
+        socket.terminate()
+        resolve('timeout')
+      }, 3000)
+      const settle = outcome => {
+        clearTimeout(timer)
+        resolve(outcome)
+      }
+      socket.on('open', () => {
+        socket.close()
+        settle('open')
+      })
+      socket.on('error', () => settle('rejected'))
+      socket.on('close', code => settle(code === 1008 ? 'rejected' : 'closed'))
+    })
+
+  check(
+    'ingest socket refuses a foreign origin',
+    (await probeSocket({ origin: 'https://evil.example' })) === 'rejected',
+  )
+  check('ingest socket accepts a client that sends no origin', (await probeSocket({})) === 'open')
 } finally {
   child.kill()
   await new Promise(resolve => child.on('exit', resolve))

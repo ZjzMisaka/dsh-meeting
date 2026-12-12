@@ -1,14 +1,13 @@
 /**
  * Meeting engine: mic PCM in, live captions/transcript out.
  *
- *   GET  /health              → liveness + status
- *   GET  /state               → status, dir, recent captions
- *   GET  /captions?since=N    → captions with seq > N (for polling viewers)
- *   POST /start|/stop?token=  → explicit lifecycle (idle → recording → idle)
- *   WS   /ingest?token=       → binary PCM16LE 16 kHz mono frames
+ * The HTTP routes are declared in `handleRequest` below and nowhere else, so
+ * there is no second list to drift from them. `/ingest` is the one WebSocket:
+ * binary PCM16LE 16 kHz mono frames in, JSON control frames (start/stop/stats)
+ * and caption events back.
  *
- * The engine owns the meeting directory (audio.wav, transcript.jsonl, meta.json)
- * and launches the overlay sidecar when a meeting starts.
+ * The engine owns one directory per meeting and launches the overlay sidecar
+ * when a meeting starts. The files a meeting may contain are `MEETING_FILES`.
  */
 import http from 'node:http'
 import { Worker } from 'node:worker_threads'
@@ -44,7 +43,7 @@ import { BACKFILL_WINDOW_MS, autoMode, autoMissing, epochsFor } from './lib/tran
 
 const args = parseArgs(process.argv.slice(2))
 setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
-const { WebSocketServer } = loadPackage('ws')
+const { WebSocketServer, WebSocket } = loadPackage('ws')
 const PORT = Number(args.port ?? 41871)
 const MODELS = args.models
 const TOKEN = args.token ?? ''
@@ -57,6 +56,23 @@ const ROOT = args.root ?? join(process.cwd(), 'meetings')
 if (!MODELS) {
   console.error('meeting-engine: --models is required')
   process.exit(2)
+}
+
+/**
+ * The on-disk contract of one meeting directory, and the only place these names
+ * are spelled out. Every writer and reader below goes through it, so a rename
+ * cannot leave one side reading an old file.
+ */
+const MEETING_FILES = {
+  audio: 'audio.wav',
+  transcript: 'transcript.jsonl',
+  finalTranscript: 'transcript.final.jsonl',
+  whisperTranscript: 'transcript.whisper.jsonl',
+  meta: 'meta.json',
+  translations: 'translations.json',
+  speakers: 'speakers.json',
+  speakerNames: 'speaker-names.json',
+  minutes: 'minutes.md',
 }
 
 /**
@@ -182,7 +198,14 @@ function saveSettings() {
   }
 }
 
-/** @type {{status:'idle'|'recording', dir:string|null, startedAt:number|null, captions:Array<object>, seq:number}} */
+/**
+ * Live engine state.
+ *
+ * `status`, `dir`, `captions` and `seq` are the recording itself; the rest are
+ * per-job progress and result fields that a running pass fills in (`progress`,
+ * `modelError`, `download`, `clientStats` and friends are created on first use
+ * rather than declared here, so this list is not the full key set).
+ */
 const state = {
   status: 'idle',
   dir: null,
@@ -210,8 +233,10 @@ const state = {
   retranslate: null,
   retranslateRev: 0,
 }
-let wav = null
-let overlay = null
+/** The WAV writer for the recording in progress, or null when idle. */
+let wavWriter = null
+/** The overlay sidecar, or null when it is not running. */
+let overlayProcess = null
 /** Cross-meeting name book; suggestions only, nothing is joined automatically. */
 const NAME_BOOK = join(MODELS, '..', 'speakers.json')
 
@@ -239,7 +264,7 @@ function rememberName(name) {
 /** Names the user gave to diarized speakers, keyed by speaker number. */
 function loadSpeakerNames(dir) {
   try {
-    return JSON.parse(readFileSync(join(dir, 'speaker-names.json'), 'utf8'))
+    return JSON.parse(readFileSync(join(dir, MEETING_FILES.speakerNames), 'utf8'))
   } catch {
     return {}
   }
@@ -256,7 +281,7 @@ function applySpeakerNames(dir, captions) {
 /** Merge translations.json back into the given captions. */
 function applyTranslations(dir, captions) {
   try {
-    const translations = JSON.parse(readFileSync(join(dir, 'translations.json'), 'utf8'))
+    const translations = JSON.parse(readFileSync(join(dir, MEETING_FILES.translations), 'utf8'))
     for (const caption of captions) {
       const item = translations[caption.id]
       if (!item) continue
@@ -270,7 +295,7 @@ function applyTranslations(dir, captions) {
 }
 
 function saveSpeakerNames(dir, names) {
-  writeFileSync(join(dir, 'speaker-names.json'), JSON.stringify(names, null, 2))
+  writeFileSync(join(dir, MEETING_FILES.speakerNames), JSON.stringify(names, null, 2))
 }
 
 /** Targets one caption still needs; a caption without text is never translatable. */
@@ -372,12 +397,14 @@ function retranslateView() {
 }
 
 /**
+ * Build the retranslation job for one meeting, or the reason it cannot be built.
+ *
  * @param {{id?: string, langs?: string[]}} payload
- * @returns {{job: object}|{error: string, status: number}}
+ * @returns {{job: object} | {error: string, status?: number}}
  */
 function buildRetranslateJob(payload) {
   const id = typeof payload.id === 'string' && payload.id ? payload.id : null
-  const dir = id ? meetingDir(id) : state.dir
+  const dir = id ? validatedMeetingDir(id) : state.dir
   if (!dir) return { error: 'no-such-meeting', status: 404 }
   if (dir === state.dir && state.status === 'recording') return { error: 'meeting-recording', status: 409 }
   const langs = normalizeTargets(payload.langs ?? settings.translateTo)
@@ -461,11 +488,11 @@ function applyRetranslateResults(entries) {
       const caption = state.captions.find(item => item.id === entry.id)
       if (caption) caption.trRev = state.translationRev
     }
-    persistTranslations()
+    saveLiveTranslations()
     broadcast({ type: 'translations', items: applied })
   } else {
     try {
-      writeMeetingTranslations(job.dir, job.captions)
+      saveTranslations(job.dir, job.captions)
     } catch (error) {
       console.error('[engine] cannot save retranslations:', error.message)
       job.error = 'cannot-save'
@@ -536,7 +563,7 @@ function retranslateQueue(limit) {
     return { ...retranslateView(), items: [] }
   }
   const view = retranslateView()
-  const contextCount = Math.max(0, Math.min(5, Number(settings.translateContext ?? 0) || 0))
+  const contextCount = normalizeContext(settings.translateContext, 2)
   const items = []
   for (const id of job.order) {
     const item = job.items.get(id)
@@ -554,6 +581,14 @@ function retranslateQueue(limit) {
   return { ...view, items }
 }
 
+/**
+ * Begin a meeting: fresh directory, fresh segmenter and WAV writer, a reset of
+ * every per-meeting field, and the two sidecars.
+ *
+ * A no-op while already recording; a missing speech model records the reason in
+ * `state.modelError` instead of throwing, because both /start and the WS control
+ * frame call this.
+ */
 function startMeeting() {
   if (state.status === 'recording') return
   if (!modelStatus(MODELS).core) {
@@ -588,8 +623,8 @@ function startMeeting() {
   // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
   // otherwise caption timestamps inherit the previous meeting's audio offset.
   segmenter = null
-  wav = new WavWriter(join(dir, 'audio.wav'))
-  appendFileSync(join(dir, 'transcript.jsonl'), '')
+  wavWriter = new WavWriter(join(dir, MEETING_FILES.audio))
+  appendFileSync(join(dir, MEETING_FILES.transcript), '')
   // Spawn before the status broadcast so the first /state for this meeting
   // already carries remoteAudioPort for the page to connect to.
   ensureSystemAudio(settings.remoteMeeting === true)
@@ -598,13 +633,17 @@ function startMeeting() {
   console.log(`[engine] meeting started → ${dir}`)
 }
 
+/**
+ * Close the recording: flush the last segment, seal the WAV, write meta.json and
+ * open the bounded backfill window.
+ */
 function stopMeeting() {
   if (state.status !== 'recording') return
   if (segmenter) for (const segment of segmenter.flush()) emit(segment)
-  wav?.close()
-  wav = null
+  wavWriter?.close()
+  wavWriter = null
   writeFileSync(
-    join(state.dir, 'meta.json'),
+    join(state.dir, MEETING_FILES.meta),
     JSON.stringify(
       {
         startedAt: new Date(state.startedAt).toISOString(),
@@ -653,7 +692,7 @@ async function runWhisperRefine(dir, captions) {
   state.progress = { phase: 'refining', percent: 0, elapsed: 0 }
   broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
   try {
-    const { samples } = readWav(join(dir, 'audio.wav'))
+    const { samples } = readWav(join(dir, MEETING_FILES.audio))
     const segments = await transcribeByLanguage({
       models: MODELS,
       samples,
@@ -667,7 +706,10 @@ async function runWhisperRefine(dir, captions) {
         broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
       },
     })
-    writeFileSync(join(dir, 'transcript.whisper.jsonl'), segments.map(item => JSON.stringify(item)).join('\n') + '\n')
+    writeFileSync(
+      join(dir, MEETING_FILES.whisperTranscript),
+      segments.map(item => JSON.stringify(item)).join('\n') + '\n',
+    )
     const merged = assignRefined(captions, segments)
     writeFinalTranscript(dir, captions)
     console.log(`[engine] whisper ${segments.length} segments, refined ${merged.changed} captions`)
@@ -689,6 +731,7 @@ async function runWhisperRefine(dir, captions) {
   }
 }
 
+/** The saved transcript the page reads back: the serialized subset of a caption. */
 function writeFinalTranscript(dir, captions) {
   const lines = captions.map(caption =>
     JSON.stringify({
@@ -702,7 +745,7 @@ function writeFinalTranscript(dir, captions) {
       refined: caption.refined,
     }),
   )
-  writeFileSync(join(dir, 'transcript.final.jsonl'), lines.join('\n') + '\n')
+  writeFileSync(join(dir, MEETING_FILES.finalTranscript), lines.join('\n') + '\n')
 }
 
 /**
@@ -715,7 +758,7 @@ function writeFinalTranscript(dir, captions) {
  * re-cut that reads worse can simply be deleted.
  *
  * @param {string} dir
- * @returns {Promise<{id: string, captions: number}>}
+ * @returns {Promise<{id: string, captions: number, seconds: number}>}
  */
 async function runRecut(dir) {
   const id = basename(dir)
@@ -734,7 +777,7 @@ async function runRecut(dir) {
   }
   const started = Date.now()
   try {
-    const { samples } = readWav(join(dir, 'audio.wav'))
+    const { samples } = readWav(join(dir, MEETING_FILES.audio))
     const regions = speechRegions(MODELS, samples)
     report('recut-segmenting', 0.04)
     const points = await findChangePoints({
@@ -752,17 +795,20 @@ async function runRecut(dir) {
     if (captions.length === 0) throw new Error('the re-cut produced no captions')
 
     mkdirSync(outDir, { recursive: true })
-    writeFileSync(join(outDir, 'transcript.jsonl'), captions.map(caption => JSON.stringify(caption)).join('\n') + '\n')
-    const audioTarget = join(outDir, 'audio.wav')
+    writeFileSync(
+      join(outDir, MEETING_FILES.transcript),
+      captions.map(caption => JSON.stringify(caption)).join('\n') + '\n',
+    )
+    const audioTarget = join(outDir, MEETING_FILES.audio)
     if (!existsSync(audioTarget)) {
       try {
-        linkSync(join(dir, 'audio.wav'), audioTarget)
+        linkSync(join(dir, MEETING_FILES.audio), audioTarget)
       } catch {
-        copyFileSync(join(dir, 'audio.wav'), audioTarget)
+        copyFileSync(join(dir, MEETING_FILES.audio), audioTarget)
       }
     }
     writeFileSync(
-      join(outDir, 'meta.json'),
+      join(outDir, MEETING_FILES.meta),
       JSON.stringify(
         {
           // The id is a timestamp, so it should agree with what the list shows.
@@ -809,11 +855,17 @@ function meetingCaptions(dir) {
 
 /**
  * Resolve a request's target: a meeting id, a directory directly under ROOT, or
- * the live meeting. A payload may not point the engine at an arbitrary path, so a
- * `dir` outside the meetings tree is refused instead of trusted.
+ * the live meeting.
+ *
+ * Returns an absolute directory path, or null when the payload names something
+ * that is not a meeting; a `dir` outside the meetings tree is refused instead of
+ * trusted, so a payload cannot point the engine at an arbitrary path.
+ *
+ * @param {{id?: string, dir?: string}} payload
+ * @returns {string|null}
  */
-function meetingDirOf(payload = {}) {
-  if (typeof payload.id === 'string' && payload.id) return meetingDir(payload.id)
+function resolveMeetingTarget(payload = {}) {
+  if (typeof payload.id === 'string' && payload.id) return validatedMeetingDir(payload.id)
   if (typeof payload.dir === 'string' && payload.dir) {
     const target = resolvePath(payload.dir)
     return dirname(target) === resolvePath(ROOT) ? target : null
@@ -835,31 +887,35 @@ function freshMeetingDir() {
   throw new Error('could not find a free meeting id')
 }
 
-/** Persist the speaker labels of a meeting and tell the page about it. */
-function saveSpeakerResult(dir, captions, quality, groups) {
+/**
+ * Write one meeting's speaker report and tell the page about it.
+ *
+ * The document schema, the revision counter and the broadcast live here so an
+ * automatic diarization and a manual merge cannot drift apart.
+ *
+ * @param {string} dir
+ * @param {{quality?: object|null, groups: Array<object>, manual?: boolean}} report
+ * @returns {{count: number, groups: Array<object>}}
+ */
+function saveSpeakers(dir, { quality = null, groups, manual = false }) {
   const count = groups.length
-  writeFileSync(
-    join(dir, 'speakers.json'),
-    JSON.stringify(
-      {
-        version: 2,
-        count,
-        quality,
-        groups,
-        generatedAt: new Date().toISOString(),
-      },
-      null,
-      2,
-    ),
-  )
-  writeFinalTranscript(dir, captions)
+  const document = { version: 2, count, quality, groups, generatedAt: new Date().toISOString() }
+  if (manual) document.manual = true
+  writeFileSync(join(dir, MEETING_FILES.speakers), JSON.stringify(document, null, 2))
   if (dir === state.dir) {
     state.speakerCount = count
     state.speakerQuality = quality
   }
   state.diarizationRev = (state.diarizationRev ?? 0) + 1
-  applySpeakerNames(dir, captions)
   broadcast({ type: 'speakers', dir, count, quality, rev: state.diarizationRev })
+  return { count, groups }
+}
+
+/** Persist the labels of a finished diarization pass and refresh the saved transcript. */
+function saveSpeakerResult(dir, captions, quality, groups) {
+  writeFinalTranscript(dir, captions)
+  applySpeakerNames(dir, captions)
+  saveSpeakers(dir, { quality, groups })
 }
 
 /** Run the embedding + clustering pass on a worker so /state keeps answering. */
@@ -868,7 +924,7 @@ function runDiarizationWorker(dir, captions) {
     const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
       workerData: {
         models: MODELS,
-        wavPath: join(dir, 'audio.wav'),
+        wavPath: join(dir, MEETING_FILES.audio),
         captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
         maxSpeakers: DIARIZE_DEFAULTS.maxSpeakers,
         forceSpeakers: Number(settings.expectedSpeakers ?? 0),
@@ -909,7 +965,7 @@ async function startDiarization(dir) {
   if (!diarizationAvailable(MODELS)) return { error: 'models-missing' }
   const captions = meetingCaptions(dir)
   if (!captions.length) return { error: 'no-captions' }
-  if (!existsSync(join(dir, 'audio.wav'))) return { error: 'no-audio' }
+  if (!existsSync(join(dir, MEETING_FILES.audio))) return { error: 'no-audio' }
   const started = Date.now()
   state.diarizing = true
   state.speakerQuality = null
@@ -965,8 +1021,8 @@ function clearDiarization(dir) {
     delete caption.speakerConfidence
     delete caption.speakerName
   }
-  rmSync(join(dir, 'speakers.json'), { force: true })
-  rmSync(join(dir, 'speaker-names.json'), { force: true })
+  rmSync(join(dir, MEETING_FILES.speakers), { force: true })
+  rmSync(join(dir, MEETING_FILES.speakerNames), { force: true })
   writeFinalTranscript(dir, captions)
   if (dir === state.dir) {
     state.speakerCount = 0
@@ -1020,11 +1076,13 @@ async function finalize(dir, captions) {
       }
     }
     if (!state.refineSkipped) {
+      // runWhisperRefine writes transcript.final.jsonl itself, from the refined
+      // captions, so the skip path below is the only other writer.
       await runWhisperRefine(dir, captions)
     } else {
+      writeFinalTranscript(dir, captions)
       console.log(`[engine] refine skipped: ${JSON.stringify(state.refineSkipped)}`)
     }
-    writeFinalTranscript(dir, captions)
   } catch (error) {
     console.error('[engine] finalize failed:', error.message)
   } finally {
@@ -1041,6 +1099,23 @@ async function finalize(dir, captions) {
   }
 }
 
+/** Caption times are seconds with two decimals; the page and the minutes use them as such. */
+function roundToHundredths(n) {
+  return Math.round(n * 100) / 100
+}
+
+/** `mm:ss.t`, for the engine log only. */
+function formatTimestamp(s) {
+  const m = Math.floor(s / 60)
+  return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(1).padStart(4, '0')}`
+}
+
+/**
+ * Transcribe one VAD segment and, if it survives the noise and level gates,
+ * append it to the meeting: memory, transcript.jsonl, and the page.
+ *
+ * @param {{samples: Float32Array, t0: number, t1: number}} segment
+ */
 function emit(segment) {
   if (!state.dir) return
   const lockedLanguage =
@@ -1061,47 +1136,67 @@ function emit(segment) {
   const caption = {
     seq: state.seq,
     id: `s${String(state.seq).padStart(4, '0')}`,
-    t0: round(segment.t0),
-    t1: round(segment.t1),
+    t0: roundToHundredths(segment.t0),
+    t1: roundToHundredths(segment.t1),
     text: result.text,
     lang: lockedLanguage ?? String(result.lang ?? LANGUAGE).replace(/^<\|(.+)\|>$/, '$1'),
     at: Date.now(),
   }
   state.captions.push(caption)
   if (state.captions.length > 5000) state.captions.shift()
-  appendFileSync(join(state.dir, 'transcript.jsonl'), JSON.stringify(caption) + '\n')
+  appendFileSync(join(state.dir, MEETING_FILES.transcript), JSON.stringify(caption) + '\n')
   broadcast({ type: 'caption', caption })
-  console.log(`[caption ${caption.id}] ${fmt(caption.t0)} ${caption.text}`)
+  console.log(`[caption ${caption.id}] ${formatTimestamp(caption.t0)} ${caption.text}`)
 }
 
-function persistTranslations() {
-  if (!state.dir) return
-  try {
-    writeMeetingTranslations(state.dir, state.captions)
-  } catch (error) {
-    console.error('[engine] cannot persist translations:', error.message)
-  }
-}
-
-/** The one place that writes a meeting's translations.json, live meeting or not. */
-function writeMeetingTranslations(dir, captions) {
+/** The one writer of a meeting's translations.json, live meeting or not. */
+function saveTranslations(dir, captions) {
   if (!dir) return
   const map = {}
   for (const caption of captions) {
     if (caption.translations && Object.keys(caption.translations).length > 0) map[caption.id] = caption.translations
   }
-  writeFileSync(join(dir, 'translations.json'), JSON.stringify(map, null, 2))
+  writeFileSync(join(dir, MEETING_FILES.translations), JSON.stringify(map, null, 2))
+}
+
+/** Save the live meeting's translations; a failure here must not stop the meeting. */
+function saveLiveTranslations() {
+  if (!state.dir) return
+  try {
+    saveTranslations(state.dir, state.captions)
+  } catch (error) {
+    console.error('[engine] cannot persist translations:', error.message)
+  }
 }
 
 const sockets = new Set()
+
+/**
+ * Send one event to every connected viewer.
+ *
+ * The sockets in here are the `/ingest` connections; a recorder that has gone
+ * away is skipped rather than treated as an error.
+ *
+ * @param {object} message
+ */
 function broadcast(message) {
   const data = JSON.stringify(message)
-  for (const socket of sockets) if (socket.readyState === 1) socket.send(data)
+  for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(data)
 }
 
-function ensureOverlay(show) {
+/** The overlay's line count, clamped to what the sidecar can draw. */
+function overlayLineCount() {
+  return Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3))
+}
+
+/**
+ * Start or stop the overlay sidecar, which draws the live captions.
+ *
+ * @param {boolean} running true to run it, false to stop it
+ */
+function ensureOverlay(running) {
   if (!OVERLAY || !existsSync(OVERLAY)) return
-  if (show && !overlay) {
+  if (running && !overlayProcess) {
     const child = spawn(
       OVERLAY,
       [
@@ -1114,52 +1209,57 @@ function ensureOverlay(show) {
         '--drag',
         settings.overlayDrag === true ? '1' : '0',
         '--lines',
-        String(Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3))),
+        String(overlayLineCount()),
       ],
       { stdio: 'ignore', detached: false },
     )
-    overlay = child
+    overlayProcess = child
     // A stale child's exit must not clear a newer overlay reference.
     child.on('exit', () => {
-      if (overlay === child) overlay = null
+      if (overlayProcess === child) overlayProcess = null
     })
-  } else if (!show && overlay) {
-    const child = overlay
-    overlay = null
+  } else if (!running && overlayProcess) {
+    const child = overlayProcess
+    overlayProcess = null
     child.kill()
   }
 }
 
+/** Remote-meeting system audio: a separate sidecar streams the default output. */
+let systemAudioProcess = null
+
 /**
- * Remote-meeting system audio: a separate sidecar streams the default output
- * over a loopback WebSocket. Spawned only when the setting is on and this file
- * shipped; a missing binary simply leaves remoteAudioPort null.
+ * Start or stop the system-audio sidecar.
+ *
+ * It is spawned only when the setting is on and the binary shipped; a missing
+ * binary simply leaves remoteAudioPort null.
+ *
+ * @param {boolean} running true to run it, false to stop it
  */
-let systemAudio = null
-function ensureSystemAudio(show) {
+function ensureSystemAudio(running) {
   if (!SYSTEM_AUDIO || !existsSync(SYSTEM_AUDIO)) {
     state.remoteAudioPort = null
     return
   }
-  if (show && !systemAudio) {
+  if (running && !systemAudioProcess) {
     const child = spawn(SYSTEM_AUDIO, ['--port', String(PORT + 1), '--engine-port', String(PORT)], {
       stdio: 'ignore',
       windowsHide: true,
     })
-    systemAudio = child
+    systemAudioProcess = child
     state.remoteAudioPort = PORT + 1
     // A stale child's exit must not clear a newer sidecar reference.
     child.on('exit', code => {
-      if (systemAudio !== child) return
-      systemAudio = null
+      if (systemAudioProcess !== child) return
+      systemAudioProcess = null
       state.remoteAudioPort = null
       if (code !== 0) console.error(`[engine] system audio exited (${code})`)
     })
-  } else if (!show) {
+  } else if (!running) {
     state.remoteAudioPort = null
-    if (systemAudio) {
-      const child = systemAudio
-      systemAudio = null
+    if (systemAudioProcess) {
+      const child = systemAudioProcess
+      systemAudioProcess = null
       try {
         child.kill()
       } catch {}
@@ -1172,20 +1272,16 @@ function meetingSummary(id) {
   const dir = join(ROOT, id)
   let meta = {}
   try {
-    meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'))
-  } catch {}
-  let captions = 0
-  try {
-    captions = readFileSync(join(dir, 'transcript.jsonl'), 'utf8').split('\n').filter(Boolean).length
+    meta = JSON.parse(readFileSync(join(dir, MEETING_FILES.meta), 'utf8'))
   } catch {}
   return {
     id,
     startedAt: meta.startedAt ?? id,
     durationSeconds: meta.durationSeconds ?? null,
-    captions,
-    minutes: existsSync(join(dir, 'minutes.md')),
-    refined: existsSync(join(dir, 'transcript.whisper.jsonl')),
-    diarization: existsSync(join(dir, 'speakers.json')),
+    captions: readJsonl(join(dir, MEETING_FILES.transcript)).length,
+    minutes: existsSync(join(dir, MEETING_FILES.minutes)),
+    refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),
+    diarization: existsSync(join(dir, MEETING_FILES.speakers)),
     // A re-cut is an ordinary meeting with a fresh id, so the page needs this to
     // tell it apart and to offer the original or the re-cut as a pair.
     recutOf: meta.recutOf ?? null,
@@ -1195,14 +1291,14 @@ function meetingSummary(id) {
 /** The saved speaker report (quality + per-speaker totals), when there is one. */
 function readSpeakerReport(dir) {
   try {
-    return JSON.parse(readFileSync(join(dir, 'speakers.json'), 'utf8'))
+    return JSON.parse(readFileSync(join(dir, MEETING_FILES.speakers), 'utf8'))
   } catch {
     return null
   }
 }
 
 /** Meeting ids are directory names; reject anything that could escape ROOT. */
-function meetingDir(id) {
+function validatedMeetingDir(id) {
   if (typeof id !== 'string' || !/^[0-9]{8}-[0-9]{6}$/.test(id)) return null
   const dir = join(ROOT, id)
   return existsSync(dir) ? dir : null
@@ -1217,21 +1313,56 @@ function decodeSegment(value) {
   }
 }
 
+/**
+ * Parse a JSONL file into objects, skipping blank lines and a torn tail.
+ *
+ * A missing file is an empty list: every caller here treats "not written yet"
+ * and "empty" the same way.
+ *
+ * @param {string} path
+ * @returns {Array<object>}
+ */
+function readJsonl(path) {
+  let text
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch {
+    return []
+  }
+  const items = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      items.push(JSON.parse(line))
+    } catch {
+      /* a torn tail line from a crash mid-append */
+    }
+  }
+  return items
+}
+
 /** Saved captions prefer the final transcript, which carries speaker/refined. */
 function readMeetingCaptions(dir) {
-  for (const name of ['transcript.final.jsonl', 'transcript.jsonl']) {
-    const file = join(dir, name)
-    if (!existsSync(file)) continue
-    const captions = []
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
-      if (!line.trim()) continue
-      try {
-        captions.push(JSON.parse(line))
-      } catch {}
-    }
+  for (const name of [MEETING_FILES.finalTranscript, MEETING_FILES.transcript]) {
+    const captions = readJsonl(join(dir, name))
     if (captions.length > 0) return captions
   }
   return []
+}
+
+/** How many items a translate queue may hand out per poll. */
+const DEFAULT_QUEUE_LIMIT = 64
+const MAX_QUEUE_LIMIT = 400
+
+/**
+ * `?limit=`, bounded so one poll cannot ask for the whole meeting.
+ *
+ * @param {URL} url
+ * @returns {number}
+ */
+function paginationLimit(url) {
+  const asked = Number(url.searchParams.get('limit') ?? DEFAULT_QUEUE_LIMIT) || DEFAULT_QUEUE_LIMIT
+  return Math.max(1, Math.min(MAX_QUEUE_LIMIT, asked))
 }
 
 /**
@@ -1248,14 +1379,92 @@ function allowedOrigin(req) {
   return LOOPBACK_ORIGIN.test(origin) || origin === EXTRA_ORIGIN ? origin : ''
 }
 
+/** The CORS headers for one caller: the page's own loopback origin, or nothing. */
+function corsHeadersFor(req) {
+  const origin = allowedOrigin(req)
+  return origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}
+}
+
+/**
+ * Answer one request with JSON, granting CORS only to an allowed origin.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {number} code
+ * @param {object} body
+ */
+function sendJson(req, res, code, body) {
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...corsHeadersFor(req) })
+  res.end(JSON.stringify(body))
+}
+
+/** The largest request body the engine reads; the host posts caption batches, never more. */
+const MAX_BODY_BYTES = 1024 * 1024
+
+/**
+ * Read one JSON request body and hand the parsed object to `handler`.
+ *
+ * A malformed body is a 400 and an oversized one a 413, answered here so that no
+ * route repeats either. The body is capped so a bad client cannot grow the
+ * engine's heap, and a handler that throws still answers instead of leaving the
+ * caller waiting.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {(payload: object) => unknown} handler
+ */
+function readJsonBody(req, res, handler) {
+  let body = ''
+  let answered = false
+  req.on('data', chunk => {
+    if (answered) return
+    body += chunk
+    if (body.length > MAX_BODY_BYTES) {
+      answered = true
+      body = ''
+      req.resume()
+      sendJson(req, res, 413, { error: 'body-too-large' })
+    }
+  })
+  req.on('error', error => {
+    if (answered) return
+    answered = true
+    console.error('[engine] request body failed:', error.message)
+    sendJson(req, res, 400, { error: 'bad-request' })
+  })
+  req.on('end', () => {
+    if (answered) return
+    let payload
+    try {
+      payload = JSON.parse(body || '{}')
+    } catch {
+      return sendJson(req, res, 400, { error: 'bad-json' })
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return sendJson(req, res, 400, { error: 'bad-json' })
+    }
+    try {
+      const result = handler(payload)
+      if (result && typeof result.then === 'function') {
+        result.catch(error => console.error('[engine] request handler failed:', error))
+      }
+    } catch (error) {
+      console.error('[engine] request handler failed:', error?.stack ?? error)
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'internal' })
+    }
+  })
+}
+
+/**
+ * Dispatch one HTTP request. Every route lives here and nowhere else.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
 const handleRequest = (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
-  const cors = allowedOrigin(req)
-  const corsHeaders = cors ? { 'access-control-allow-origin': cors, vary: 'origin' } : {}
-  const send = (code, body) => {
-    res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...corsHeaders })
-    res.end(JSON.stringify(body))
-  }
+  const corsHeaders = corsHeadersFor(req)
+  const send = (code, body) => sendJson(req, res, code, body)
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       ...corsHeaders,
@@ -1285,7 +1494,7 @@ const handleRequest = (req, res) => {
       models: modelStatus(MODELS),
       download: state.download ?? null,
       translateTo: settings.translateTo ?? 'off',
-      overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
+      overlayLines: overlayLineCount(),
       minutesModel: settings.minutesModel ?? 'auto',
       minutesLanguage: settings.minutesLanguage ?? 'auto',
       minutesEffort: settings.minutesEffort ?? 'auto',
@@ -1311,9 +1520,10 @@ const handleRequest = (req, res) => {
     })
   }
   if (url.pathname === '/captions') {
+    // `since` is inclusive (seq >= N), so a poller can pass back the last seq it
+    // saw and never miss a line. `rev` is exclusive and re-sends what changed.
     const since = Number(url.searchParams.get('since') ?? 0)
     const rev = Number(url.searchParams.get('rev') ?? -1)
-    // Inclusive: the newest caption is re-sent so late translations reach the overlay.
     const updated = rev >= 0 ? state.captions.filter(c => (c.trRev ?? 0) > rev) : []
     return send(200, {
       status: state.status,
@@ -1326,7 +1536,7 @@ const handleRequest = (req, res) => {
     let minutes = null
     if (state.dir) {
       try {
-        minutes = readFileSync(join(state.dir, 'minutes.md'), 'utf8')
+        minutes = readFileSync(join(state.dir, MEETING_FILES.minutes), 'utf8')
       } catch {
         minutes = null
       }
@@ -1334,48 +1544,38 @@ const handleRequest = (req, res) => {
     return send(200, { dir: state.dir, minutes })
   }
   if (url.pathname === '/translations' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}')
-        const items = Array.isArray(payload.items) ? payload.items : []
-        const byId = new Map(state.captions.map(caption => [caption.id, caption]))
-        const touched = new Set()
-        const ids = new Set()
-        let applied = 0
-        for (const item of items) {
-          const caption = byId.get(item.id)
-          const text = typeof item.text === 'string' ? item.text.trim() : ''
-          if (!caption || !text) continue
-          const lang = String(item.lang ?? item.target ?? '')
-          if (!lang) continue
-          caption.translations = { ...(caption.translations ?? {}), [lang]: text }
-          touched.add(caption)
-          ids.add(caption.id)
-          applied++
-        }
-        if (applied > 0) {
-          state.translationRev = (state.translationRev ?? 0) + 1
-          for (const caption of touched) caption.trRev = state.translationRev
-        }
-        if (state.dir && applied > 0) persistTranslations()
-        broadcast({ type: 'translations', items })
-        // Stored caption ids, alongside the count.
-        send(200, { applied, ids: [...ids] })
-      } catch {
-        send(400, { error: 'bad json' })
+    readJsonBody(req, res, payload => {
+      const items = Array.isArray(payload.items) ? payload.items : []
+      const byId = new Map(state.captions.map(caption => [caption.id, caption]))
+      const touched = new Set()
+      const ids = new Set()
+      let applied = 0
+      for (const item of items) {
+        const caption = byId.get(item.id)
+        const text = typeof item.text === 'string' ? item.text.trim() : ''
+        if (!caption || !text) continue
+        const lang = String(item.lang ?? item.target ?? '')
+        if (!lang) continue
+        caption.translations = { ...(caption.translations ?? {}), [lang]: text }
+        touched.add(caption)
+        ids.add(caption.id)
+        applied++
       }
+      if (applied > 0) {
+        state.translationRev = (state.translationRev ?? 0) + 1
+        for (const caption of touched) caption.trRev = state.translationRev
+      }
+      if (state.dir && applied > 0) saveLiveTranslations()
+      broadcast({ type: 'translations', items })
+      send(200, { applied, ids: [...ids] })
     })
     return
   }
   if (url.pathname === '/translate/queue') {
-    const limit = Math.max(1, Math.min(400, Number(url.searchParams.get('limit') ?? 64) || 64))
+    const limit = paginationLimit(url)
     const newest = Math.max(1, Math.min(40, Number(url.searchParams.get('newest') ?? 8) || 8))
     const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
-    const contextCount = Math.max(0, Math.min(5, Number(settings.translateContext ?? 0) || 0))
+    const contextCount = normalizeContext(settings.translateContext, 2)
     const view = translationView()
     const captions = state.captions
     const pending = []
@@ -1400,7 +1600,7 @@ const handleRequest = (req, res) => {
       targets,
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
-      overlayLines: Math.max(2, Math.min(5, Number(settings.overlayLines ?? 3) || 3)),
+      overlayLines: overlayLineCount(),
       retry: state.translateRetry ?? 0,
       counts: { pending: view.pending, waiting: view.waiting, failed: view.failed, missing: view.missing },
       captions: [...picked.values()]
@@ -1423,21 +1623,10 @@ const handleRequest = (req, res) => {
   }
   // —— Manual retranslation: the engine owns the job, the host owns the model ——
   if (url.pathname === '/translate/retranslate/queue') {
-    const limit = Math.max(1, Math.min(400, Number(url.searchParams.get('limit') ?? 64) || 64))
-    return send(200, retranslateQueue(limit))
+    return send(200, retranslateQueue(paginationLimit(url)))
   }
   if (url.pathname === '/translate/retranslate/start' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
       if (state.retranslate?.active) return send(409, { error: 'already-running' })
       const built = buildRetranslateJob(payload)
       if (built.error) return send(built.status ?? 400, { error: built.error })
@@ -1458,34 +1647,14 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/translate/retranslate/results' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
       const applied = applyRetranslateResults(payload.items)
       return send(200, { ...applied, ...retranslateView() })
     })
     return
   }
   if (url.pathname === '/translate/retranslate/progress' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
       const failed = reportRetranslateFailures(payload.failed)
       return send(200, { failed, ...retranslateView() })
     })
@@ -1498,51 +1667,33 @@ const handleRequest = (req, res) => {
     return send(200, { canceled: cancelRetranslate('canceled by the page'), ...retranslateView() })
   }
   if (url.pathname === '/translate/progress' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}')
-        const failed = Array.isArray(payload.failed)
-          ? payload.failed
-              .filter(item => item && typeof item.id === 'string')
-              .slice(0, 500)
-              .map(item => ({
-                id: item.id,
-                langs: Array.isArray(item.langs) ? item.langs.filter(lang => typeof lang === 'string') : [],
-                reason: String(item.reason ?? '').slice(0, 120),
-              }))
-          : []
-        state.translateProgress = {
-          dir: typeof payload.dir === 'string' ? payload.dir : state.dir,
-          failed,
-          at: Date.now(),
-        }
-        return send(200, { failed: failed.length })
-      } catch {
-        return send(400, { error: 'bad json' })
+    readJsonBody(req, res, payload => {
+      const failed = Array.isArray(payload.failed)
+        ? payload.failed
+            .filter(item => item && typeof item.id === 'string')
+            .slice(0, 500)
+            .map(item => ({
+              id: item.id,
+              langs: Array.isArray(item.langs) ? item.langs.filter(lang => typeof lang === 'string') : [],
+              reason: String(item.reason ?? '').slice(0, 120),
+            }))
+        : []
+      state.translateProgress = {
+        dir: typeof payload.dir === 'string' ? payload.dir : state.dir,
+        failed,
+        at: Date.now(),
       }
+      return send(200, { failed: failed.length })
     })
     return
   }
   if (url.pathname === '/llm/routes' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}')
-        const routes = Array.isArray(payload.routes) ? payload.routes : []
-        state.llmRoutes = routes
-          .filter(route => typeof route?.provider === 'string' && typeof route?.model === 'string')
-          .map(route => ({ provider: route.provider, model: route.model, name: String(route.name ?? route.model) }))
-        send(200, { routes: state.llmRoutes.length })
-      } catch {
-        send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
+      const routes = Array.isArray(payload.routes) ? payload.routes : []
+      state.llmRoutes = routes
+        .filter(route => typeof route?.provider === 'string' && typeof route?.model === 'string')
+        .map(route => ({ provider: route.provider, model: route.model, name: String(route.name ?? route.model) }))
+      send(200, { routes: state.llmRoutes.length })
     })
     return
   }
@@ -1555,17 +1706,16 @@ const handleRequest = (req, res) => {
     } catch {}
     return send(200, { meetings: ids.sort().reverse().map(meetingSummary) })
   }
-  // Playback of one caption: only the requested span is read and returned.
   if (url.pathname.startsWith('/meetings/') && url.pathname.endsWith('/clip') && req.method === 'GET') {
     const id = decodeSegment(url.pathname.slice('/meetings/'.length, -'/clip'.length))
-    if (!id) return send(400, { error: 'bad meeting id' })
-    const dir = meetingDir(id)
-    if (!dir) return send(404, { error: 'no such meeting' })
-    const audio = join(dir, 'audio.wav')
-    if (!existsSync(audio)) return send(404, { error: 'no audio' })
+    if (!id) return send(400, { error: 'bad-meeting-id' })
+    const dir = validatedMeetingDir(id)
+    if (!dir) return send(404, { error: 'no-such-meeting' })
+    const audio = join(dir, MEETING_FILES.audio)
+    if (!existsSync(audio)) return send(404, { error: 'no-audio' })
     const t0 = Number(url.searchParams.get('t0') ?? 0)
     const t1 = Number(url.searchParams.get('t1') ?? t0)
-    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return send(400, { error: 'bad range' })
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return send(400, { error: 'bad-range' })
     // Half a second of lead-in and tail so the line does not start or end clipped.
     const start = Math.max(0, Math.min(t0, t1) - 0.5)
     const end = Math.max(t0, t1) + 0.5
@@ -1580,17 +1730,17 @@ const handleRequest = (req, res) => {
       return res.end(clip.buffer)
     } catch (error) {
       console.error('[engine] clip failed:', error.message)
-      return send(400, { error: 'cannot read audio' })
+      return send(400, { error: 'cannot-read-audio' })
     }
   }
   if (url.pathname.startsWith('/meetings/') && req.method === 'GET') {
     const id = decodeSegment(url.pathname.slice('/meetings/'.length))
-    if (!id) return send(400, { error: 'bad meeting id' })
-    const dir = meetingDir(id)
-    if (!dir) return send(404, { error: 'no such meeting' })
+    if (!id) return send(400, { error: 'bad-meeting-id' })
+    const dir = validatedMeetingDir(id)
+    if (!dir) return send(404, { error: 'no-such-meeting' })
     let minutes = null
     try {
-      minutes = readFileSync(join(dir, 'minutes.md'), 'utf8')
+      minutes = readFileSync(join(dir, MEETING_FILES.minutes), 'utf8')
     } catch {}
     const captions = readMeetingCaptions(dir)
     applySpeakerNames(dir, captions)
@@ -1609,17 +1759,7 @@ const handleRequest = (req, res) => {
     return send(200, { names: loadNameBook() })
   }
   if (url.pathname === '/speakers/registry/remove' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
       const target = String(payload.name ?? '')
         .trim()
         .toLowerCase()
@@ -1630,22 +1770,12 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/speakers/rename' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
-      if (!dir) return send(404, { error: 'no such meeting' })
+    readJsonBody(req, res, payload => {
+      const dir = payload.id ? validatedMeetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no-such-meeting' })
       const speaker = Number(payload.speaker)
       const name = String(payload.name ?? '').trim()
-      if (!Number.isInteger(speaker) || speaker <= 0) return send(400, { error: 'bad speaker' })
+      if (!Number.isInteger(speaker) || speaker <= 0) return send(400, { error: 'bad-speaker' })
       const names = loadSpeakerNames(dir)
       if (name) names[String(speaker)] = name
       else delete names[String(speaker)]
@@ -1662,38 +1792,18 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/minutes/generating' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, payload => {
       state.minutesGenerating = payload.generating === true
       return send(200, { generating: state.minutesGenerating })
     })
     return
   }
   if (url.pathname === '/minutes/generate' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      if (state.minutesGenerating) return send(409, { error: 'already generating' })
+    readJsonBody(req, res, payload => {
+      if (state.minutesGenerating) return send(409, { error: 'already-generating' })
       const id = payload.id ? String(payload.id) : null
-      const dir = id ? meetingDir(id) : state.dir
-      if (!dir) return send(404, { error: 'no such meeting' })
+      const dir = id ? validatedMeetingDir(id) : state.dir
+      if (!dir) return send(404, { error: 'no-such-meeting' })
       state.minutesRequest = (state.minutesRequest ?? 0) + 1
       state.minutesRequestDir = dir
       state.minutesError = null
@@ -1702,40 +1812,23 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/minutes/generated' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}')
-        if (!payload.dir || payload.dir === state.minutesRequestDir) state.minutesRequestDir = null
-        if (typeof payload.error === 'string' && payload.error) {
-          state.minutesError = { dir: payload.dir ?? state.dir, message: payload.error.slice(0, 300), at: Date.now() }
-        } else if (!payload.dir || state.minutesError?.dir === payload.dir) {
-          state.minutesError = null
-        }
-      } catch {}
+    readJsonBody(req, res, payload => {
+      if (!payload.dir || payload.dir === state.minutesRequestDir) state.minutesRequestDir = null
+      if (typeof payload.error === 'string' && payload.error) {
+        state.minutesError = { dir: payload.dir ?? state.dir, message: payload.error.slice(0, 300), at: Date.now() }
+      } else if (!payload.dir || state.minutesError?.dir === payload.dir) {
+        state.minutesError = null
+      }
       return send(200, { ok: true })
     })
     return
   }
   if (url.pathname === '/recut' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', async () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      if (state.recutting) return send(409, { error: 'already re-cutting' })
-      const dir = meetingDirOf(payload)
-      if (!dir) return send(400, { error: 'no meeting' })
-      if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'that meeting has no audio' })
+    readJsonBody(req, res, async payload => {
+      if (state.recutting) return send(409, { error: 'already-recutting' })
+      const dir = resolveMeetingTarget(payload)
+      if (!dir) return send(400, { error: 'no-meeting' })
+      if (!existsSync(join(dir, MEETING_FILES.audio))) return send(400, { error: 'no-audio' })
       if (!segmentationAvailable(MODELS)) return send(200, { available: false, reason: 'no-model' })
       // The package loads once at start-up, so a model that arrived afterwards
       // cannot be served until the engine restarts; a package that failed to
@@ -1752,23 +1845,14 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/meetings/delete' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let ids = []
-      try {
-        ids = JSON.parse(body || '{}').ids ?? []
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      if (!Array.isArray(ids) || ids.length === 0) return send(400, { error: 'nothing to delete' })
+    readJsonBody(req, res, payload => {
+      const ids = payload.ids ?? []
+      if (!Array.isArray(ids) || ids.length === 0) return send(400, { error: 'nothing-to-delete' })
       if (state.status === 'recording') return send(409, { error: 'stop the meeting first' })
       const deleted = []
       const failed = []
       for (const id of ids) {
-        const dir = meetingDir(id)
+        const dir = validatedMeetingDir(id)
         if (!dir) {
           failed.push(id)
           continue
@@ -1795,55 +1879,36 @@ const handleRequest = (req, res) => {
   }
   if (url.pathname === '/settings') {
     if (req.method === 'GET') return send(200, settings)
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const patch = JSON.parse(body || '{}')
-        const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
-        for (const key of Object.keys(DEFAULT_SETTINGS)) {
-          if (key in patch) settings[key] = patch[key]
-        }
-        settings.translateTo = normalizeTargets(settings.translateTo)
-        settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
-        settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
-        settings.retranslateEffort = normalizeEffort(settings.retranslateEffort, 'auto')
-        settings.translateContext = normalizeContext(settings.translateContext, 2)
-        settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
-        settings.remoteMeeting = settings.remoteMeeting === true
-        // A language turned on from now on only covers lines spoken from now on.
-        // That is what keeps a settings change from turning a finished meeting
-        // (or its earlier lines) into automatic work.
-        targetEpoch = epochsFor(previousTargets, settings.translateTo, targetEpoch, Date.now())
-        saveSettings()
-        if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlay) {
-          const wasRecording = state.status === 'recording'
-          overlay.kill()
-          overlay = null
-          if (wasRecording) ensureOverlay(true)
-        }
-        send(200, settings)
-      } catch {
-        send(400, { error: 'bad json' })
+    readJsonBody(req, res, patch => {
+      const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
+      for (const key of Object.keys(DEFAULT_SETTINGS)) {
+        if (key in patch) settings[key] = patch[key]
       }
+      settings.translateTo = normalizeTargets(settings.translateTo)
+      settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
+      settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
+      settings.retranslateEffort = normalizeEffort(settings.retranslateEffort, 'auto')
+      settings.translateContext = normalizeContext(settings.translateContext, 2)
+      settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
+      settings.remoteMeeting = settings.remoteMeeting === true
+      // A language turned on from now on only covers lines spoken from now on.
+      // That is what keeps a settings change from turning a finished meeting
+      // (or its earlier lines) into automatic work.
+      targetEpoch = epochsFor(previousTargets, settings.translateTo, targetEpoch, Date.now())
+      saveSettings()
+      if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && overlayProcess) {
+        const wasRecording = state.status === 'recording'
+        overlayProcess.kill()
+        overlayProcess = null
+        if (wasRecording) ensureOverlay(true)
+      }
+      send(200, settings)
     })
     return
   }
   if (url.pathname === '/models/download' && req.method === 'POST') {
     if (state.download && state.download.active) return send(409, { error: 'busy' })
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let want = {}
-      try {
-        want = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
+    readJsonBody(req, res, want => {
       const installed = modelStatus(MODELS)
       const plan = {
         core: want.core === true && !installed.core,
@@ -1852,7 +1917,7 @@ const handleRequest = (req, res) => {
         segmentation: want.segmentation === true && !installed.segmentation,
       }
       if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation)
-        return send(400, { error: 'nothing to download' })
+        return send(400, { error: 'nothing-to-download' })
       state.download = { active: true, label: '准备中', received: 0, total: 0 }
       send(202, { started: true })
       downloadModels({
@@ -1874,78 +1939,49 @@ const handleRequest = (req, res) => {
     return
   }
   if (url.pathname === '/refine' && req.method === 'POST') {
-    if (state.refining) return send(409, { error: 'already refining' })
-    if (!whisperAvailable(MODELS)) return send(400, { error: 'whisper not installed' })
-    if (!state.dir || state.captions.length === 0) return send(400, { error: 'no meeting to refine' })
+    if (state.refining) return send(409, { error: 'already-refining' })
+    if (!whisperAvailable(MODELS)) return send(400, { error: 'whisper-missing' })
+    if (!state.dir || state.captions.length === 0) return send(400, { error: 'no-meeting' })
     void runWhisperRefine(state.dir, state.captions)
     return send(202, { started: true })
   }
   if (url.pathname === '/diarize' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      if (state.diarizing) return send(409, { error: 'already diarizing' })
-      if (state.refining) return send(409, { error: 'refining' })
+    readJsonBody(req, res, payload => {
+      if (state.diarizing) return send(409, { error: 'already-diarizing' })
+      if (state.refining) return send(409, { error: 'already-refining' })
       if (state.status === 'recording') return send(409, { error: 'stop the meeting first' })
       if (!diarizationAvailable(MODELS)) return send(400, { error: 'diarization-model-missing' })
-      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
-      if (!dir) return send(404, { error: 'no such meeting' })
-      if (!existsSync(join(dir, 'audio.wav'))) return send(400, { error: 'no audio' })
+      const dir = payload.id ? validatedMeetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no-such-meeting' })
+      if (!existsSync(join(dir, MEETING_FILES.audio))) return send(400, { error: 'no-audio' })
       void startDiarization(dir)
       return send(202, { started: true })
     })
     return
   }
   if (url.pathname === '/diarize/delete' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      if (state.diarizing) return send(409, { error: 'already diarizing' })
-      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
-      if (!dir) return send(404, { error: 'no such meeting' })
+    readJsonBody(req, res, payload => {
+      if (state.diarizing) return send(409, { error: 'already-diarizing' })
+      const dir = payload.id ? validatedMeetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no-such-meeting' })
       clearDiarization(dir)
       return send(200, { ok: true })
     })
     return
   }
   if ((url.pathname === '/speakers/assign' || url.pathname === '/speakers/merge') && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk
-    })
-    req.on('end', () => {
-      let payload = {}
-      try {
-        payload = JSON.parse(body || '{}')
-      } catch {
-        return send(400, { error: 'bad json' })
-      }
-      const dir = payload.id ? meetingDir(String(payload.id)) : state.dir
-      if (!dir) return send(404, { error: 'no such meeting' })
+    readJsonBody(req, res, payload => {
+      const dir = payload.id ? validatedMeetingDir(String(payload.id)) : state.dir
+      if (!dir) return send(404, { error: 'no-such-meeting' })
       const captions = meetingCaptions(dir)
       const report = readSpeakerReport(dir)
+      const quality = report?.quality ?? null
 
       if (url.pathname === '/speakers/merge') {
         const from = Number(payload.from)
         const to = Number(payload.to)
         if (!Number.isInteger(from) || !Number.isInteger(to) || from <= 0 || to <= 0 || from === to) {
-          return send(400, { error: 'bad speakers' })
+          return send(400, { error: 'bad-speakers' })
         }
         let touched = 0
         for (const caption of captions) {
@@ -1954,81 +1990,41 @@ const handleRequest = (req, res) => {
           caption.speakerConfidence = 1
           touched += 1
         }
-        if (touched === 0) return send(400, { error: 'nothing to merge' })
+        if (touched === 0) return send(400, { error: 'nothing-to-merge' })
         renumberSpeakers(dir, captions)
         const groups = speakerGroups(captions)
-        writeFileSync(
-          join(dir, 'speakers.json'),
-          JSON.stringify(
-            {
-              version: 2,
-              count: groups.length,
-              quality: report?.quality ?? null,
-              groups,
-              generatedAt: new Date().toISOString(),
-              manual: true,
-            },
-            null,
-            2,
-          ),
-        )
         writeFinalTranscript(dir, captions)
-        if (dir === state.dir) state.speakerCount = groups.length
-        state.diarizationRev = (state.diarizationRev ?? 0) + 1
-        broadcast({
-          type: 'speakers',
-          dir,
-          count: groups.length,
-          quality: report?.quality ?? null,
-          rev: state.diarizationRev,
-        })
+        saveSpeakers(dir, { quality, groups, manual: true })
         return send(200, { ok: true, count: groups.length, groups })
       }
 
       const caption = captions.find(item => item.id === payload.captionId)
-      if (!caption) return send(404, { error: 'no such caption' })
+      if (!caption) return send(404, { error: 'no-such-caption' })
       const target = payload.speaker
       if (target === 'none') {
         delete caption.speaker
         delete caption.speakerConfidence
       } else {
-        let number = null
+        let number
         if (target === 'new') {
           const used = captions.map(item => Number(item.speaker) || 0)
           number = Math.max(0, ...used) + 1
         } else {
           number = Number(target)
         }
-        if (!Number.isInteger(number) || number <= 0 || number > 99) return send(400, { error: 'bad speaker' })
+        if (!Number.isInteger(number) || number <= 0 || number > 99) return send(400, { error: 'bad-speaker' })
         caption.speaker = number
         caption.speakerConfidence = 1
       }
       const groups = speakerGroups(captions)
-      writeFileSync(
-        join(dir, 'speakers.json'),
-        JSON.stringify(
-          {
-            version: 2,
-            count: groups.length,
-            quality: report?.quality ?? null,
-            groups,
-            generatedAt: new Date().toISOString(),
-            manual: true,
-          },
-          null,
-          2,
-        ),
-      )
       writeFinalTranscript(dir, captions)
-      if (dir === state.dir) state.speakerCount = groups.length
-      state.diarizationRev = (state.diarizationRev ?? 0) + 1
-      broadcast({ type: 'speakers', dir, count: groups.length, rev: state.diarizationRev })
+      saveSpeakers(dir, { quality, groups, manual: true })
       return send(200, { ok: true, count: groups.length, groups })
     })
     return
   }
   if (url.pathname === '/start' || url.pathname === '/stop') {
-    if (TOKEN && url.searchParams.get('token') !== TOKEN) return send(403, { error: 'bad token' })
+    if (TOKEN && url.searchParams.get('token') !== TOKEN) return send(403, { error: 'bad-token' })
     if (url.pathname === '/start') {
       if (!modelStatus(MODELS).core) return send(400, { error: 'models-missing' })
       startMeeting()
@@ -2037,7 +2033,7 @@ const handleRequest = (req, res) => {
     }
     return send(200, { status: state.status, dir: state.dir })
   }
-  send(404, { error: 'not found' })
+  send(404, { error: 'not-found' })
 }
 
 const server = http.createServer((req, res) => {
@@ -2059,7 +2055,14 @@ server.on('error', error => {
 // take the whole engine, and the recording in progress, with it.
 process.on('unhandledRejection', error => console.error('[engine] unhandled rejection:', error))
 
-const wss = new WebSocketServer({ server, path: '/ingest' })
+const wss = new WebSocketServer({
+  server,
+  path: '/ingest',
+  // A browser always sends Origin; the native overlay does not. Refusing only a
+  // present, foreign Origin at the handshake keeps the overlay working while a
+  // web page cannot open this socket — WebSocket upgrades are not subject to CORS.
+  verifyClient: ({ req }) => !req.headers.origin || Boolean(allowedOrigin(req)),
+})
 wss.on('connection', (socket, req) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
   if (TOKEN && url.searchParams.get('token') !== TOKEN) return socket.close(1008, 'bad token')
@@ -2099,12 +2102,17 @@ wss.on('connection', (socket, req) => {
       console.log(`[engine] first audio chunk ${data.length} bytes`)
     }
     state.receivedSamples = (state.receivedSamples ?? 0) + samples.length
-    if (wav) wav.write(samples)
+    if (wavWriter) wavWriter.write(samples)
     for (const segment of speech.segmenter.feed(samples)) emit(segment)
   })
 })
 
-/** Restore the newest meeting so the panel still shows it after a restart. */
+/**
+ * Restore the newest meeting so the panel still shows it after a restart.
+ *
+ * The transcript is the source; speaker and refinement state comes from the
+ * final transcript when one was written, and translations from their own file.
+ */
 function loadLatestMeeting() {
   try {
     const names = readdirSync(ROOT, { withFileTypes: true })
@@ -2114,43 +2122,26 @@ function loadLatestMeeting() {
     const name = names[names.length - 1]
     if (!name) return
     const dir = join(ROOT, name)
-    const lines = readFileSync(join(dir, 'transcript.jsonl'), 'utf8').split('\n').filter(Boolean)
-    if (!lines.length) return
-    const captions = []
-    for (const line of lines) {
-      try {
-        captions.push(JSON.parse(line))
-      } catch {
-        /* skip a torn tail line */
-      }
-    }
+    const captions = readJsonl(join(dir, MEETING_FILES.transcript))
+    if (!captions.length) return
     state.captions = captions
-    state.seq = captions.length ? captions[captions.length - 1].seq : 0
+    state.seq = captions[captions.length - 1].seq
     state.dir = dir
     state.speakerQuality = readSpeakerReport(dir)?.quality ?? null
     applySpeakerNames(dir, captions)
-    try {
-      const finalLines = readFileSync(join(dir, 'transcript.final.jsonl'), 'utf8').split('\n').filter(Boolean)
-      const speakers = new Map()
-      const refined = new Map()
-      const confidences = new Map()
-      for (const line of finalLines) {
-        try {
-          const item = JSON.parse(line)
-          if (item.speaker) speakers.set(item.id, item.speaker)
-          if (item.refined) refined.set(item.id, item.refined)
-          if (item.speakerConfidence != null) confidences.set(item.id, item.speakerConfidence)
-        } catch {}
+    const finals = new Map(readJsonl(join(dir, MEETING_FILES.finalTranscript)).map(item => [item.id, item]))
+    const speakers = new Set()
+    for (const caption of captions) {
+      const final = finals.get(caption.id)
+      if (!final) continue
+      if (final.speaker) {
+        caption.speaker = final.speaker
+        speakers.add(final.speaker)
       }
-      for (const caption of captions) {
-        if (speakers.has(caption.id)) caption.speaker = speakers.get(caption.id)
-        if (refined.has(caption.id)) caption.refined = refined.get(caption.id)
-        if (confidences.has(caption.id)) caption.speakerConfidence = confidences.get(caption.id)
-      }
-      state.speakerCount = speakers.size ? new Set(speakers.values()).size : 0
-    } catch {
-      /* no final transcript yet */
+      if (final.refined) caption.refined = final.refined
+      if (final.speakerConfidence != null) caption.speakerConfidence = final.speakerConfidence
     }
+    state.speakerCount = speakers.size
     applyTranslations(dir, captions)
     console.log(`[engine] restored ${name} (${captions.length} captions)`)
   } catch {
@@ -2182,7 +2173,7 @@ function migrateMinutes() {
   try {
     for (const entry of readdirSync(ROOT, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[0-9]{8}-[0-9]{6}$/.test(entry.name)) continue
-      const file = join(ROOT, entry.name, 'minutes.md')
+      const file = join(ROOT, entry.name, MEETING_FILES.minutes)
       if (!existsSync(file)) continue
       try {
         const text = readFileSync(file, 'utf8')
@@ -2207,6 +2198,8 @@ server.listen(PORT, '127.0.0.1', () => {
 
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
+
+/** Close the recording properly, then exit; a signal must not leave a half-written WAV. */
 function shutdown() {
   try {
     stopMeeting()
@@ -2215,6 +2208,12 @@ function shutdown() {
   process.exit(0)
 }
 
+/**
+ * Convert one binary ingest frame from PCM16 little-endian to float samples.
+ *
+ * @param {Buffer} buf
+ * @returns {Float32Array}
+ */
 function pcm16ToFloat(buf) {
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   const samples = new Float32Array(Math.floor(buf.byteLength / 2))
@@ -2222,14 +2221,16 @@ function pcm16ToFloat(buf) {
   return samples
 }
 
-function round(n) {
-  return Math.round(n * 100) / 100
-}
-function fmt(s) {
-  const m = Math.floor(s / 60)
-  return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(1).padStart(4, '0')}`
-}
-
+/**
+ * Parse `--flag value` / `--flag` pairs into an object.
+ *
+ * A flag with no value becomes the string 'true', which is what makes `--refine`
+ * work as a boolean; unknown flags are kept rather than rejected, because the
+ * host passes its whole argv through.
+ *
+ * @param {string[]} list
+ * @returns {Record<string, string>}
+ */
 function parseArgs(list) {
   const out = {}
   for (let i = 0; i < list.length; i++) {

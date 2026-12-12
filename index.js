@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, appendFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
@@ -14,6 +15,11 @@ export const inject = ['tools', 'llm']
 const PORT = 41871
 const ROOT = dirname(fileURLToPath(import.meta.url))
 
+/** Display names for every language a caption can be translated into. */
+const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
+
+/** One log file per prefix per day; `pruneLogs` and `makeLogger` both read this list. */
+const LOG_PREFIXES = ['engine', 'translate']
 /** Logs rotate daily and only the last three days are kept. */
 const LOG_DIR = join(ROOT, 'logs')
 const LOG_KEEP_DAYS = 3
@@ -22,20 +28,78 @@ const dayStamp = () => {
   const pad = value => String(value).padStart(2, '0')
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
+
+let logWriteFailures = 0
+
+/**
+ * Append one line to `logs/<prefix>-YYYY-MM-DD.log` and echo it on the console.
+ * The first write failure is reported: a read-only or full disk must not look like
+ * a working log while every later line is printed and lost.
+ */
+const makeLogger = prefix => message => {
+  console.log('[dsh-meeting] ' + message)
+  try {
+    appendFileSync(join(LOG_DIR, `${prefix}-${dayStamp()}.log`), `${new Date().toISOString()} ${message}\n`)
+  } catch (error) {
+    logWriteFailures += 1
+    if (logWriteFailures === 1) console.error('[dsh-meeting] log write failed:', error.message)
+  }
+}
+
+/**
+ * Log a child's output one complete line at a time. The decoder keeps a multibyte
+ * character that a chunk boundary split, and a half line waits for the rest, so an
+ * engine line is one log line instead of one line per pipe chunk.
+ */
+const pipeLines = (stream, write) => {
+  const decoder = new StringDecoder('utf8')
+  let pending = ''
+  const drain = () => {
+    while (pending.includes('\n')) {
+      const index = pending.indexOf('\n')
+      const line = pending.slice(0, index).trim()
+      pending = pending.slice(index + 1)
+      if (line) write(line)
+    }
+  }
+  stream.on('data', data => {
+    pending += decoder.write(data)
+    drain()
+  })
+  stream.on('end', () => {
+    pending += decoder.end()
+    drain()
+    if (pending.trim()) write(pending.trim())
+    pending = ''
+  })
+}
+
 const pruneLogs = () => {
   try {
     const cutoff = Date.now() - LOG_KEEP_DAYS * 24 * 60 * 60 * 1000
+    const logName = new RegExp(`^(?:${LOG_PREFIXES.join('|')})-(\\d{4})-(\\d{2})-(\\d{2})\\.log$`)
     for (const name of readdirSync(LOG_DIR)) {
-      const match = name.match(/^(?:engine|translate)-(\d{4})-(\d{2})-(\d{2})\.log$/)
+      const match = name.match(logName)
       if (!match) continue
       const stamp = Date.parse(`${match[1]}-${match[2]}-${match[3]}T00:00:00`)
       if (Number.isFinite(stamp) && stamp < cutoff) rmSync(join(LOG_DIR, name), { force: true })
     }
-  } catch {}
+  } catch {
+    // Optional cleanup: a missing or unreadable logs directory must never block the plugin.
+  }
 }
 mkdirSync(LOG_DIR, { recursive: true })
 pruneLogs()
 
+/**
+ * Wire the meeting bundle into DSH: start and supervise the engine process, run the
+ * live-translation, retranslation and minutes loops, and register the three
+ * `meeting_*` tools. Every timer, socket and child process it starts is owned by a
+ * `ctx.effect` disposer, and a disposer sets `disposed` so no loop can re-arm a
+ * timer while the plugin is unloading.
+ *
+ * @param {*} ctx plugin context; `tools` and `llm` are the capabilities this half needs
+ */
 export function apply(ctx) {
   const enginePath = join(ROOT, 'engine', 'server.js')
   const models = join(ROOT, 'models')
@@ -43,7 +107,11 @@ export function apply(ctx) {
   const overlay = join(ROOT, 'sidecar', 'MeetingOverlay.exe')
   const systemAudio = join(ROOT, 'sidecar', 'SystemAudio.exe')
 
-  /** DSH ships ws and sherpa-onnx-node; a link: install has no node_modules of its own. */
+  /**
+   * The DSH install ships the packages the engine borrows, because a `link:` install
+   * has no node_modules of its own. Only `ws` is probed: every DSH install has it, and
+   * sherpa-onnx-node sits beside it in the same directory.
+   */
   const hostModules = (() => {
     const candidates = []
     if (process.env.DSH_INSTALL_DIR) candidates.push(join(process.env.DSH_INSTALL_DIR, 'node_modules'))
@@ -53,8 +121,29 @@ export function apply(ctx) {
   })()
   mkdirSync(meetings, { recursive: true })
 
+  // —— Logging ——
+  const log = makeLogger('translate')
+  const writeEngineLog = makeLogger('engine')
+  /** Last message per key, for `logThrottled`. */
+  const throttled = new Map()
+  const LOG_THROTTLE_MS = 30000
+  /**
+   * Log the same message at most once per 30 seconds per key. A different message
+   * from the same key is never suppressed, so a new failure still reaches the log.
+   */
+  const logThrottled = (key, message) => {
+    const now = Date.now()
+    const last = throttled.get(key)
+    if (last && last.message === message && now - last.at < LOG_THROTTLE_MS) return
+    throttled.set(key, { message, at: now })
+    log(message)
+  }
+
+  // —— Engine process ——
   let child = null
   let stopping = false
+  /** Set by every disposer: once the plugin unloads, no loop may re-arm a timer. */
+  let disposed = false
 
   const startEngine = () => {
     if (child) return
@@ -88,14 +177,8 @@ export function apply(ctx) {
         windowsHide: true,
       },
     )
-    const writeLog = line => {
-      console.log('[dsh-meeting]', line)
-      try {
-        appendFileSync(join(LOG_DIR, `engine-${dayStamp()}.log`), `${new Date().toISOString()} ${line}\n`)
-      } catch {}
-    }
-    child.stdout.on('data', data => writeLog(data.toString().trim()))
-    child.stderr.on('data', data => writeLog(data.toString().trim()))
+    pipeLines(child.stdout, writeEngineLog)
+    pipeLines(child.stderr, writeEngineLog)
     child.on('exit', code => {
       child = null
       if (!stopping) console.error(`[dsh-meeting] engine exited (${code}); see engine logs above`)
@@ -105,6 +188,7 @@ export function apply(ctx) {
   startEngine()
   ctx.effect(
     () => () => {
+      disposed = true
       stopping = true
       child?.kill()
       child = null
@@ -121,8 +205,8 @@ export function apply(ctx) {
   let lastStatus = null
   let lastTargets = ''
   let lastRetry = 0
-  let busy = false
-  let batchBusy = false
+  let translateBusy = false
+  let translateBatchBusy = false
   const inFlight = new Set()
   /** Attempts per caption, cleared when a new phase or a new target set starts. */
   const retries = new Map()
@@ -131,9 +215,6 @@ export function apply(ctx) {
   let tickTimer = null
   let progressTimer = null
   let reportedProgress = ''
-  let lastTickError = ''
-  let lastTickErrorAt = 0
-  const LANG_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
   /** Only slower-than-usual calls keep a timing line; the rest stay quiet. */
   const SLOW_LLM_MS = 1500
   const TRANSLATE_CONCURRENCY = 4
@@ -145,19 +226,30 @@ export function apply(ctx) {
   const MAX_ATTEMPTS = 3
   /** Upper bound for one model call; `ctx.llm.stream` has no timeout of its own. */
   const LLM_TIMEOUT_MS = Math.max(2000, Number(process.env.DSH_MEETING_TRANSLATE_TIMEOUT_MS) || 30000)
-  const log = message => {
-    console.log('[dsh-meeting] ' + message)
-    try {
-      appendFileSync(join(LOG_DIR, `translate-${dayStamp()}.log`), `${new Date().toISOString()} ${message}\n`)
-    } catch {}
+
+  /**
+   * A signal that aborts after `ms`. `AbortSignal.timeout` is the fast path; the
+   * controller fallback keeps the timeout instead of silently dropping it, and the
+   * case with neither is reported once rather than left to hang.
+   */
+  let warnedNoTimeout = false
+  const timeoutSignal = ms => {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms)
+    if (typeof AbortController === 'function') {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), ms)
+      if (typeof timer.unref === 'function') timer.unref()
+      return controller.signal
+    }
+    if (!warnedNoTimeout) {
+      warnedNoTimeout = true
+      console.error(
+        '[dsh-meeting] AbortSignal.timeout and AbortController are both missing; engine calls have no timeout',
+      )
+    }
+    return undefined
   }
 
-  const timeoutSignal = ms =>
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(ms)
-      : undefined
-
-  /** POST a command to the engine. */
   const api = async (path, body) => {
     const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
       method: 'POST',
@@ -174,6 +266,8 @@ export function apply(ctx) {
       const response = await fetch(`http://127.0.0.1:${PORT}/state`, { signal: timeoutSignal(10000) })
       return await response.json()
     } catch {
+      // Best-effort read: "offline" is a state every caller already handles, and a
+      // call that must fail loudly uses `api` or `getJson` instead.
       return { status: 'offline', captions: [], count: 0, dir: null }
     }
   }
@@ -212,26 +306,26 @@ export function apply(ctx) {
   let routes = []
   let routesPublished = false
 
-  /** Publish the available provider/model catalogue to the engine so the page can offer a picker. */
+  /** Publish the provider/model catalogue to the engine so the page can offer a picker. */
   const publishRoutes = async () => {
-    if (routesPublished) return
-    const providers = ctx.llm.listProviders()
-    log(`providers: ${providers.map(provider => provider.id).join(', ') || '(none)'}`)
-    const found = []
-    for (const provider of providers) {
-      try {
-        const models = await ctx.llm.listModels(provider.id)
-        for (const model of models) {
-          found.push({ provider: provider.id, model: model.id, name: model.name || model.id })
-        }
-      } catch (error) {
-        log(`listModels(${provider.id}) failed: ${error.message}`)
-      }
-    }
-    if (found.length === 0) return
-    routes = found
-    route = { provider: found[0].provider, model: found[0].model }
+    if (routesPublished || disposed) return
     try {
+      const providers = ctx.llm.listProviders()
+      log(`providers: ${providers.map(provider => provider.id).join(', ') || '(none)'}`)
+      const found = []
+      for (const provider of providers) {
+        try {
+          const catalogue = await ctx.llm.listModels(provider.id)
+          for (const model of catalogue) {
+            found.push({ provider: provider.id, model: model.id, name: model.name || model.id })
+          }
+        } catch (error) {
+          log(`listModels(${provider.id}) failed: ${error.message}`)
+        }
+      }
+      if (found.length === 0) return
+      routes = found
+      route = { provider: found[0].provider, model: found[0].model }
       await fetch(`http://127.0.0.1:${PORT}/llm/routes`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -240,7 +334,8 @@ export function apply(ctx) {
       routesPublished = true
       log(`published ${found.length} model routes`)
     } catch (error) {
-      log(`publishing routes failed: ${error.message}`)
+      // The 5s timer retries this; one line per distinct failure is enough.
+      logThrottled('publish-routes', `publishing routes failed: ${error.message}`)
     }
   }
 
@@ -305,10 +400,24 @@ export function apply(ctx) {
     return undefined
   }
 
-  const askJson = async (prompt, preferred, { effort = 'auto', label = '', timeoutMs = LLM_TIMEOUT_MS } = {}) => {
+  /**
+   * One model call over `ctx.llm.stream`, bounded by `timeoutMs`. The deadline is
+   * enforced per chunk, so a provider that drips or stalls cannot outlive it.
+   *
+   * `reasoning` collects the thinking text and keeps the latency line, including the
+   * one anomaly worth catching: an explicit "off" that still produced thinking.
+   * `json` returns the JSON object the reply contains instead of its text.
+   *
+   * @param {string} prompt
+   * @param {string} preferred `provider|model`, or whatever `resolveRoute` accepts
+   * @param {{effort?: string, label?: string, timeoutMs?: number, json?: boolean, reasoning?: boolean}} [options]
+   * @returns {Promise<string|object|null>} the reply text, the parsed JSON, or null
+   */
+  const streamText = async (prompt, preferred, options = {}) => {
+    const { effort = 'auto', label = '', timeoutMs = LLM_TIMEOUT_MS, json = false, reasoning = false } = options
     const picked = await resolveRoute(preferred)
     if (!picked) {
-      log('no llm route available; translation skipped')
+      if (reasoning) log('no llm route available; translation skipped')
       return null
     }
     const chosen = await effortFor(picked.provider, picked.model, effort)
@@ -338,9 +447,9 @@ export function apply(ctx) {
         if (chunk.type === 'text-delta') {
           if (firstTextAt === 0) firstTextAt = Date.now()
           out += chunk.text
-        } else if (chunk.type === 'reasoning-delta') {
+        } else if (reasoning && chunk.type === 'reasoning-delta') {
           reasoningChars += chunk.text.length
-        } else if (chunk.type === 'usage') {
+        } else if (reasoning && chunk.type === 'usage') {
           usage = chunk.usage
         }
       }
@@ -348,21 +457,26 @@ export function apply(ctx) {
       // Let a timed-out provider stream stop; never await it, it may be the one stuck.
       try {
         const closing = iterator.return?.()
+        // Best-effort: the call is over, and a close that rejects must not replace
+        // its result or the timeout that ended it.
         if (closing && typeof closing.catch === 'function') closing.catch(() => {})
-      } catch {}
+      } catch {
+        // Best-effort close of a stream that is already being abandoned.
+      }
     }
     const finishedAt = Date.now()
     const total = finishedAt - startedAt
     // Keep the daily log quiet: a normal caption only records its completion.
-    // The latency breakdown stays for slow or empty replies, and for the one
-    // anomaly worth catching: an explicit "off" that still produced thinking.
-    if (total >= SLOW_LLM_MS || !firstTextAt || (chosen === 'off' && reasoningChars > 0)) {
+    // The latency breakdown stays for slow or empty replies, and for an explicit
+    // "off" that still produced thinking.
+    if (reasoning && (total >= SLOW_LLM_MS || !firstTextAt || (chosen === 'off' && reasoningChars > 0))) {
       log(
         `llm ${picked.provider}|${picked.model}${label ? ` ${label}` : ''} effort=${chosen ?? 'default'}` +
           ` ttft=${firstTextAt ? firstTextAt - startedAt : -1}ms gen=${firstTextAt ? finishedAt - firstTextAt : -1}ms` +
           ` total=${total}ms reasoning=${reasoningChars}ch chars=${out.length} out=${usage?.outputTokens ?? '?'}tok`,
       )
     }
+    if (!json) return out.trim() || null
     const start = out.indexOf('{')
     const end = out.lastIndexOf('}')
     if (start < 0 || end <= start) {
@@ -372,9 +486,15 @@ export function apply(ctx) {
     try {
       return JSON.parse(out.slice(start, end + 1))
     } catch {
+      // A reply without JSON is reported by the caller as "no translation"; the
+      // body was already logged above when it had no braces at all.
       return null
     }
   }
+
+  /** One call whose reply must be a JSON object; `null` when it cannot be read. */
+  const askJson = async (prompt, preferred, options = {}) =>
+    streamText(prompt, preferred, { ...options, json: true, reasoning: true })
 
   const translateTargets = async (text, targets, preferred, label = '', effort = 'off', context = []) => {
     const prompt = [
@@ -387,7 +507,7 @@ export function apply(ctx) {
         ? [
             '',
             'Earlier subtitles from the same meeting are context only. Do not translate or repeat them; use them to resolve references and keep terminology consistent.',
-            ...context.map(text => `- ${text}`),
+            ...context.map(line => `- ${line}`),
             '',
             'Subtitle to translate:',
           ]
@@ -440,6 +560,8 @@ export function apply(ctx) {
       signal: timeoutSignal(15000),
     })
     if (!response.ok) throw new Error(`engine rejected translations (${response.status})`)
+    // A body-less reply is not a failure of this call: `applied` stays 0 below and
+    // the caption is reported as "the engine did not store it".
     const value = await response.json().catch(() => ({}))
     const applied = Number(value.applied ?? 0)
     const ids = Array.isArray(value.ids)
@@ -450,24 +572,34 @@ export function apply(ctx) {
     return { applied, ids }
   }
 
-  /** Push the current give-up list to the engine. */
   const reportProgress = (delay = 150) => {
-    if (progressTimer) return
+    if (disposed || progressTimer) return
     progressTimer = setTimeout(() => {
       progressTimer = null
       const payload = { dir: lastDir, failed: [...failed.values()] }
       const signature = JSON.stringify(payload)
       if (signature === reportedProgress) return
       reportedProgress = signature
-      void api('/translate/progress', payload).catch(() => {})
+      // The page shows this list; a lost push is retried by the next state change,
+      // but an endpoint that keeps failing must still leave one line behind.
+      void api('/translate/progress', payload).catch(error =>
+        logThrottled('translate-progress', `progress push failed: ${error.message}`),
+      )
     }, delay)
   }
+
+  /**
+   * Exponential backoff in milliseconds: `base` doubled per attempt, never above
+   * `cap`, and the first attempt waits exactly `base`.
+   */
+  const backoff = (attempts, { base, cap }) => Math.min(cap, base * Math.pow(2, Math.max(0, attempts - 1)))
 
   /** Record one failed attempt; the last one moves the caption to the failed list. */
   const noteFailure = (item, reason) => {
     const attempts = (retries.get(item.id)?.attempts ?? 0) + 1
     if (attempts < MAX_ATTEMPTS) {
-      retries.set(item.id, { attempts, nextAt: Date.now() + Math.min(30000, 2000 * Math.pow(2, attempts)) })
+      // 4s, then 8s: the original formula counted the current attempt into the exponent.
+      retries.set(item.id, { attempts, nextAt: Date.now() + backoff(attempts, { base: 4000, cap: 30000 }) })
       return
     }
     retries.delete(item.id)
@@ -491,7 +623,6 @@ export function apply(ctx) {
       const stored = await postTranslations(
         Object.entries(translated).map(([lang, text]) => ({ id: item.id, lang, text })),
       )
-      // Only count a translation the engine actually stored.
       if (stored.applied === 0) {
         noteFailure(item, 'the engine did not store it')
         return false
@@ -533,7 +664,6 @@ export function apply(ctx) {
 
   let legacyQueueWarned = false
 
-  /** Reads the pending queue from the engine. */
   const fetchQueue = async () => {
     const response = await fetch(
       `http://127.0.0.1:${PORT}/translate/queue?limit=${QUEUE_LIMIT}&newest=${QUEUE_NEWEST}`,
@@ -563,10 +693,13 @@ export function apply(ctx) {
   }
 
   const scheduleTick = (delay = 80) => {
+    // A translation that finishes while the plugin unloads still lands here; without
+    // this guard it would re-arm a timer the disposer has already cleared.
+    if (disposed) return
     if (tickTimer) clearTimeout(tickTimer)
     tickTimer = setTimeout(() => {
       tickTimer = null
-      if (busy) {
+      if (translateBusy) {
         scheduleTick(100)
         return
       }
@@ -575,8 +708,8 @@ export function apply(ctx) {
   }
 
   const translationTick = async () => {
-    if (busy) return
-    busy = true
+    if (disposed || translateBusy) return
+    translateBusy = true
     try {
       const queue = await fetchQueue()
       const now = Date.now()
@@ -623,8 +756,8 @@ export function apply(ctx) {
       for (const item of queue.captions ?? []) {
         if (!item || typeof item.id !== 'string' || !item.text) continue
         if (inFlight.has(item.id) || failed.has(item.id)) continue
-        const backoff = retries.get(item.id)
-        if (backoff && backoff.nextAt > now) continue
+        const backoffState = retries.get(item.id)
+        if (backoffState && backoffState.nextAt > now) continue
         pending.push(item)
       }
       if (pending.length === 0) return
@@ -655,7 +788,7 @@ export function apply(ctx) {
         return
       }
 
-      if (batchBusy) return
+      if (translateBatchBusy) return
       // Backfill: oldest first, a few subtitles per request.
       pending.sort((a, b) => a.seq - b.seq)
       const group = []
@@ -677,7 +810,7 @@ export function apply(ctx) {
         })
         return
       }
-      batchBusy = true
+      translateBatchBusy = true
       for (const item of group) inFlight.add(item.id)
       void (async () => {
         try {
@@ -705,19 +838,14 @@ export function apply(ctx) {
           for (const item of group) if (!failed.has(item.id)) noteFailure(item, error.message)
         } finally {
           for (const item of group) inFlight.delete(item.id)
-          batchBusy = false
+          translateBatchBusy = false
           scheduleTick(0)
         }
       })()
     } catch (error) {
-      // Log the same failure at most every 30 seconds.
-      if (error.message !== lastTickError || Date.now() - lastTickErrorAt > 30000) {
-        lastTickError = error.message
-        lastTickErrorAt = Date.now()
-        log(`translation tick failed: ${error.message}`)
-      }
+      logThrottled('translate-tick', `translation tick failed: ${error.message}`)
     } finally {
-      busy = false
+      translateBusy = false
     }
   }
 
@@ -732,6 +860,8 @@ export function apply(ctx) {
     try {
       socket = new SocketImpl(`ws://127.0.0.1:${PORT}/ingest`)
     } catch {
+      // Best-effort: the 2s poll still translates, so a failed handshake only costs
+      // latency. Retry once the engine is up.
       setTimeout(connectEvents, 2000)
       return
     }
@@ -740,12 +870,16 @@ export function apply(ctx) {
       try {
         const message = JSON.parse(String(event.data))
         if (message && message.type === 'caption') scheduleTick()
-      } catch {}
+      } catch {
+        // Best-effort: a malformed control frame is not a caption; the next one counts.
+      }
     })
     socket.addEventListener('error', () => {
       try {
         socket.close()
-      } catch {}
+      } catch {
+        // Best-effort close of a socket the error has already killed.
+      }
     })
     socket.addEventListener('close', () => {
       if (eventSocket === socket) eventSocket = null
@@ -755,10 +889,13 @@ export function apply(ctx) {
   connectEvents()
   ctx.effect(
     () => () => {
+      disposed = true
       eventClosed = true
       try {
         eventSocket && eventSocket.close()
-      } catch {}
+      } catch {
+        // Best-effort close during unload; the socket may already be gone.
+      }
     },
     'meeting: caption events',
   )
@@ -768,6 +905,7 @@ export function apply(ctx) {
   }, 2000)
   ctx.effect(
     () => () => {
+      disposed = true
       clearInterval(timer)
       if (tickTimer) clearTimeout(tickTimer)
       if (progressTimer) clearTimeout(progressTimer)
@@ -777,7 +915,13 @@ export function apply(ctx) {
   const routesTimer = setInterval(() => {
     void publishRoutes()
   }, 5000)
-  ctx.effect(() => () => clearInterval(routesTimer), 'meeting: model catalogue')
+  ctx.effect(
+    () => () => {
+      disposed = true
+      clearInterval(routesTimer)
+    },
+    'meeting: model catalogue',
+  )
 
   // —— Manual retranslation ——
   // A separate, deliberate pass: its own model and effort (a thinking model is
@@ -832,8 +976,6 @@ export function apply(ctx) {
 
   let retranslateBusy = false
   let retranslateMissing = false
-  let lastRetranslateError = ''
-  let lastRetranslateErrorAt = 0
   /** Model calls and wall-clock left to the running tick. */
   let retranslateCallsLeft = 0
   let retranslateDeadline = 0
@@ -872,7 +1014,7 @@ export function apply(ctx) {
     ].join('\n')
 
   /** One model call over a batch; `null` means the reply cannot be read at all. */
-  const translateRetranslate = async (items, job) => {
+  const retranslateBatchText = async (items, job) => {
     const parsed = await askJson(retranslatePrompt(items), job.model, {
       effort: job.effort,
       label: `rt:${job.meetingId ?? ''}:${items.length}`,
@@ -912,7 +1054,7 @@ export function apply(ctx) {
     retranslateCallsLeft -= 1
     let entries
     try {
-      entries = await translateRetranslate(items, job)
+      entries = await retranslateBatchText(items, job)
     } catch (error) {
       log(`retranslate batch failed: ${error.message}`)
       entries = null
@@ -938,7 +1080,7 @@ export function apply(ctx) {
    * is finished, canceled, out of tick budget, or stops making progress.
    */
   const retranslateTick = async () => {
-    if (retranslateBusy || retranslateMissing) return
+    if (disposed || retranslateBusy || retranslateMissing) return
     retranslateBusy = true
     retranslateCallsLeft = RETRANSLATE_CALLS_PER_TICK
     retranslateDeadline = Date.now() + RETRANSLATE_TICK_BUDGET_MS
@@ -951,7 +1093,9 @@ export function apply(ctx) {
           return
         }
         if (queue.items.length === 0) {
-          await retranslateRequest('/translate/retranslate/finish', {}).catch(() => null)
+          await retranslateRequest('/translate/retranslate/finish', {}).catch(error =>
+            logThrottled('retranslate-finish', `retranslate finish failed: ${error.message}`),
+          )
           retranslateStall = { key: '', stalled: 0, progress: -1 }
           return
         }
@@ -965,7 +1109,9 @@ export function apply(ctx) {
             // Stop the job instead of leaving the page on a progress line that
             // will never move again.
             log(`retranslate of ${queue.meetingId} stalled at ${queue.done}/${queue.total}; canceling`)
-            await retranslateRequest('/translate/retranslate/cancel', {}).catch(() => null)
+            await retranslateRequest('/translate/retranslate/cancel', {}).catch(error =>
+              logThrottled('retranslate-cancel', `retranslate cancel failed: ${error.message}`),
+            )
             retranslateStall = { key: '', stalled: 0, progress: -1 }
             return
           }
@@ -978,11 +1124,7 @@ export function apply(ctx) {
         await runRetranslateBatch(batch, queue)
       }
     } catch (error) {
-      if (error.message !== lastRetranslateError || Date.now() - lastRetranslateErrorAt > 30000) {
-        lastRetranslateError = error.message
-        lastRetranslateErrorAt = Date.now()
-        log(`retranslation tick failed: ${error.message}`)
-      }
+      logThrottled('retranslate-tick', `retranslation tick failed: ${error.message}`)
     } finally {
       retranslateBusy = false
     }
@@ -991,16 +1133,27 @@ export function apply(ctx) {
   const retranslateTimer = setInterval(() => {
     void retranslateTick()
   }, RETRANSLATE_TICK_MS)
-  ctx.effect(() => () => clearInterval(retranslateTimer), 'meeting: retranslation loop')
+  ctx.effect(
+    () => () => {
+      disposed = true
+      clearInterval(retranslateTimer)
+    },
+    'meeting: retranslation loop',
+  )
   const minutesTimer = setInterval(() => {
     void minutesTick()
   }, 4000)
-  ctx.effect(() => () => clearInterval(minutesTimer), 'meeting: minutes loop')
+  ctx.effect(
+    () => () => {
+      disposed = true
+      clearInterval(minutesTimer)
+    },
+    'meeting: minutes loop',
+  )
 
   // —— Automatic minutes: once a meeting is finalized, summarize it. ——
   // Per meeting: attempts, backoff timestamp and whether minutes exist.
   const minutesState = new Map()
-  const LANGUAGE_NAME = { zh: 'Simplified Chinese', ja: 'Japanese', en: 'English' }
 
   /**
    * Minutes are one big call over the whole transcript, so they need a far
@@ -1008,57 +1161,36 @@ export function apply(ctx) {
    */
   const MINUTES_TIMEOUT_MS = Math.max(30000, Number(process.env.DSH_MEETING_MINUTES_TIMEOUT_MS) || 300000)
 
-  const llmText = async (prompt, preferred, effortChoice = 'auto', timeoutMs = MINUTES_TIMEOUT_MS) => {
-    const picked = await resolveRoute(preferred)
-    if (!picked) return null
-    const chosen = await effortFor(picked.provider, picked.model, effortChoice)
-    let out = ''
-    const deadline = Date.now() + timeoutMs
-    const iterator = openIterator(
-      ctx.llm.stream({
-        provider: picked.provider,
-        model: picked.model,
-        ...(chosen ? { reasoningEffort: chosen } : {}),
-        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-      }),
-    )
-    try {
-      while (true) {
-        const remaining = deadline - Date.now()
-        if (remaining <= 0) throw new Error(`llm timeout after ${timeoutMs}ms`)
-        const step = await withDeadline(iterator.next(), remaining)
-        if (step === TIMED_OUT) throw new Error(`llm timeout after ${timeoutMs}ms`)
-        if (step.done) break
-        if (step.value && step.value.type === 'text-delta') out += step.value.text
-      }
-    } finally {
-      try {
-        const closing = iterator.return?.()
-        if (closing && typeof closing.catch === 'function') closing.catch(() => {})
-      } catch {}
-    }
-    return out.trim() || null
-  }
+  /** Plain-text call with the minutes budget; `null` means an empty reply. */
+  const llmText = (prompt, preferred, effort = 'auto', timeoutMs = MINUTES_TIMEOUT_MS) =>
+    streamText(prompt, preferred, { effort, timeoutMs })
 
   let lastMinutesRequest = 0
 
+  /**
+   * One transcript line: `[s0001 00:12] 发言人1: text`, or the speaker's own name
+   * when the meeting has one. Shared by the minutes prompt and the transcript tool
+   * so both describe a caption the same way.
+   */
+  const formatCaption = caption => {
+    const speaker = caption.speakerName
+      ? ` ${caption.speakerName}:`
+      : caption.speaker
+        ? ` 发言人${caption.speaker}:`
+        : ''
+    return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
+  }
+
   const generateMinutes = async (dir, captions, settings) => {
-    const lines = captions.map(caption => {
-      const speaker = caption.speakerName
-        ? ` ${caption.speakerName}:`
-        : caption.speaker
-          ? ` 发言人${caption.speaker}:`
-          : ''
-      return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
-    })
+    const lines = captions.map(formatCaption)
     const counts = {}
     for (const caption of captions) counts[caption.lang] = (counts[caption.lang] ?? 0) + 1
     const dominant = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] ?? 'zh'
     const lengthMinutes = captions.length > 0 ? Math.max(1, Math.round(captions[captions.length - 1].t1 / 60)) : 0
     const extraPrompt = String(settings.minutesPrompt ?? '').trim()
     const configured = String(settings.minutesLanguage ?? 'auto')
-    const language = configured !== 'auto' && LANGUAGE_NAME[configured] ? configured : dominant
-    const languageName = LANGUAGE_NAME[language] ?? LANGUAGE_NAME.zh
+    const language = configured !== 'auto' && LANG_NAME[configured] ? configured : dominant
+    const languageName = LANG_NAME[language] ?? LANG_NAME.zh
 
     const prompt = [
       'You write meeting minutes from a transcript.',
@@ -1106,7 +1238,7 @@ export function apply(ctx) {
 
   const minutesTick = async () => {
     // A click that arrives while a run is in flight stays pending; the next tick picks it up.
-    if (minutesBusy) return
+    if (disposed || minutesBusy) return
     minutesBusy = true
     try {
       const state = await status()
@@ -1133,7 +1265,11 @@ export function apply(ctx) {
       try {
         const detail = await getJson(`/meetings/${encodeURIComponent(meetingId)}`)
         if (Array.isArray(detail.captions) && detail.captions.length > 0) captions = detail.captions
-      } catch {}
+      } catch (error) {
+        // The /state window below is still usable; log once so a broken detail
+        // endpoint is not mistaken for a short meeting.
+        logThrottled('minutes-detail', `meeting detail failed: ${error.message}`)
+      }
       if (captions.length < 2) {
         // Too short to summarize: answer the click, and consume it so it cannot replay.
         if (manual) {
@@ -1174,7 +1310,7 @@ export function apply(ctx) {
         log(`manual minutes request failed: ${failure}`)
       } else {
         record.attempts += 1
-        record.retryAt = Date.now() + Math.min(30 * 60 * 1000, 30000 * Math.pow(2, record.attempts - 1))
+        record.retryAt = Date.now() + backoff(record.attempts, { base: 30000, cap: 30 * 60 * 1000 })
         log(
           `auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`,
         )
@@ -1182,12 +1318,13 @@ export function apply(ctx) {
       // The page uses the failure message to stop waiting instead of spinning.
       if (manual) await api('/minutes/generated', { dir, ...(failure ? { error: failure } : {}) })
     } catch (error) {
-      log(`minutes tick failed: ${error.message}`)
+      logThrottled('minutes-tick', `minutes tick failed: ${error.message}`)
     } finally {
       minutesBusy = false
     }
   }
 
+  // —— Tools ——
   ctx.tools.register(
     defineTool({
       name: 'meeting_status',
@@ -1250,16 +1387,15 @@ export function apply(ctx) {
         let captions = state.captions ?? []
         if (targetId) {
           try {
-            const detail = await (
-              await fetch(`http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(targetId)}`)
-            ).json()
+            const detail = await getJson(`/meetings/${encodeURIComponent(targetId)}`)
             if (Array.isArray(detail.captions)) captions = detail.captions
-          } catch {}
+          } catch (error) {
+            // The tool still answers from the /state window; log once so a broken
+            // detail endpoint is visible instead of looking like a short meeting.
+            logThrottled('transcript-detail', `meeting detail failed: ${error.message}`)
+          }
         }
-        const lines = captions.slice(-limit).map(caption => {
-          const speaker = caption.speaker ? ` 发言人${caption.speaker}:` : ''
-          return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
-        })
+        const lines = captions.slice(-limit).map(formatCaption)
         const result = { status: wanted ? 'idle' : state.status, transcript: lines.join('\n'), count: lines.length }
         if (targetId) result.dir = join(meetings, targetId)
         else if (state.dir) result.dir = state.dir
