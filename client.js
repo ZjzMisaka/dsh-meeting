@@ -1,10 +1,9 @@
-// Self-registration is a side effect, so a second evaluation of this bundle
-// (a reload, a duplicate entry, HMR) must not register the same id twice — the
-// loader throws on that and the whole entry fails to activate.
-window.__dshMeetingClientLoaded
-  ? console.warn('[meeting] client module evaluated twice; keeping the first registration')
-  : (window.__dshMeetingClientLoaded = true, window.__ModuleLoader__.load({
-  id: 'dsh-meeting',
+// The loader identifies this browser module by its package name, so the id must
+// equal package.json's name; a mismatch leaves the sidebar entry unloadable.
+// HMR invalidates the old factory before it re-evaluates this bundle, so the
+// registration below must run again on every evaluation and must not be guarded.
+window.__ModuleLoader__.load({
+  id: 'dsh-meeting-plugin',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -2232,4 +2231,4 @@ window.__dshMeetingClientLoaded
       },
     }
   },
-}))
+})
