@@ -331,7 +331,7 @@ for ($i = 1; $i -le 12; $i++) {
   }
   Start-Sleep -Seconds 8
 }
-if (-not $registryOk) { throw "npm has not made $pkgName@$Version public yet ($registryUrl). A brand-new name is staged for approval: open https://www.npmjs.com/package/$pkgName (Staged publishes -> Approve), then rerun with -SkipBump." }
+if (-not $registryOk) { throw "npm is holding $pkgName@$Version as a staged publish (the account requires 2FA approval for publishes). Open https://www.npmjs.com/package/$pkgName (Staged publishes -> Approve), then rerun with -SkipBump." }
 
 # 5. Create the release (retry through flaky proxies).
 if (-not $Notes) { $Notes = "Release $tag." }
