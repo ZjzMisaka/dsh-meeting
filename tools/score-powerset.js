@@ -42,7 +42,7 @@ const findAudio = meeting => {
 }
 const RATE = 16000
 const WINDOW = 10 * RATE
-const FRAME_SECONDS = 0.017 // 589 frames over a 10 s window
+const FRAME_SECONDS = 10 / 589 // calibrated: 589 frames cover the 10 s window
 const ACTIVE = [[], [0], [1], [2], [0, 1], [0, 2], [1, 2]]
 
 const fixtures = readdirSync('tools/benchmarks')
@@ -53,7 +53,7 @@ const session = await ort.InferenceSession.create(segModel, { intraOpNumThreads:
 const inputName = session.inputNames[0]
 const outputName = session.outputNames[0]
 
-async function voicesIn(samples, startSample) {
+async function voicesIn(samples, startSample, from, to) {
   const buffer = new Float32Array(WINDOW)
   const available = Math.max(0, Math.min(WINDOW, samples.length - startSample))
   if (available > 0) buffer.set(samples.subarray(startSample, startSample + available))
@@ -63,6 +63,7 @@ async function voicesIn(samples, startSample) {
   const classes = out.dims[out.dims.length - 1]
   const counts = [0, 0, 0]
   const sequence = []
+  const frameTimes = []
   for (let f = 0; f < frames; f++) {
     let best = 0
     let bestScore = -Infinity
@@ -74,12 +75,15 @@ async function voicesIn(samples, startSample) {
     if (active.length === 0) continue
     for (const voice of active) counts[voice] += 1
     sequence.push(active.length === 1 ? active[0] : 3)
+    // 589 frames over the 10 s window, calibrated against a known boundary.
+    frameTimes.push(startSample / RATE + f * FRAME_SECONDS)
   }
   if (sequence.length === 0) return { speech: 0, share: 0, counts, handover: 0 }
 
   const runs = []
-  for (const value of sequence) {
-    if (runs.length === 0 || runs[runs.length - 1].voice !== value) runs.push({ voice: value, length: 1 })
+  for (let i = 0; i < sequence.length; i++) {
+    const value = sequence[i]
+    if (runs.length === 0 || runs[runs.length - 1].voice !== value) runs.push({ voice: value, length: 1, start: i })
     else runs[runs.length - 1].length += 1
   }
   let handover = 0
@@ -87,6 +91,10 @@ async function voicesIn(samples, startSample) {
     const a = runs[i - 1]
     const b = runs[i]
     if (a.voice === 3 || b.voice === 3 || a.voice === b.voice) continue
+    // The boundary has to fall inside the caption: a change in the neighbouring
+    // caption is not evidence about this one, and counting it inflated recall.
+    const at = frameTimes[b.start]
+    if (at < from || at > to) continue
     handover = Math.max(handover, Math.min(a.length, b.length))
   }
   const total = counts.reduce((sum, n) => sum + n, 0) || 1
@@ -115,11 +123,14 @@ for (const fixture of fixtures) {
   usedFixtures += 1
   const { samples } = readWav(wavPath)
   for (const caption of fixture.captions) {
+    const offset = fixture.offset ?? 0
+    const from = Math.max(0, caption.t0 - offset)
+    const to = Math.max(from + 0.5, caption.t1 - offset)
     // Start from null so a caption whose windows all look like one voice still
     // reports that window's real counts instead of an untouched initialiser.
     let best = null
-    for (const start of windowsFor(samples, caption.t0, caption.t1, fixture.offset ?? 0)) {
-      const found = await voicesIn(samples, Math.round(start * RATE))
+    for (const start of windowsFor(samples, caption.t0, caption.t1, offset)) {
+      const found = await voicesIn(samples, Math.round(start * RATE), from, to)
       if (!best || found.handover > best.handover || (found.handover === best.handover && found.share > best.share)) best = found
     }
     rows.push({ meeting: fixture.meeting, id: caption.id, seconds: caption.seconds, truth: caption.mixed, ...best })

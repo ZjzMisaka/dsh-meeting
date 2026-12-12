@@ -36,26 +36,38 @@ const proposals = await proposeSplits({
   minHandoverSeconds: Number(handoverArg),
   onCandidate: ({ id, seconds, found }) => {
     const detail = found
-      ? `hop ${found.handoverSeconds.toFixed(2)}s cut@${found.cutAt.toFixed(2)} token ${found.tokenIndex}`
+      ? `hop ${found.handoverSeconds.toFixed(2)}s ${found.clean ? 'clean' : 'loose'} cut@${found.cutAt.toFixed(2)} token ${found.tokenIndex}`
       : 'no handover'
     console.log(`  ${id} ${seconds.toFixed(1)}s  ${detail}`)
   },
   onProgress: (done, total) => { if (done % 10 === 0 || done === total) process.stderr.write(`  ${done}/${total}\n`) },
 })
 const elapsed = ((Date.now() - started) / 1000).toFixed(1)
-console.log(`\n${proposals.length} proposal(s) in ${elapsed}s\n`)
+const clean = proposals.filter(item => item.clean)
+const flags = proposals.filter(item => !item.clean)
+console.log(`\n${clean.length} clean cut(s) and ${flags.length} flag-only caption(s) in ${elapsed}s\n`)
 
 const byId = new Map(captions.map(caption => [caption.id, caption]))
-for (const proposal of proposals) {
-  const caption = byId.get(proposal.id)
-  const pair = cutCaption(caption, proposal.tokenIndex)
+
+const describe = item => {
+  const caption = byId.get(item.id)
   const duration = (caption.t1 - caption.t0).toFixed(1)
-  console.log(`${proposal.id}  ${duration}s  handover ${proposal.handoverSeconds.toFixed(1)}s  cut@${proposal.cutAt.toFixed(2)}s`)
+  console.log(`${item.id}  ${duration}s  handover ${item.handoverSeconds.toFixed(1)}s  cut@${item.cutAt.toFixed(2)}s`)
+  const pair = cutCaption(caption, item.tokenIndex)
   if (!pair) {
     console.log('  !! the cut does not preserve the text — would be refused')
-    continue
+    return
   }
   console.log(`  before: ${pair[0].text}`)
   console.log(`  after : ${pair[1].text}`)
   console.log(`  text preserved: ${pair[0].text + pair[1].text === caption.text}`)
+}
+
+console.log('=== clean cuts: one click would apply these')
+for (const item of clean) describe(item)
+
+if (flags.length) {
+  console.log('\n=== flag only: a change is likely but no clean boundary was found')
+  console.log('    these are told to the user without a proposed position, so a wrong cut cannot be applied')
+  for (const item of flags) console.log(`  ${item.id}  handover ${item.handoverSeconds.toFixed(1)}s (loose)`)
 }

@@ -25,6 +25,8 @@ import { loadPackage } from './deps.js'
 const FRAMES_PER_WINDOW_SECONDS = 10 / 589
 const WINDOW_SECONDS = 10
 const RATE = 16000
+/** A clean boundary shorter than this is noise; fall back to the loose one. */
+const MIN_CLEAN_FRAMES = Math.round(0.5 / FRAMES_PER_WINDOW_SECONDS)
 
 export const SPLIT_DEFAULTS = {
   /** Below this a caption is not worth proposing, and the detector is not reliable. */
@@ -102,33 +104,53 @@ export async function proposeSplits({
   }
 
   /**
-   * Longest sustained A-then-B switch whose boundary falls inside the caption.
+   * Best handover inside the caption, under two rules that answer different
+   * questions.
    *
-   * The two runs must be adjacent single voices with no silence between them.
-   * A looser version that drops silence first was used for scoring and detects
-   * slightly more captions, but it also picks boundaries in the middle of a
-   * phrase; since the point here is to *locate* the cut, the stricter rule wins.
+   * `clean` requires the two voices to be adjacent with no silence between them;
+   * it is where the text actually changes hands, so the cut reads well.
+   * `loose` drops silence before comparing, which is what the scoring that
+   * validated recall did — it finds turn changes separated by a short pause, but
+   * can place the boundary mid-phrase.
+   *
+   * A clean boundary is preferred whenever it is at least half a second long;
+   * otherwise the loose one is used and flagged, so the caller knows the cut is
+   * a best guess rather than a clean handover.
    */
-  const longestHandover = (voices, fromFrame, toFrame) => {
-    const runs = []
+  const findHandover = (voices, fromFrame, toFrame) => {
+    const full = []
+    const speech = []
     for (let f = 0; f < voices.length; f++) {
       const voice = voices[f]
-      const last = runs[runs.length - 1]
-      if (last && last.voice === voice) last.length += 1
-      else runs.push({ voice, length: 1, start: f })
+      const lastFull = full[full.length - 1]
+      if (lastFull && lastFull.voice === voice) lastFull.length += 1
+      else full.push({ voice, length: 1, start: f })
+      if (voice < 0) continue
+      const lastSpeech = speech[speech.length - 1]
+      if (lastSpeech && lastSpeech.voice === voice) lastSpeech.length += 1
+      else speech.push({ voice, length: 1, start: f })
     }
-    let best = { length: 0, boundary: -1 }
-    for (let i = 1; i < runs.length; i++) {
-      const before = runs[i - 1]
-      const after = runs[i]
-      // Silence (-1) and overlap (3) cannot bound a clean handover.
-      if (before.voice < 0 || after.voice < 0 || before.voice === 3 || after.voice === 3) continue
-      if (before.voice === after.voice) continue
-      if (after.start < fromFrame || after.start > toFrame) continue
-      const length = Math.min(before.length, after.length)
-      if (length > best.length) best = { length, boundary: after.start }
+
+    const best = runs => {
+      let found = { length: 0, boundary: -1 }
+      for (let i = 1; i < runs.length; i++) {
+        const before = runs[i - 1]
+        const after = runs[i]
+        if (before.voice < 0 || after.voice < 0) continue
+        if (before.voice === 3 || after.voice === 3) continue
+        if (before.voice === after.voice) continue
+        if (after.start < fromFrame || after.start > toFrame) continue
+        const length = Math.min(before.length, after.length)
+        if (length > found.length) found = { length, boundary: after.start }
+      }
+      return found
     }
-    return best
+
+    const clean = best(full)
+    const loose = best(speech)
+    if (clean.length > 0 && clean.length >= MIN_CLEAN_FRAMES) return { ...clean, clean: true }
+    if (loose.length > 0) return { ...loose, clean: false }
+    return { length: 0, boundary: -1, clean: false }
   }
 
   const out = []
@@ -147,9 +169,13 @@ export async function proposeSplits({
       const fromFrame = Math.max(0, Math.ceil((t0 - start) / FRAMES_PER_WINDOW_SECONDS))
       const toFrame = Math.min(voices.length - 1, Math.floor((t1 - start) / FRAMES_PER_WINDOW_SECONDS))
       if (toFrame - fromFrame < 10) continue
-      const handover = longestHandover(voices, fromFrame, toFrame)
+      const handover = findHandover(voices, fromFrame, toFrame)
       const handoverSeconds = handover.length * FRAMES_PER_WINDOW_SECONDS
-      if (handover.boundary < 0 || handoverSeconds < minHandoverSeconds) continue
+      // A clean boundary is trustworthy from half a second; a loose one has to
+      // clear the full bar, because it may be measuring a pause rather than a
+      // change of voice.
+      const required = handover.clean ? MIN_CLEAN_FRAMES * FRAMES_PER_WINDOW_SECONDS : minHandoverSeconds
+      if (handover.boundary < 0 || handoverSeconds < required) continue
 
       const cutAt = start + handover.boundary * FRAMES_PER_WINDOW_SECONDS
       const relative = cutAt - t0
@@ -164,8 +190,12 @@ export async function proposeSplits({
         if (distance < bestDistance) { bestDistance = distance; tokenIndex = i }
       }
       if (tokenIndex <= 0) continue
-      if (!bestCut || handoverSeconds > bestCut.handoverSeconds) {
-        bestCut = { id: caption.id, cutAt, tokenIndex, handoverSeconds, confidence: handoverSeconds }
+      // A clean handover beats a longer loose one; among equals, longer wins.
+      const better = !bestCut
+        || (handover.clean && !bestCut.clean)
+        || (handover.clean === bestCut.clean && handoverSeconds > bestCut.handoverSeconds)
+      if (better) {
+        bestCut = { id: caption.id, cutAt, tokenIndex, handoverSeconds, clean: handover.clean, confidence: handoverSeconds }
       }
     }
 

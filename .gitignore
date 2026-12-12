@@ -8,6 +8,8 @@ models/
 
 # Meeting recordings and transcripts are user data
 meetings/
+meetings_old/
+meetings*/
 samples/*.wav
 test-*.wav
 
