@@ -86,6 +86,8 @@ window.__ModuleLoader__.load({
         splitNone: '没有需要切分的句子',
         splitNoTokens: '这场会议录制时还没有该项功能，无法切分',
         splitNoModel: '未安装分段模型，无法检测',
+        splitNeedsRestart: '分段模型刚装好，重启 DSH 后可用',
+        scanFailed: '扫描失败',
         splitFailed: '切开失败',
         diarizeAgain: '重新区分',
         diarizeDelete: '删除区分',
@@ -232,6 +234,8 @@ window.__ModuleLoader__.load({
         splitNone: 'nothing to split',
         splitNoTokens: 'recorded before this feature, so it cannot be split',
         splitNoModel: 'segmentation model missing',
+        splitNeedsRestart: 'model installed; restart DSH to use it',
+        scanFailed: 'Scan failed',
         splitFailed: 'Split failed',
         diarizeAgain: 'Separate again',
         diarizeDelete: 'Delete speakers',
@@ -378,6 +382,8 @@ window.__ModuleLoader__.load({
         splitNone: '分割する行はありません',
         splitNoTokens: 'この機能より前の録音のため分割できません',
         splitNoModel: 'セグメンテーションモデルがありません',
+        splitNeedsRestart: 'モデルを追加しました。DSH の再起動後に使えます',
+        scanFailed: 'スキャンに失敗しました',
         splitFailed: '分割に失敗しました',
         diarizeAgain: 'もう一度分ける',
         diarizeDelete: '話者を削除',
@@ -1251,14 +1257,18 @@ window.__ModuleLoader__.load({
           })
           const payload = await response.json()
           if (!response.ok) throw new Error(payload.error || 'propose failed')
-          if (payload.available === false) { setSplitNote(t('splitNoModel')); setSplitOffers({}); return }
+          if (payload.available === false) {
+            setSplitNote(payload.reason === 'onnxruntime-unavailable' ? t('splitNeedsRestart') : t('splitNoModel'))
+            setSplitOffers({})
+            return
+          }
           if (payload.reason === 'no-token-times') { setSplitNote(t('splitNoTokens')); setSplitOffers({}); return }
           const offers = {}
           for (const proposal of payload.proposals || []) offers[proposal.id] = proposal
           setSplitOffers(offers)
           if (Object.keys(offers).length === 0) setSplitNote(t('splitNone'))
         } catch {
-          setSplitNote(t('splitFailed'))
+          setSplitNote(t('scanFailed'))
         } finally {
           setSplitScanning(false)
         }

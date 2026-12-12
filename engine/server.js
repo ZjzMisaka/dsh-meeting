@@ -43,6 +43,28 @@ if (!MODELS) {
   process.exit(2)
 }
 
+/**
+ * sherpa-onnx-node and onnxruntime-node each bundle their own ONNX Runtime, and
+ * whichever one loads second in a process fails to bind — "The operating system
+ * cannot run %1." Recording loads sherpa, so the split pass could only ever run
+ * in an engine that had never recorded anything.
+ *
+ * Loading ours at start-up avoids that, but it costs the DLL in every engine
+ * process, so it only happens when the segmentation model is actually present.
+ * Downloading the model later therefore needs a restart, which /split/propose
+ * reports instead of failing mysteriously.
+ */
+let ortReady = false
+try {
+  if (segmentationAvailable(MODELS)) {
+    loadPackage('onnxruntime-node')
+    ortReady = true
+    console.log('[engine] onnxruntime loaded for the split pass')
+  }
+} catch (error) {
+  console.warn('[engine] cannot load onnxruntime-node:', error.message)
+}
+
 let segmenter = null
 let recognizer = null
 
@@ -1118,6 +1140,7 @@ const server = http.createServer((req, res) => {  const url = new URL(req.url ??
       const dir = meetingDirOf(payload)
       if (!dir) return send(400, { error: 'no meeting' })
       if (!segmentationAvailable(MODELS)) return send(200, { available: false, proposals: [] })
+      if (!ortReady) return send(200, { available: false, reason: 'onnxruntime-unavailable', proposals: [] })
       const captions = readTranscriptCaptions(dir)
       // Only captions recorded with token times can be cut without re-recognising
       // them; older meetings simply have nothing to propose.
