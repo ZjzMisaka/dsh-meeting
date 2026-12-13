@@ -127,6 +127,7 @@ const meetingList = [
     durationSeconds: 9,
     captions: 3,
     minutes: false,
+    title: 'Weekly progress sync',
     refined: false,
     diarization: false,
     recutOf: null,
@@ -355,6 +356,10 @@ try {
   await settle()
   tree = render()
   assert.equal(meetingCheckboxes(tree).length, 1, 'history lists the original only, not its re-cut')
+  assert.ok(
+    textOf(tree).includes('Weekly progress sync'),
+    'the history row shows the minutes title after the timestamp',
+  )
 
   // The settings dialog opens on the models tab and the translate tab shows the
   // retranslation settings.

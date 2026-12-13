@@ -2218,8 +2218,13 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         null,
-        history.map(item =>
-          h(
+        history.map(item => {
+          const when = item.startedAt ? new Date(item.startedAt) : null
+          const dateLabel =
+            when && !Number.isNaN(when.getTime())
+              ? when.toLocaleString()
+              : item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
+          return h(
             'div',
             {
               key: item.id,
@@ -2252,17 +2257,33 @@ window.__ModuleLoader__.load({
                   textAlign: 'left',
                   font: 'inherit',
                   flex: 1,
+                  minWidth: 0,
                   padding: 0,
                 },
               },
               h(
                 'div',
-                { style: { fontSize: 13 } },
-                (() => {
-                  const when = item.startedAt ? new Date(item.startedAt) : null
-                  if (when && !Number.isNaN(when.getTime())) return when.toLocaleString()
-                  return item.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3 $4:$5')
-                })(),
+                { style: { fontSize: 13, display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 } },
+                h('span', { style: { flex: '0 0 auto' } }, dateLabel),
+                // The minutes' own H1, shown after the timestamp so a long list is
+                // identifiable by topic rather than by date alone.
+                item.title ? h('span', { style: { flex: '0 0 auto', opacity: 0.35 } }, '·') : null,
+                item.title
+                  ? h(
+                      'span',
+                      {
+                        title: item.title,
+                        style: {
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          fontSize: 12.5,
+                          color: 'var(--dsw-alias-label-secondary, #61666b)',
+                        },
+                      },
+                      item.title,
+                    )
+                  : null,
               ),
               h(
                 'div',
@@ -2296,8 +2317,8 @@ window.__ModuleLoader__.load({
                   )
                 : null,
             ),
-          ),
-        ),
+          )
+        }),
       )
     }
 
@@ -4421,6 +4442,15 @@ window.__ModuleLoader__.load({
         book.setConfirming(false)
         speakers.setConfirmDiarizeDelete(false)
       }, [tab, onScreenId])
+
+      // A finished minutes pass gives the meeting its history title; refresh the
+      // list on the falling edge so it appears without reopening the tab.
+      const wasGeneratingMinutes = React.useRef(state.minutesGenerating === true)
+      React.useEffect(() => {
+        const generating = state.minutesGenerating === true
+        if (wasGeneratingMinutes.current && !generating) void book.loadHistory()
+        wasGeneratingMinutes.current = generating
+      }, [state.minutesGenerating, book.loadHistory])
 
       // ── notices: jobs in progress, conditions, events, confirmations ──
       const entries = []

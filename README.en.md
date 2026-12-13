@@ -23,7 +23,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Automatic minutes | A brief (a paragraph, plus a short topic outline for long meetings), then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
-| History | Lists saved meetings by time (a re-cut lives in its `recut/` child and is not listed separately; open it from **Open re-cut**), reopens their transcript and minutes, and deletes several at once |
+| History | Lists saved meetings by time, with the minutes title after the timestamp when one exists (a re-cut lives in its `recut/` child and is not listed separately; open it from **Open re-cut**), reopens their transcript and minutes, and deletes several at once |
 | Speaker names | Click a speaker chip to rename it, move that caption to another speaker, or merge a speaker into another; the result is saved with the meeting |
 | Name book | Remembers the names you assign and suggests them next time; removable in Settings; no voiceprints are stored |
 

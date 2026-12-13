@@ -34,6 +34,7 @@ const TESTS = [
   },
   { name: 'client', file: 'test-client.cjs' },
   { name: 'notices', file: 'test-notices.cjs' },
+  { name: 'minutes-title', file: 'test-minutes-title.js' },
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
   { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },

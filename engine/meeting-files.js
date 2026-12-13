@@ -141,12 +141,15 @@ export function meetingSummary(root, id) {
   // A re-cut is a subdirectory of its original, so only a top-level meeting can
   // have one; the page uses this id to offer "open re-cut" without a second scan.
   const recutId = MEETING_ID.test(id) && existsSync(join(dir, 'recut', MEETING_FILES.transcript)) ? `${id}/recut` : null
+  const hasMinutes = existsSync(join(dir, MEETING_FILES.minutes))
   return {
     id,
     startedAt: meta.startedAt ?? id,
     durationSeconds: meta.durationSeconds ?? null,
     captions: readJsonl(join(dir, MEETING_FILES.transcript)).length,
-    minutes: existsSync(join(dir, MEETING_FILES.minutes)),
+    minutes: hasMinutes,
+    // The minutes' own heading, shown after the timestamp in the history list.
+    title: hasMinutes ? readMinutesTitle(dir) : null,
     refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),
     diarization: existsSync(join(dir, MEETING_FILES.speakers)),
     // A re-cut is addressed as its own meeting (id `<original>/recut`) and keeps
@@ -163,6 +166,41 @@ export function readMeetingMeta(root, id) {
   } catch {
     return {}
   }
+}
+
+/**
+ * The title of a saved minutes file: its first Markdown heading, with anchors,
+ * link targets and emphasis markers stripped. Fenced code is skipped so a `#`
+ * comment cannot become the title. A minutes file without a heading has none.
+ *
+ * @param {string} dir
+ * @returns {string|null}
+ */
+export function readMinutesTitle(dir) {
+  let text
+  try {
+    text = readFileSync(join(dir, MEETING_FILES.minutes), 'utf8')
+  } catch {
+    return null
+  }
+  let fenced = false
+  for (const line of text.replace(/^\uFEFF/, '').split('\n')) {
+    if (/^\s{0,3}(?:```|~~~)/.test(line)) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced) continue
+    const match = /^\s{0,3}#{1,6}\s+(.*\S)\s*$/.exec(line)
+    if (!match) continue
+    const title = match[1]
+      .replace(/\s+#+\s*$/, '')
+      .replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[*_`~]/g, '')
+      .trim()
+    return title || null
+  }
+  return null
 }
 
 /** The saved speaker report (quality + per-speaker totals), when there is one. */

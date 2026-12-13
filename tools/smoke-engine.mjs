@@ -75,6 +75,7 @@ try {
   const caption = text => JSON.stringify({ id: 's0001', seq: 1, t0: 0, t1: 1, text, lang: 'en' }) + '\n'
   writeFileSync(join(originalDir, 'transcript.jsonl'), caption('original'))
   writeFileSync(join(originalDir, 'meta.json'), JSON.stringify({ startedAt: '2026-01-01T00:00:00.000Z' }))
+  writeFileSync(join(originalDir, 'minutes.md'), '# Weekly sync\n\n## Summary\n- one item\n')
   // One second of silence: enough for the clip route to prove it reads the
   // original's recording for a re-cut that has no audio file of its own.
   const wav = Buffer.alloc(44 + 16000 * 2)
@@ -97,6 +98,7 @@ try {
   const listed = JSON.parse((await request('/meetings')).body).meetings
   const original = listed.find(meeting => meeting.id === originalId)
   check('history lists the original with its re-cut id', original?.recutId === `${originalId}/recut`)
+  check('a meeting summary carries the minutes title', original?.title === 'Weekly sync', `title=${original?.title}`)
   check('history does not list the re-cut as a meeting', !listed.some(meeting => meeting.id.includes('/recut')))
   const recutDetail = await request(`/meetings/${encodeURIComponent(`${originalId}/recut`)}`)
   check('the composite re-cut id opens as a meeting', recutDetail.status === 200, `status=${recutDetail.status}`)
