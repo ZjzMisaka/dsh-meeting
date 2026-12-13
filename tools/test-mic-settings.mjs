@@ -1,0 +1,43 @@
+/**
+ * The capture settings: defaults, patching, normalisation and persistence.
+ *
+ * `micProcessing` decides what the browser is allowed to do to the microphone, so a
+ * malformed patch that silently fell back to `call` would undo the fix without
+ * failing anything else.
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DEFAULT_SETTINGS, applySettingsPatch, loadSettings, normalizeMicDeviceId } from '../engine/settings-store.js'
+
+assert.equal(DEFAULT_SETTINGS.micProcessing, 'clean', 'the default must not enable the noise suppressor')
+assert.equal(DEFAULT_SETTINGS.micDeviceId, '', 'the default must follow the system device')
+
+const settings = { ...DEFAULT_SETTINGS }
+applySettingsPatch(settings, { micProcessing: 'raw', micDeviceId: 'device-id' })
+assert.equal(settings.micProcessing, 'raw')
+assert.equal(settings.micDeviceId, 'device-id')
+
+applySettingsPatch(settings, { micProcessing: 'bogus', micDeviceId: 42 })
+assert.equal(settings.micProcessing, 'clean', 'an unknown mode falls back to clean')
+assert.equal(settings.micDeviceId, '', 'a non-string device id falls back to the default')
+
+applySettingsPatch(settings, { unrelated: 'x' })
+assert.ok(!('unrelated' in settings), 'a key the engine does not own is not stored')
+
+const path = join(mkdtempSync(join(tmpdir(), 'dsh-meeting-settings-')), 'settings.json')
+writeFileSync(path, JSON.stringify({ micProcessing: 'call', micDeviceId: 'saved', minRms: 0.01 }))
+const loaded = loadSettings(path)
+assert.equal(loaded.micProcessing, 'call')
+assert.equal(loaded.micDeviceId, 'saved')
+assert.equal(loaded.minRms, 0.01, 'other settings still load')
+
+writeFileSync(path, JSON.stringify({ micProcessing: 7, micDeviceId: { nested: true } }))
+const junk = loadSettings(path)
+assert.equal(junk.micProcessing, 'clean', 'junk in settings.json falls back to clean')
+assert.equal(junk.micDeviceId, '', 'junk in settings.json falls back to the default')
+
+assert.equal(normalizeMicDeviceId('x'.repeat(300)).length, 256, 'a huge device id is truncated')
+
+console.log('mic settings: all checks passed')

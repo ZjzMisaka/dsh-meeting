@@ -39,12 +39,7 @@ const near = (actual, expected, message) =>
 
 // The chain that caused the problem: four regions, three short gaps, 35 s.
 {
-  const regions = [
-    region(767.69, 781.6),
-    region(782.12, 782.53),
-    region(783.17, 795.87),
-    region(796.45, 802.97),
-  ]
+  const regions = [region(767.69, 781.6), region(782.12, 782.53), region(783.17, 795.87), region(796.45, 802.97)]
   const segments = buildSegments(regions, [])
   assert.ok(segments.length > 1, `the chain must be broken up, got ${segments.length} segment(s)`)
   for (const segment of segments) {

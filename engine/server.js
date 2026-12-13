@@ -191,7 +191,7 @@ function onIngestFrame(socket, data, isBinary) {
       if (message.type === 'stats') {
         state.clientStats = message
         console.log(
-          `[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused ?? ''}`,
+          `[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused ?? ''} rate=${message.rate ?? '?'} peak=${Number(message.peak ?? 0).toFixed(2)} mic=${JSON.stringify(message.mic ?? '')}`,
         )
       }
     } catch {

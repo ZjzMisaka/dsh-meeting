@@ -122,6 +122,135 @@ namespace MeetingSystemAudio
         int GetNextPacketSize(out uint frames);
     }
 
+    /// <summary>Channel weights that fold the endpoint's layout into one mono track.</summary>
+    internal sealed class Downmixer
+    {
+        private readonly float[] weights;
+
+        public Downmixer(int channels, uint mask)
+        {
+            weights = new float[channels];
+            if (channels == 1)
+            {
+                weights[0] = 1f;
+                return;
+            }
+            // A plain pair is summed at half gain, the level every other tool produces.
+            // Anything wider is mixed by speaker position: averaging six channels equally
+            // puts the centre — where dialogue lives — about 15 dB down.
+            if (channels == 2 || mask == 0)
+            {
+                for (int index = 0; index < channels; index++) weights[index] = 1f / channels;
+                return;
+            }
+            uint[] positions =
+            {
+                0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80,
+                0x100, 0x200, 0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000
+            };
+            float[] gain =
+            {
+                0.707f, 0.707f, 1f, 0f, 0.5f, 0.5f, 0.707f, 0.707f,
+                0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f
+            };
+            int channel = 0;
+            for (int bit = 0; bit < positions.Length && channel < channels; bit++)
+            {
+                if ((mask & positions[bit]) == 0) continue;
+                weights[channel++] = gain[bit];
+            }
+            for (; channel < channels; channel++) weights[channel] = 0.5f;
+        }
+
+        /// <summary>Mix one interleaved frame at <paramref name="offset"/> down to mono.</summary>
+        public float Apply(float[] frame, int offset)
+        {
+            float sum = 0;
+            for (int channel = 0; channel < weights.Length; channel++) sum += frame[offset + channel] * weights[channel];
+            return sum;
+        }
+    }
+
+    /// <summary>
+    /// Streaming windowed-sinc decimator from the device rate to 16 kHz.
+    ///
+    /// The previous version averaged three samples and kept every third: that is a
+    /// boxcar, and it let content above the 8 kHz output Nyquist back into the speech
+    /// band at only about -9 dB. This keeps 96 taps and 256 fractional phases, which
+    /// measures below -80 dB at 9 kHz for a 48 kHz endpoint.
+    /// </summary>
+    internal sealed class Resampler
+    {
+        private const int Taps = 96;
+        private const int Phases = 256;
+        /// <summary>Fraction of the output Nyquist that passes; the rest is transition.</summary>
+        private const double Passband = 0.92;
+
+        private readonly float[] table = new float[Phases * Taps];
+        private readonly double ratio;
+        private readonly List<float> history = new List<float>();
+        private int start;
+        private double read;
+
+        public Resampler(int rateIn, int rateOut)
+        {
+            ratio = (double)rateIn / rateOut;
+            double cutoff = ratio > 1 ? 0.5 * Passband / ratio : 0.5 * Passband;
+            double half = Taps / 2.0;
+            for (int phase = 0; phase < Phases; phase++)
+            {
+                int row = phase * Taps;
+                double sum = 0;
+                for (int tap = 0; tap < Taps; tap++)
+                {
+                    double u = tap - half + 1 - (double)phase / Phases;
+                    double x = 2 * cutoff * u;
+                    double sinc = x == 0 ? 1.0 : Math.Sin(Math.PI * x) / (Math.PI * x);
+                    double n = (tap + 0.5) / Taps;
+                    double window = 0.42 - 0.5 * Math.Cos(2 * Math.PI * n) + 0.08 * Math.Cos(4 * Math.PI * n);
+                    table[row + tap] = (float)(sinc * window);
+                    sum += sinc * window;
+                }
+                // Unity gain at DC, so the level cannot depend on the fractional phase.
+                for (int tap = 0; tap < Taps; tap++) table[row + tap] = (float)(table[row + tap] / sum);
+            }
+            // Silence before the first sample keeps the first output at input time 0.
+            for (int i = 0; i < Taps / 2; i++) history.Add(0f);
+            start = -Taps / 2;
+            read = 0;
+        }
+
+        /// <summary>Append <paramref name="count"/> mono samples, appending 16 kHz output.</summary>
+        public void Push(float[] input, int count, List<short> output)
+        {
+            for (int i = 0; i < count; i++) history.Add(input[i]);
+            int half = Taps / 2;
+            for (;;)
+            {
+                int baseIndex = (int)Math.Floor(read);
+                // The kernel reads [base - half + 1, base + half]; wait until it exists.
+                if (baseIndex + half - start >= history.Count) break;
+                int phase = (int)Math.Round((read - baseIndex) * Phases);
+                if (phase >= Phases) phase = Phases - 1;
+                int row = phase * Taps;
+                int from = baseIndex - half + 1 - start;
+                double sum = 0;
+                for (int tap = 0; tap < Taps; tap++) sum += history[from + tap] * table[row + tap];
+                double sample = sum * 32767.0;
+                if (sample > 32767.0) sample = 32767.0;
+                if (sample < -32768.0) sample = -32768.0;
+                output.Add((short)Math.Round(sample));
+                read += ratio;
+            }
+            int keep = (int)Math.Floor(read) - half + 1;
+            if (keep - start > 4096)
+            {
+                history.RemoveRange(0, keep - start);
+                start = keep;
+            }
+        }
+    }
+
     /// <summary>WASAPI loopback capture resampled to 16 kHz mono PCM16.</summary>
     internal sealed class CaptureDevice : IDisposable
     {
@@ -133,26 +262,31 @@ namespace MeetingSystemAudio
         private readonly IAudioCaptureClient capture;
         private readonly IntPtr mixFormat;
         private readonly bool isFloat;
-        private readonly double ratio;
-        private double phase;
-        private double sum;
-        private int count;
+        private readonly int bytesPerSample;
+        private readonly Downmixer downmixer;
+        private readonly Resampler resampler;
+        private float[] raw = new float[4096];
+        private float[] packet = new float[4096];
+        private short[] shortBuffer = new short[0];
+        private byte[] byteBuffer = new byte[0];
 
         public readonly int SampleRate;
         public readonly int Channels;
         public readonly int Bits;
 
         private CaptureDevice(IAudioClient client, IAudioCaptureClient capture, IntPtr mixFormat, bool isFloat,
-            WAVEFORMATEX format)
+            WAVEFORMATEX format, uint mask)
         {
             this.client = client;
             this.capture = capture;
             this.mixFormat = mixFormat;
             this.isFloat = isFloat;
+            bytesPerSample = format.wBitsPerSample / 8;
             SampleRate = (int)format.nSamplesPerSec;
             Channels = format.nChannels;
             Bits = format.wBitsPerSample;
-            ratio = SampleRate / 16000.0;
+            downmixer = new Downmixer(Channels, mask);
+            resampler = new Resampler(SampleRate, 16000);
         }
 
         public static CaptureDevice Open()
@@ -174,16 +308,20 @@ namespace MeetingSystemAudio
 
             WAVEFORMATEX format = (WAVEFORMATEX)Marshal.PtrToStructure(formatPointer, typeof(WAVEFORMATEX));
             bool isFloat = format.wFormatTag == 3;
+            uint mask = 0;
             if (format.wFormatTag == 0xFFFE)
             {
                 WAVEFORMATEXTENSIBLE extensible =
                     (WAVEFORMATEXTENSIBLE)Marshal.PtrToStructure(formatPointer, typeof(WAVEFORMATEXTENSIBLE));
                 isFloat = extensible.SubFormat == IEEE_FLOAT;
+                mask = extensible.dwChannelMask;
             }
-            if (format.wBitsPerSample != 16 && format.wBitsPerSample != 32)
+            // The shared-mode mix format is 32-bit float stereo on every desktop, but a
+            // device configured for 24-bit or a 5.1 layout must not be a hard failure.
+            if (format.wBitsPerSample != 16 && format.wBitsPerSample != 24 && format.wBitsPerSample != 32)
                 throw new NotSupportedException("unsupported sample size: " + format.wBitsPerSample + " bits");
-            if (format.wBitsPerSample == 32 && !isFloat)
-                throw new NotSupportedException("32-bit PCM is not supported; expected 32-bit float");
+            if (isFloat && format.wBitsPerSample != 32)
+                throw new NotSupportedException("floating-point samples must be 32 bits, got " + format.wBitsPerSample);
 
             hr = audio.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback,
                 BUFFER_DURATION, 0, formatPointer, IntPtr.Zero);
@@ -198,7 +336,7 @@ namespace MeetingSystemAudio
             hr = audio.Start();
             if (hr != 0) throw Marshal.GetExceptionForHR(hr);
 
-            return new CaptureDevice(audio, captureClient, formatPointer, isFloat, format);
+            return new CaptureDevice(audio, captureClient, formatPointer, isFloat, format, mask);
         }
 
         /// <summary>Drains available packets and appends 16 kHz mono samples.</summary>
@@ -232,50 +370,57 @@ namespace MeetingSystemAudio
 
         private void Convert(IntPtr data, int frames, bool silent, List<short> output)
         {
-            float[] floats = null;
-            short[] shorts = null;
-            if (!silent)
+            if (packet.Length < frames) packet = new float[frames];
+            if (silent)
             {
-                int values = frames * Channels;
-                if (isFloat)
-                {
-                    floats = new float[values];
-                    Marshal.Copy(data, floats, 0, values);
-                }
-                else
-                {
-                    shorts = new short[values];
-                    Marshal.Copy(data, shorts, 0, values);
-                }
+                Array.Clear(packet, 0, frames);
             }
-
-            for (int i = 0; i < frames; i++)
+            else
             {
-                double value = 0;
-                if (floats != null)
-                {
-                    for (int channel = 0; channel < Channels; channel++) value += floats[i * Channels + channel];
-                    value /= Channels;
-                }
-                else if (shorts != null)
-                {
-                    for (int channel = 0; channel < Channels; channel++) value += shorts[i * Channels + channel] / 32768.0;
-                    value /= Channels;
-                }
+                ReadFrames(data, frames);
+                for (int i = 0; i < frames; i++) packet[i] = downmixer.Apply(raw, i * Channels);
+            }
+            resampler.Push(packet, frames, output);
+        }
 
-                sum += value;
-                count++;
-                phase += 1.0;
-                if (phase >= ratio)
+        /// <summary>Decode one interleaved packet from the device into <see cref="raw"/>.</summary>
+        private void ReadFrames(IntPtr data, int frames)
+        {
+            int values = frames * Channels;
+            if (raw.Length < values) raw = new float[values];
+            if (bytesPerSample == 4 && isFloat)
+            {
+                Marshal.Copy(data, raw, 0, values);
+                return;
+            }
+            if (bytesPerSample == 2)
+            {
+                if (shortBuffer.Length < values) shortBuffer = new short[values];
+                Marshal.Copy(data, shortBuffer, 0, values);
+                for (int i = 0; i < values; i++) raw[i] = shortBuffer[i] / 32768f;
+                return;
+            }
+            int bytes = values * bytesPerSample;
+            if (byteBuffer.Length < bytes) byteBuffer = new byte[bytes];
+            Marshal.Copy(data, byteBuffer, 0, bytes);
+            if (bytesPerSample == 3)
+            {
+                for (int i = 0; i < values; i++)
                 {
-                    phase -= ratio;
-                    double sample = (sum / count) * 32767.0;
-                    sum = 0;
-                    count = 0;
-                    if (sample > 32767.0) sample = 32767.0;
-                    if (sample < -32768.0) sample = -32768.0;
-                    output.Add((short)sample);
+                    int at = i * 3;
+                    int value = byteBuffer[at] | (byteBuffer[at + 1] << 8) | (byteBuffer[at + 2] << 16);
+                    // Sign-extend the 24-bit two's complement value.
+                    if ((value & 0x800000) != 0) value |= unchecked((int)0xFF000000);
+                    raw[i] = value / 8388608f;
                 }
+                return;
+            }
+            for (int i = 0; i < values; i++)
+            {
+                int at = i * 4;
+                int value = byteBuffer[at] | (byteBuffer[at + 1] << 8) | (byteBuffer[at + 2] << 16) |
+                    (byteBuffer[at + 3] << 24);
+                raw[i] = (float)(value / 2147483648.0);
             }
         }
 
@@ -483,6 +628,7 @@ namespace MeetingSystemAudio
             int port = 41872;
             int enginePort = 0;
             bool debug = false;
+            bool selftest = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--port" && i + 1 < args.Length)
@@ -497,7 +643,15 @@ namespace MeetingSystemAudio
                 {
                     debug = true;
                 }
+                else if (args[i] == "--selftest")
+                {
+                    selftest = true;
+                }
             }
+
+            // Offline check of the resampler and the downmix: no device, no engine, no
+            // socket. It is what makes the DSP testable on a machine with no speakers.
+            if (selftest) return SelfTest.Run() ? 0 : 1;
 
             // Orphan guard: the engine may be terminated without stopping the
             // meeting first. Exit shortly after /health stops answering so the
@@ -595,6 +749,101 @@ namespace MeetingSystemAudio
                 payload[i * 2 + 1] = (byte)((samples[i] >> 8) & 0xFF);
             }
             return payload;
+        }
+    }
+
+    /// <summary>
+    /// Offline checks for the capture DSP. `SystemAudio.exe --selftest` needs no audio
+    /// device, no engine and no socket, so the resampler's passband and its rejection
+    /// above the output Nyquist are verifiable on any machine.
+    /// </summary>
+    internal static class SelfTest
+    {
+        public static bool Run()
+        {
+            bool ok = true;
+            ok &= Passband(48000, 1000, 0.5);
+            ok &= Passband(44100, 1000, 0.5);
+            ok &= Rejection(48000, 9000, 0.0158);
+            ok &= Rejection(44100, 10000, 0.0158);
+            ok &= Dc(48000, 0.25);
+            ok &= Mix();
+            return ok;
+        }
+
+        private static bool Report(string name, bool passed, string detail)
+        {
+            Console.WriteLine((passed ? "ok    " : "FAIL  ") + name + "  " + detail);
+            return passed;
+        }
+
+        /// <summary>Run one tone (or a DC level when <paramref name="tone"/> is 0) for N seconds.</summary>
+        private static List<short> Tone(int rate, double tone, double amplitude, int seconds)
+        {
+            Resampler resampler = new Resampler(rate, 16000);
+            List<short> output = new List<short>(16000 * seconds + 16000);
+            const int block = 480;
+            float[] buffer = new float[block];
+            int total = rate * seconds;
+            for (int at = 0; at < total; at += block)
+            {
+                int size = Math.Min(block, total - at);
+                for (int i = 0; i < size; i++)
+                {
+                    double value = tone == 0 ? amplitude : amplitude * Math.Sin(2 * Math.PI * tone * (at + i) / rate);
+                    buffer[i] = (float)value;
+                }
+                resampler.Push(buffer, size, output);
+            }
+            return output;
+        }
+
+        /// <summary>Amplitude of a 16 kHz sine from its RMS over a long window.</summary>
+        private static double Amplitude(List<short> samples, int from, int count)
+        {
+            double sum = 0;
+            for (int i = 0; i < count; i++)
+            {
+                double value = samples[from + i] / 32768.0;
+                sum += value * value;
+            }
+            return Math.Sqrt(sum / count) * Math.Sqrt(2);
+        }
+
+        private static bool Passband(int rate, double tone, double amplitude)
+        {
+            List<short> output = Tone(rate, tone, amplitude, 2);
+            double measured = Amplitude(output, 2000, 20000);
+            return Report(rate + " Hz passband", Math.Abs(measured - amplitude) < 0.005,
+                "amplitude " + measured.ToString("F4") + ", want " + amplitude.ToString("F2"));
+        }
+
+        private static bool Rejection(int rate, double tone, double limit)
+        {
+            List<short> output = Tone(rate, tone, 0.5, 2);
+            double measured = Amplitude(output, 2000, 20000);
+            return Report(rate + " Hz alias rejection", measured < limit,
+                "amplitude " + measured.ToString("F5") + ", want below " + limit.ToString("F4"));
+        }
+
+        private static bool Dc(int rate, double level)
+        {
+            List<short> output = Tone(rate, 0, level, 1);
+            double measured = output[output.Count - 1] / 32768.0;
+            return Report(rate + " Hz DC gain", Math.Abs(measured - level) < 0.001,
+                measured.ToString("F5") + ", want " + level.ToString("F2"));
+        }
+
+        private static bool Mix()
+        {
+            Downmixer stereo = new Downmixer(2, 0x3);
+            float stereoValue = stereo.Apply(new float[] { 0.5f, 0.5f }, 0);
+            Downmixer surround = new Downmixer(6, 0x3F);
+            float centreValue = surround.Apply(new float[] { 0f, 0f, 0.5f, 0f, 0f, 0f }, 0);
+            bool ok = true;
+            ok &= Report("stereo downmix", Math.Abs(stereoValue - 0.5f) < 1e-4, stereoValue.ToString("F4") + ", want 0.5000");
+            ok &= Report("5.1 centre kept", Math.Abs(centreValue - 0.5f) < 1e-4, centreValue.ToString("F4") + ", want 0.5000");
+            return ok;
         }
     }
 }

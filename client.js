@@ -131,6 +131,7 @@ window.__ModuleLoader__.load({
         tabTranslate: '翻译',
         tabSpeakers: '说话人',
         tabOverlay: '浮窗',
+        tabAudio: '音频',
         meetingLanguage: '会议语言',
         meetingLanguageAuto: '自动（多语会议）',
         overlayScaleLabel: '浮窗大小',
@@ -152,6 +153,17 @@ window.__ModuleLoader__.load({
         remoteMeetingLabel: '远程会议（采集电脑内部声音）',
         remoteMeetingHint: '开启后把系统输出混入会议；建议戴耳机，下一场会议生效。',
         remoteMeetingOn: '远程会议 · 系统声音',
+        audioMic: '麦克风',
+        audioSystem: '系统声音',
+        micDeviceLabel: '输入设备',
+        micDeviceDefault: '系统默认',
+        micDeviceFallback: '麦克风 {n}',
+        micDeviceHint: '下一场会议生效；优先选择离说话人更近的设备。',
+        micProcessingLabel: '麦克风处理',
+        micProcessingClean: '清晰（关闭降噪）',
+        micProcessingRaw: '原始（不做处理）',
+        micProcessingCall: '通话（全部开启）',
+        micProcessingHint: '清晰档关闭降噪；原始档关闭全部处理。',
         refineMax: '精修上限（分钟）',
         threadsLabel: 'Whisper 线程',
         missingCore: '尚未安装语音识别模型',
@@ -181,7 +193,7 @@ window.__ModuleLoader__.load({
         retranslateNoTargets: '先在设置里选翻译目标',
         retranslateAlready: '已有重译任务在进行',
         engineOfflineHint:
-          '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；若宿主版本较旧、插件目录也没有依赖，可在该目录执行 pnpm install --prod。',
+          '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；源码目录安装时，先在该目录执行 pnpm install --prod。',
         overlayOn: '浮窗字幕已开启',
         engineLabel: '引擎 127.0.0.1:{port}',
         reasonOff: '精修已关闭',
@@ -298,6 +310,7 @@ window.__ModuleLoader__.load({
         tabTranslate: 'Translation',
         tabSpeakers: 'Speakers',
         tabOverlay: 'Overlay',
+        tabAudio: 'Audio',
         meetingLanguage: 'Meeting language',
         meetingLanguageAuto: 'Auto (multilingual meeting)',
         overlayScaleLabel: 'Overlay size',
@@ -320,6 +333,17 @@ window.__ModuleLoader__.load({
         remoteMeetingHint:
           'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
         remoteMeetingOn: 'Remote meeting · system audio',
+        audioMic: 'Microphone',
+        audioSystem: 'System audio',
+        micDeviceLabel: 'Input device',
+        micDeviceDefault: 'System default',
+        micDeviceFallback: 'Microphone {n}',
+        micDeviceHint: 'Applies from the next meeting; a microphone closer to the speakers is better.',
+        micProcessingLabel: 'Microphone processing',
+        micProcessingClean: 'Clean (no noise suppression)',
+        micProcessingRaw: 'Raw (no processing)',
+        micProcessingCall: 'Call (everything on)',
+        micProcessingHint: 'Clean turns only noise suppression off; Raw applies nothing.',
         refineMax: 'Refine limit (minutes)',
         threadsLabel: 'Whisper threads',
         missingCore: 'Speech recognition model is missing',
@@ -468,6 +492,7 @@ window.__ModuleLoader__.load({
         tabTranslate: '翻訳',
         tabSpeakers: '話者',
         tabOverlay: 'オーバーレイ',
+        tabAudio: '音声',
         meetingLanguage: '会議の言語',
         meetingLanguageAuto: '自動（多言語会議）',
         overlayScaleLabel: 'オーバーレイの大きさ',
@@ -489,6 +514,17 @@ window.__ModuleLoader__.load({
         remoteMeetingLabel: 'リモート会議（システム音声を取得）',
         remoteMeetingHint: 'PC の出力音声を会議に混ぜます。ヘッドホン推奨。次回の会議から有効です。',
         remoteMeetingOn: 'リモート会議 · システム音声',
+        audioMic: 'マイク',
+        audioSystem: 'システム音声',
+        micDeviceLabel: '入力デバイス',
+        micDeviceDefault: 'システム既定',
+        micDeviceFallback: 'マイク {n}',
+        micDeviceHint: '次の会議から有効。話者に近いデバイスを選んでください。',
+        micProcessingLabel: 'マイク処理',
+        micProcessingClean: 'クリーン（ノイズ抑制なし）',
+        micProcessingRaw: '原音（処理なし）',
+        micProcessingCall: '通話（すべて有効）',
+        micProcessingHint: 'クリーンはノイズ抑制のみオフ、原音はすべての処理を切ります。',
         refineMax: '精修の上限（分）',
         threadsLabel: 'Whisper スレッド',
         missingCore: '音声認識モデルがありません',
@@ -809,6 +845,136 @@ window.__ModuleLoader__.load({
       return fetch(`http://127.0.0.1:${PORT}/${action}`, { method: 'POST' }).catch(() => {})
     }
 
+    // ── resampler ── (tools/test-resampler.cjs evaluates this block on its own)
+    // The audio graph is normally built at 16 kHz, so there is nothing to convert and
+    // none of this runs. When a browser ignores that request the graph runs at the
+    // device rate, and taking every n-th sample folds everything above 8 kHz back
+    // into the speech band — which is the band recognition reads. This filters first.
+    const RESAMPLE_TAPS = 96
+    const RESAMPLE_PHASES = 256
+    /** Fraction of the output Nyquist the filter passes; the rest is transition band. */
+    const RESAMPLE_PASS = 0.92
+
+    /** Blackman-windowed sinc, one DC-normalised row per fractional phase. */
+    function resampleTable(ratio) {
+      const cutoff = ratio > 1 ? (0.5 * RESAMPLE_PASS) / ratio : 0.5 * RESAMPLE_PASS
+      const table = new Float32Array(RESAMPLE_PHASES * RESAMPLE_TAPS)
+      const half = RESAMPLE_TAPS / 2
+      for (let phase = 0; phase < RESAMPLE_PHASES; phase++) {
+        const row = phase * RESAMPLE_TAPS
+        let sum = 0
+        for (let tap = 0; tap < RESAMPLE_TAPS; tap++) {
+          // Distance from this tap to the fractional position being interpolated.
+          const u = tap - half + 1 - phase / RESAMPLE_PHASES
+          const x = 2 * cutoff * u
+          const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)
+          const n = (tap + 0.5) / RESAMPLE_TAPS
+          const window = 0.42 - 0.5 * Math.cos(2 * Math.PI * n) + 0.08 * Math.cos(4 * Math.PI * n)
+          const value = sinc * window
+          table[row + tap] = value
+          sum += value
+        }
+        // Unity gain at DC, so the level cannot depend on the fractional phase.
+        for (let tap = 0; tap < RESAMPLE_TAPS; tap++) table[row + tap] /= sum
+      }
+      return table
+    }
+
+    /**
+     * Stream `rateIn` samples in, get 16 kHz samples out, block size irrelevant.
+     *
+     * `read` is the fractional input position of the next output; history before the
+     * start of the stream reads as silence, so the first output sits at input time 0
+     * instead of half a filter later.
+     *
+     * @param {number} rateIn
+     * @param {number} [rateOut]
+     */
+    function createResampler(rateIn, rateOut = 16000) {
+      const ratio = rateIn / rateOut
+      const table = resampleTable(ratio)
+      const half = RESAMPLE_TAPS / 2
+      /** Samples kept as `start` (absolute index of data[0]) plus data. */
+      const history = { data: new Float32Array(half), start: -half }
+      let read = 0
+
+      return {
+        /** @param {Float32Array} input @returns {Float32Array} */
+        push(input) {
+          const merged = new Float32Array(history.data.length + input.length)
+          merged.set(history.data)
+          merged.set(input, history.data.length)
+          history.data = merged
+          const out = new Float32Array(Math.ceil(input.length / ratio) + 2)
+          let count = 0
+          for (;;) {
+            const base = Math.floor(read)
+            // The kernel reads [base - half + 1, base + half]; wait until it exists.
+            if (base + half - history.start >= history.data.length) break
+            const phase = Math.min(RESAMPLE_PHASES - 1, Math.round((read - base) * RESAMPLE_PHASES))
+            const row = phase * RESAMPLE_TAPS
+            const from = base - half + 1 - history.start
+            let sum = 0
+            for (let tap = 0; tap < RESAMPLE_TAPS; tap++) sum += history.data[from + tap] * table[row + tap]
+            out[count++] = sum
+            read += ratio
+          }
+          // Drop history no future output can reach, in one move rather than per block.
+          const keep = Math.floor(read) - half + 1
+          if (keep - history.start > 4096) {
+            history.data = history.data.slice(keep - history.start)
+            history.start = keep
+          }
+          return out.subarray(0, count)
+        },
+      }
+    }
+    // ── /resampler ──
+
+    /**
+     * What the browser may do to the microphone before we see it.
+     *
+     * `clean` keeps the echo canceller — it subtracts the system audio when speakers
+     * are in use — and turns the noise suppressor off: that suppressor is built for
+     * calls and gates quiet speech to digital silence. Automatic gain stays on so a
+     * quiet room still reaches the engine's level gate; `raw` is for a microphone
+     * whose gain is set by hand.
+     */
+    const MIC_MODES = {
+      clean: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+      raw: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      call: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    }
+
+    /** The constraints for one capture mode and one chosen device. */
+    const micConstraints = (mode, deviceId) => ({
+      audio: {
+        channelCount: 1,
+        sampleRate: { ideal: 48000 },
+        ...(MIC_MODES[mode] ?? MIC_MODES.clean),
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+      },
+    })
+
+    /**
+     * Open the chosen microphone, falling back to the system default when the saved
+     * device is gone: unplugging a headset must not leave the next meeting silent.
+     *
+     * @param {string} mode
+     * @param {string} deviceId
+     * @returns {Promise<MediaStream>}
+     */
+    const openMicrophone = async (mode, deviceId) => {
+      try {
+        return await navigator.mediaDevices.getUserMedia(micConstraints(mode, deviceId))
+      } catch (error) {
+        const gone = error && (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
+        if (!deviceId || !gone) throw error
+        console.warn('[dsh-meeting] the saved microphone is unavailable, using the system default')
+        return navigator.mediaDevices.getUserMedia(micConstraints(mode, ''))
+      }
+    }
+
     /** Stream the microphone into the engine as PCM16 @16 kHz while recording. */
     function useMicrophone(recording) {
       React.useEffect(() => {
@@ -829,6 +995,10 @@ window.__ModuleLoader__.load({
         let reconnects = 0
         let keepAlive = null
         let keepAliveGain = null
+        /** The capture device's own label, for the stats line in the engine log. */
+        let micLabel = ''
+        /** The loudest sample since the last stats frame: proves the level is healthy. */
+        let peak = 0
         // Set by startFallback: the audio element and the document own listeners
         // that the disposer below has to remove again.
         let detachAudio = null
@@ -839,7 +1009,6 @@ window.__ModuleLoader__.load({
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
-        const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }
 
         const flush = () => {
           if (!socket || socket.readyState !== 1) return
@@ -898,13 +1067,19 @@ window.__ModuleLoader__.load({
           resumeAudio()
           connect()
           const source = audio.createMediaStreamSource(stream)
-          const ratio = audio.sampleRate / 16000
+          // At 16 kHz the graph already gives us the rate the engine wants; any other
+          // rate is filtered down rather than sampled point by point.
+          const resampler = audio.sampleRate === 16000 ? null : createResampler(audio.sampleRate)
 
           const push = float32 => {
-            const pcm = new Int16Array(Math.floor(float32.length / ratio))
-            for (let i = 0; i < pcm.length; i++) {
-              const value = Math.max(-1, Math.min(1, float32[Math.floor(i * ratio)] || 0))
-              pcm[i] = value * 32767
+            const float = resampler ? resampler.push(float32) : float32
+            if (float.length === 0) return
+            const pcm = new Int16Array(float.length)
+            for (let i = 0; i < float.length; i++) {
+              const value = Math.max(-1, Math.min(1, float[i] || 0))
+              pcm[i] = Math.round(value * 32767)
+              const level = value < 0 ? -value : value
+              if (level > peak) peak = level
             }
             const merged = new Int16Array(carry.length + pcm.length)
             merged.set(carry)
@@ -919,6 +1094,16 @@ window.__ModuleLoader__.load({
 
           if (audio.audioWorklet) {
             const code = `
+              // Linear below 0.9 full scale and asymptotic above it: a hard clamp adds
+              // broadband distortion exactly when the microphone and the system audio
+              // are both loud, which is when recognition can least afford it.
+              function softLimit(value) {
+                const magnitude = value < 0 ? -value : value
+                if (magnitude <= 0.9) return value
+                const limited = 0.9 + 0.1 * Math.tanh((magnitude - 0.9) / 0.1)
+                return value < 0 ? -limited : limited
+              }
+
               class CaptureProcessor extends AudioWorkletProcessor {
                 constructor() {
                   super()
@@ -957,9 +1142,11 @@ window.__ModuleLoader__.load({
                   const out = new Float32Array(channel.length)
                   if (!this.mixing && this.remoteCount >= 800) this.mixing = true
                   for (let i = 0; i < channel.length; i++) {
+                    // The system audio is usually mastered louder than a microphone
+                    // track, so it comes in 3 dB down and leaves the sum some headroom.
                     let value = channel[i]
-                    if (this.mixing) value += this.takeRemote()
-                    out[i] = value > 1 ? 1 : value < -1 ? -1 : value
+                    if (this.mixing) value += this.takeRemote() * 0.7
+                    out[i] = softLimit(value)
                   }
                   this.port.postMessage(out, [out.buffer])
                   return true
@@ -1025,7 +1212,14 @@ window.__ModuleLoader__.load({
               state: audio.state,
               hidden: document.hidden,
               focused: document.hasFocus(),
+              // What the capture actually costs, so a silent quality problem is
+              // visible in the engine log instead of only in the WAV: the device and
+              // the graph rate, plus the loudest sample since the last frame.
+              mic: micLabel,
+              rate: audio.sampleRate,
+              peak,
             }
+            peak = 0
             try {
               socket.send(JSON.stringify(payload))
             } catch {}
@@ -1049,8 +1243,13 @@ window.__ModuleLoader__.load({
         }
 
         const start = async () => {
-          stream = await navigator.mediaDevices.getUserMedia(MIC)
+          // Read at capture start, not at render: a changed device or mode reaches the
+          // microphone with the next meeting rather than restarting this one.
+          const { micProcessing, micDeviceId } = engineStore.state
+          stream = await openMicrophone(micProcessing, micDeviceId)
           if (disposed) return
+          const track = stream.getAudioTracks()[0]
+          micLabel = track ? track.label : ''
           await startFallback()
         }
 
@@ -2575,6 +2774,12 @@ window.__ModuleLoader__.load({
               onSelect: onSelectTab,
             }),
             settingsTabButton({
+              id: 'audio',
+              label: t('tabAudio'),
+              active: settingsTab === 'audio',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
               id: 'minutes',
               label: t('tabMinutes'),
               active: settingsTab === 'minutes',
@@ -2605,6 +2810,7 @@ window.__ModuleLoader__.load({
             settingsTab === 'models'
               ? h(SettingsModels, { t, settings, state, onPatch, downloadNote, onDownload, modelInstalled })
               : null,
+            settingsTab === 'audio' ? h(SettingsAudio, { t, settings, onPatch }) : null,
             settingsTab === 'minutes' ? h(SettingsMinutes, { t, settings, state, onPatch }) : null,
             settingsTab === 'translate'
               ? h(SettingsTranslate, { t, settings, state, targets, onToggleTarget, onPatch })
@@ -2707,17 +2913,6 @@ window.__ModuleLoader__.load({
           t('threadsLabel'),
           numberInput(settings.threads ?? 14, 1, 1, 32, value => void onPatch({ threads: value })),
         ),
-        h(
-          'label',
-          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '12px 0 2px' } },
-          h('input', {
-            type: 'checkbox',
-            checked: settings.remoteMeeting === true,
-            onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
-          }),
-          t('remoteMeetingLabel'),
-        ),
-        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
       )
     }
 
@@ -2925,6 +3120,88 @@ window.__ModuleLoader__.load({
           t('overlayDragLabel'),
         ),
         h('div', { style: { fontSize: 11, color: '#7f8896' } }, t('overlayHint')),
+      )
+    }
+
+    /** The audio tab: input device, what the browser may process, system audio. */
+    function SettingsAudio({ t, settings, onPatch }) {
+      const [devices, setDevices] = React.useState([])
+      React.useEffect(() => {
+        const media = navigator.mediaDevices
+        if (!media || !media.enumerateDevices) return undefined
+        let live = true
+        const refresh = () => {
+          media
+            .enumerateDevices()
+            .then(list => {
+              if (live) setDevices(list.filter(item => item.kind === 'audioinput'))
+            })
+            .catch(() => {})
+        }
+        refresh()
+        // A microphone plugged in while the dialog is open should appear here too.
+        if (media.addEventListener) media.addEventListener('devicechange', refresh)
+        return () => {
+          live = false
+          if (media.removeEventListener) media.removeEventListener('devicechange', refresh)
+        }
+      }, [])
+      // Labels stay blank until the page has held the microphone once; number a blank
+      // entry instead of showing an empty option.
+      const deviceName = (item, index) => item.label || t('micDeviceFallback', { n: index + 1 })
+      const note = text =>
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: -4, marginBottom: 12 } }, text)
+      return h(
+        React.Fragment,
+        null,
+        section(t('audioMic')),
+        field(
+          t('micDeviceLabel'),
+          h(
+            'select',
+            {
+              value: settings.micDeviceId || '',
+              onChange: event => void onPatch({ micDeviceId: event.target.value }),
+              style: { ...selectStyle, maxWidth: 240 },
+            },
+            h('option', { value: '', style: optionStyle }, t('micDeviceDefault')),
+            devices.map((item, index) =>
+              h(
+                'option',
+                { key: item.deviceId || String(index), value: item.deviceId, style: optionStyle },
+                deviceName(item, index),
+              ),
+            ),
+          ),
+        ),
+        note(t('micDeviceHint')),
+        field(
+          t('micProcessingLabel'),
+          h(
+            'select',
+            {
+              value: settings.micProcessing || 'clean',
+              onChange: event => void onPatch({ micProcessing: event.target.value }),
+              style: { ...selectStyle, maxWidth: 240 },
+            },
+            h('option', { value: 'clean', style: optionStyle }, t('micProcessingClean')),
+            h('option', { value: 'raw', style: optionStyle }, t('micProcessingRaw')),
+            h('option', { value: 'call', style: optionStyle }, t('micProcessingCall')),
+          ),
+        ),
+        note(t('micProcessingHint')),
+        section(t('audioSystem')),
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.remoteMeeting === true,
+            onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
+          }),
+          t('remoteMeetingLabel'),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
       )
     }
 

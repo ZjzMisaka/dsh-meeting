@@ -373,6 +373,18 @@ try {
     `the retranslate button starts a job (${fetchCalls.slice(-5).join(', ')})`,
   )
 
+  // The audio tab carries the capture settings: the input device, what the browser
+  // may process, and the remote-meeting switch that used to sit on the models tab.
+  click(tree, 'tabAudio')
+  tree = render()
+  await settle()
+  tree = render()
+  const audioText = textOf(tree)
+  assert.ok(audioText.includes('micDeviceLabel'), 'the input device is selectable')
+  assert.ok(audioText.includes('micProcessingLabel'), 'the microphone processing mode is selectable')
+  assert.ok(audioText.includes('micProcessingClean'), 'the clean mode is offered')
+  assert.ok(audioText.includes('remoteMeetingLabel'), 'the remote meeting switch lives in the audio tab')
+
   console.log('client render: all assertions passed')
 } catch (error) {
   failure = error

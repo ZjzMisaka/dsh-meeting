@@ -11,12 +11,12 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Capability | Details |
 |---|---|
 | Recording | Microphone (optionally mixed with system audio) → 16 kHz mono WAV, written continuously so the timeline matches the captions |
-| Remote meeting | Mixes the computer's system audio into the meeting when enabled in Settings; off by default, existing behavior unchanged |
+| Remote meeting | Mixes the computer's system audio into the meeting when enabled in Settings; off by default |
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; gaps are filled automatically only within 30 minutes of the meeting ending, and **Retranslate** redoes the whole meeting with its own (optionally thinking) model; failures can be retried |
 | Speaker separation | After the meeting, press **Separate speakers**: captions are embedded and clustered, the count is estimated, and every line gets “Speaker 1/2/3”; you can re-run it or delete the result |
-| Re-cut | Press **Generate re-cut** when there is none, or **Re-cut** to replace the existing one: the whole recording is segmented again (splitting turns and joining sentences the live pass broke) and transcribed again into the original’s `recut/` child; the recording is shared, while translations, minutes, speakers and refinement stay independent |
+| Re-cut | Press **Generate re-cut** when there is none, or **Re-cut** to replace the existing one: the whole recording is segmented again (splitting turns and joining sentences the live pass split) and transcribed again into the original’s `recut/` child; the recording is shared, while translations, minutes, speakers and refinement stay independent |
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass, run per same-language run so mixed Chinese/Japanese keeps each language |
@@ -49,7 +49,7 @@ Installing from a source directory works too:
 
 A **Meeting** entry appears in the left sidebar. The engine listens on `127.0.0.1:41871` only.
 
-If you install from a source directory (`dsh plugin add <dir>`, recorded by pnpm as `link:`), dependencies are not installed. DSH ships `ws` and `sherpa-onnx-node`, and the engine falls back to those copies, so current hosts need nothing extra; only an older host without those packages needs `pnpm install --prod` in that directory. Installing from the release tarball always installs dependencies.
+If you install from a source directory (`dsh plugin add <dir>`, recorded by pnpm as `link:`), dependencies are not installed. DSH ships `ws` and `sherpa-onnx-node`, and the engine falls back to those copies, so hosts that ship them need nothing extra; a host without those packages needs `pnpm install --prod` in that directory. Installing from the release tarball always installs dependencies.
 
 ### 2. Download models from Settings
 
@@ -90,7 +90,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed). A language added while recording only covers what is said after it; a language added after the meeting is not backfilled — press **Retranslate** on the transcript tab to cover the whole meeting.
-4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is no longer automatic.
+4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is manual.
 5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
 7. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
@@ -116,10 +116,12 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `translateModel` | `auto` | Model for live translation, selectable in Settings |
 | `translateEffort` | `off` | Reasoning level for translation: `auto` / `off` / `low` / `high` / `max`; off is fastest for subtitles |
 | `translateContext` | `2` | Preceding subtitles sent as translation context (0-5 lines, `0` disables) |
-| `retranslateModel` | `auto` | Model for retranslation, independent of live translation; a finished meeting can afford a thinking model |
+| `retranslateModel` | `auto` | Model for retranslation, independent of live translation |
 | `retranslateEffort` | `auto` | Reasoning level for retranslation: `auto` follows the model |
 | `retranslateBudget` | `8000` | Estimated output tokens per retranslation request (500-32000); bigger means more lines at once, and a truncated reply is split and retried |
 | `remoteMeeting` | `false` | Remote meeting: mix the computer output into the meeting; needs the sidecar, headphones recommended, applies to the next meeting |
+| `micProcessing` | `clean` | Microphone processing: `clean` turns only noise suppression off; `raw` applies nothing; `call` turns everything on |
+| `micDeviceId` | empty | Input device id; empty is the system default. Chosen in Settings → Audio |
 | `autoMinutes` | `true` | Generate minutes after the meeting |
 | `minutesModel` | `auto` | Model for minutes, selectable in Settings |
 | `minutesEffort` | `auto` | Reasoning level for minutes: `auto` follows the model; off is faster and cheaper but may reduce quality |
@@ -157,9 +159,9 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 
 - **The original wins.** The reader always shows the SenseVoice line; Whisper sits behind a toggle. Minutes and tool output use the original text too.
 - **Hallucination filter.** On silence Whisper can recite adverts or channel plugs; such lines, and lines far longer or shorter than the original, are dropped.
-- **Microphone**: captures the microphone only by default. For remote meetings, enable Settings → Behavior → Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
+- **Microphone**: captures the microphone only by default. Settings → Audio picks the device and how it is processed: `clean` (the default) turns only noise suppression off, keeping echo cancellation and automatic gain; `raw` applies nothing; `call` turns everything on. The same page enables Remote meeting to mix the system audio in; headphones are recommended to avoid echo.
 - **Speaker separation**: captions are clustered, so one person talking at length, several people interrupting each other, and far-field recordings all lower the accuracy. In automatic mode the engine stores **no** labels when the result is not trustworthy and says so instead; set “Expected speakers” to the real number to force that many speakers. You can also relabel or merge by hand.
-- **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. Generate / re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s, so it under-splits rather than mis-splits), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The re-cut is the `recut/` child of the original: the recording is shared while translations, minutes, speakers and refinement are independent; a second run replaces it only after the new result is complete, and deleting the original removes it too.
+- **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. Generate / re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The re-cut is the `recut/` child of the original: the recording is shared while translations, minutes, speakers and refinement are independent; a second run replaces it only after the new result is complete, and deleting the original removes it too.
 - **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
 - Tell the people in the room that the meeting is being recorded.
 
@@ -175,7 +177,7 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 Run the checks in one command (needs `node` and `pnpm`; the DSH runtime ships both):
 
 ```powershell
-pnpm test           # tools/run-tests.mjs: nine asserting checks, model-dependent ones skipped when models/ is missing
+pnpm test           # tools/run-tests.mjs: seventeen asserting checks, model/sidecar-dependent ones skipped when missing
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check ., run this before committing

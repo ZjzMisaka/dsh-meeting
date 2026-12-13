@@ -35,9 +35,18 @@ export const DEFAULT_SETTINGS = {
   retranslateEffort: 'auto',
   retranslateBudget: 8000,
   remoteMeeting: false,
+  // The browser's own voice processing is tuned for calls, not for recognition: its
+  // noise suppressor gates quiet audio to digital silence. The default keeps the echo
+  // canceller and the automatic gain (which still feeds the engine's level gate) and
+  // drops only the suppressor; `raw` turns every stage off for a microphone whose
+  // gain is set by hand.
+  micProcessing: 'clean',
+  micDeviceId: '',
 }
 
 const EFFORTS = ['auto', 'off', 'low', 'high', 'max']
+/** The capture modes the page understands; anything else falls back to `clean`. */
+export const MIC_PROCESSING = ['clean', 'raw', 'call']
 
 export function normalizeTargets(value) {
   const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
@@ -91,6 +100,29 @@ export function normalizeExpectedSpeakers(value) {
   return Math.max(0, Math.min(20, Math.trunc(Number(value) || 0)))
 }
 
+/**
+ * The capture mode: `clean` (echo cancellation only), `raw` (nothing), `call`
+ * (everything, which is what every release before this one did).
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeMicProcessing(value) {
+  return MIC_PROCESSING.includes(value) ? String(value) : 'clean'
+}
+
+/**
+ * A `MediaDeviceInfo.deviceId` is an opaque string the browser owns; the empty
+ * string is "whatever the system calls default", which is what an unset install
+ * has. Truncated so a malformed patch cannot grow settings.json without bound.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeMicDeviceId(value) {
+  return typeof value === 'string' ? value.slice(0, 256) : ''
+}
+
 /** settings.json lives in the data directory (`--data`), beside nothing in particular. */
 export function settingsPath(dataRoot) {
   return join(dataRoot, 'settings.json')
@@ -118,6 +150,8 @@ export function loadSettings(path) {
   merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
   merged.remoteMeeting = merged.remoteMeeting === true
   merged.expectedSpeakers = normalizeExpectedSpeakers(merged.expectedSpeakers)
+  merged.micProcessing = normalizeMicProcessing(merged.micProcessing)
+  merged.micDeviceId = normalizeMicDeviceId(merged.micDeviceId)
   return merged
 }
 
@@ -142,6 +176,8 @@ export function applySettingsPatch(settings, patch) {
   settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
   settings.remoteMeeting = settings.remoteMeeting === true
   settings.expectedSpeakers = normalizeExpectedSpeakers(settings.expectedSpeakers)
+  settings.micProcessing = normalizeMicProcessing(settings.micProcessing)
+  settings.micDeviceId = normalizeMicDeviceId(settings.micDeviceId)
 }
 
 /**

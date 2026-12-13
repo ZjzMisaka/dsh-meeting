@@ -59,6 +59,10 @@ function buildStateView(ctx) {
     retranslate: ctx.translate.retranslateView(),
     remoteMeeting: settings.remoteMeeting === true,
     remoteAudioPort: state.remoteAudioPort ?? null,
+    // The recorder reads its capture constraints from here, so a change reaches the
+    // microphone at the start of the next meeting rather than mid-recording.
+    micProcessing: settings.micProcessing ?? 'clean',
+    micDeviceId: settings.micDeviceId ?? '',
     llmRoutes: state.llmRoutes,
     speakers: state.speakerCount,
     captions: state.captions.slice(-ctx.caps.stateCaptionWindow),

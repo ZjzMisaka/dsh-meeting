@@ -34,8 +34,11 @@ const TESTS = [
   },
   { name: 'client', file: 'test-client.cjs' },
   { name: 'client-render', file: 'test-client-render.js' },
+  { name: 'mic-settings', file: 'test-mic-settings.mjs' },
   { name: 'minutes-target', file: 'test-minutes-target.js' },
   { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
+  { name: 'resampler', file: 'test-resampler.cjs' },
+  { name: 'sidecar-dsp', file: 'test-sidecar-dsp.mjs', needs: ['sidecar'] },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },
   { name: 'engine-smoke', file: 'smoke-engine.mjs' },
@@ -52,6 +55,7 @@ const REPO = join(TOOLS, '..')
 const fixtures = {
   models: option('--models') ?? join(REPO, 'models'),
   samples: option('--samples') ?? join(REPO, 'samples', 'test-two-speakers.wav'),
+  sidecar: join(REPO, 'sidecar', 'SystemAudio.exe'),
 }
 const only = option('--only')
 
