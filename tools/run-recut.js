@@ -8,9 +8,9 @@
  * back at the original; the recording is reused from the parent directory.
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join, basename } from 'node:path'
+import { dirname, join, basename, resolve } from 'node:path'
 import { readWav } from '../engine/lib/wav.js'
-import { loadPackage } from '../engine/lib/deps.js'
+import { loadOrt } from '../engine/lib/ort-runtime.js'
 import {
   speechRegions,
   findChangePoints,
@@ -19,15 +19,17 @@ import {
   RECUT_DEFAULTS,
 } from '../engine/lib/recut.js'
 
-// onnxruntime has to be loaded before sherpa: whichever of the two bundles its
-// ONNX Runtime first wins, and the other fails to bind in the same process.
-loadPackage('onnxruntime-node')
-
 const [, , meetingDir, models = 'models'] = process.argv
 if (!meetingDir) {
   console.error('usage: run-recut.js <meeting-dir> <models>')
   process.exit(2)
 }
+
+// onnxruntime has to be loaded before sherpa: whichever of the two bundles its
+// ONNX Runtime first wins, and the other fails to bind in the same process.
+const dataRoot = process.env.DSH_MEETING_DATA || dirname(resolve(models))
+loadOrt(dataRoot)
+
 const meetingId = basename(meetingDir)
 const outDir = join(meetingDir, 'recut')
 
@@ -47,6 +49,7 @@ console.log(`  speech regions: ${regions.length}`)
 process.stderr.write('  scanning change points ')
 const points = await findChangePoints({
   models,
+  dataRoot,
   samples,
   onProgress: fraction => {
     if (fraction === 1 || Math.round(fraction * 100) % 20 === 0) process.stderr.write('.')

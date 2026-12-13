@@ -59,7 +59,7 @@ Click **Meeting** in the sidebar, then open **⚙ Settings** at the top right an
 |---|---|---|
 | Speech recognition (SenseVoice + Silero VAD) | about 232 MB | required |
 | Speaker separation (3D-Speaker CAM++) | about 27 MB | optional |
-| Re-cut (pyannote segmentation-3.0) | about 6 MB | optional |
+| Re-cut (pyannote segmentation-3.0 + ONNX Runtime) | about 116 MB | optional |
 | Whisper refinement (whisper.cpp + large-v3-turbo) | about 570 MB | optional |
 
 Press **Download** on a row; progress is shown in MB and the download runs inside the engine, so closing the page does not interrupt it. Without the recognition model the page tells you to download it in Settings; a missing optional part simply hides that feature.
@@ -73,7 +73,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 # Add speaker separation (about 27 MB)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
 
-# Add re-cut segmentation (about 6 MB)
+# Add re-cut segmentation (about 116 MB, ONNX Runtime included)
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithSegmentation
 
 # Add Whisper refinement (about 570 MB)
@@ -153,7 +153,7 @@ meetings/<timestamp>/
                          speakers.json / translations.json / minutes.md; audio is reused from ../audio.wav
 ```
 
-Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings and `speakers.json` is the cross-meeting name book (names only, no voiceprints). To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
+Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings, `speakers.json` is the cross-meeting name book (names only, no voiceprints), and `ort/` is the ONNX Runtime the re-cut loads. To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
 
 ## Accuracy and limits
 
@@ -169,7 +169,6 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 
 - **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check today's log under `logs/` (`logs/engine-YYYY-MM-DD.log`); logs rotate daily and only the last three days are kept. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
 - **Downloading the tarball from GitHub times out**: pnpm inherits the DSH process environment; if the machine needs a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` before starting DSH, or configure `https-proxy` in `.npmrc`.
-- **pnpm asks about the `onnxruntime-node` build script during install**: on Windows that script only fetches the optional GPU components; the binaries CPU inference needs are already in the package, so approving or skipping leaves recording, transcription and re-cut working. An approval is recorded in the profile's `pnpm-workspace.yaml`, and later installs do not ask again.
 - **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `logs/engine-YYYY-MM-DD.log`.
 - **Minutes time out on a long meeting**: minutes are one model call carrying the whole transcript; the budget is 300 s and can be raised with `DSH_MEETING_MINUTES_TIMEOUT_MS`. The page reports a timeout instead of spinning forever. If it happens often, lower "Minutes reasoning" from high to auto/off.
 
@@ -178,7 +177,7 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 Run the checks in one command (needs `node` and `pnpm`; the DSH runtime ships both):
 
 ```powershell
-pnpm test           # tools/run-tests.mjs: seventeen asserting checks, model/sidecar-dependent ones skipped when missing
+pnpm test           # tools/run-tests.mjs: eighteen asserting checks, model/sidecar-dependent ones skipped when missing
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check ., run this before committing

@@ -59,7 +59,7 @@ dsh plugin --profile web add dsh-meeting-plugin
 |---|---|---|
 | 语音识别（SenseVoice + Silero VAD） | 约 232 MB | 必需 |
 | 说话人分离（3D-Speaker CAM++） | 约 27 MB | 可选 |
-| 重新精切（pyannote segmentation-3.0） | 约 6 MB | 可选 |
+| 重新精切（pyannote segmentation-3.0 + ONNX Runtime） | 约 116 MB | 可选 |
 | Whisper 精修（whisper.cpp + large-v3-turbo） | 约 570 MB | 可选 |
 
 点每行的「下载」即可，进度以 MB 显示；下载在引擎进程里进行，关闭页面不会中断。缺少识别模型时，会议页面顶部会提示到设置里下载；缺少可选模型时，对应功能自动隐藏。
@@ -73,7 +73,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 # 追加说话人分离（约 27 MB）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
 
-# 追加重新精切（约 6 MB）
+# 追加重新精切（约 116 MB，含 ONNX Runtime）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithSegmentation
 
 # 追加 Whisper 精修（约 570 MB）
@@ -153,7 +153,7 @@ meetings/<时间戳>/
                          speakers.json / translations.json / minutes.md；录音直接复用 ../audio.wav
 ```
 
-插件级状态不在会议目录里，默认与 `models/` 同级：`settings.json` 是这台机器的面板设置，`speakers.json` 是跨会议的名字簿（只存名字，不存声纹）。想放到别处时，把环境变量 `DSH_MEETING_DATA` 指向目标目录，引擎会以 `--data` 使用它。
+插件级状态不在会议目录里，默认与 `models/` 同级：`settings.json` 是这台机器的面板设置，`speakers.json` 是跨会议的名字簿（只存名字，不存声纹），`ort/` 是精切用的 ONNX Runtime（下载精切组件时解压到这里）。想放到别处时，把环境变量 `DSH_MEETING_DATA` 指向目标目录，引擎会以 `--data` 使用它。
 
 ## 精度与限制
 
@@ -169,7 +169,6 @@ meetings/<时间戳>/
 
 - **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：这是引擎进程没起来，浏览器连不上 `127.0.0.1:41871`，不是模型源的问题。先看插件目录下 `logs/` 里当天的 `logs/engine-YYYY-MM-DD.log`（日志按天轮转，只保留最近三天）。最常见的原因是**源码目录安装（`link:`）但没有安装依赖**，日志里会出现 `Cannot find package 'ws'`；在该目录执行一次 `pnpm install --prod` 再重启插件即可。从 Release 的 tarball 安装不会遇到这个问题。
 - **从 GitHub 下载 tarball 超时**：pnpm 继承的是 DSH 进程的环境；本机需要代理时，在启动 DSH 前设置 `HTTPS_PROXY` / `HTTP_PROXY`，或在 `.npmrc` 里配置 `https-proxy`。
-- **安装时 pnpm 询问 `onnxruntime-node` 的构建脚本**：该脚本在 Windows 上只用于下载可选的 GPU 组件；CPU 推理所需的二进制已经在包里，放行或跳过都不影响录音、转写与精切。放行后 DSH 会把决定写进该配置的 `pnpm-workspace.yaml`，之后安装不再询问。
 - **模型下载失败或停滞**：模型由引擎里的 PowerShell 下载（走系统代理），与浏览器无关；进度显示在设置里，失败原因写入 `logs/engine-YYYY-MM-DD.log`。
 - **长会议生成纪要超时**：纪要是一次性的模型调用，整场转写都塞进提示词，默认预算 300 秒，可用环境变量 `DSH_MEETING_MINUTES_TIMEOUT_MS` 调大；页面会显示「生成超时」而不是一直转圈。25 分钟以内的会议通常 1–2 分钟完成；如果经常接近上限，可以在设置里把「纪要思考」从「高」降到「自动」或「关闭」。
 
@@ -178,7 +177,7 @@ meetings/<时间戳>/
 一键检查（需要 `node` 与 `pnpm`，DSH 运行时里两个都有）：
 
 ```powershell
-pnpm test           # tools/run-tests.mjs：十七个断言检查，缺 models/ 或侧车的自动跳过
+pnpm test           # tools/run-tests.mjs：十八个断言检查，缺 models/ 或侧车的自动跳过
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check .，提交前跑这个

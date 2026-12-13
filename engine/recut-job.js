@@ -140,6 +140,7 @@ export function createRecut(runtime) {
       report('recut-segmenting', 0.04)
       const points = await findChangePoints({
         models: runtime.models,
+        dataRoot: runtime.dataRoot,
         samples,
         onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
       })

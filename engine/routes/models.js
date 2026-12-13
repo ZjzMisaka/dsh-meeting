@@ -6,6 +6,7 @@
  * runs is a 409 rather than a queue.
  */
 import { modelStatus, downloadModels } from '../lib/models.js'
+import { loadOrt, ortInstalled } from '../lib/ort-runtime.js'
 import { readJsonBody, sendJson } from '../http.js'
 
 export const modelRoutes = [
@@ -16,11 +17,13 @@ export const modelRoutes = [
       if (ctx.state.download && ctx.state.download.active) return sendJson(req, res, 409, { error: 'busy' })
       readJsonBody(req, res, want => {
         const installed = modelStatus(ctx.models)
+        // The re-cut needs the segmentation model and its ONNX runtime; the panel
+        // offers the download while either half is missing.
         const plan = {
           core: want.core === true && !installed.core,
           diarization: want.diarization === true && !installed.diarization,
           whisper: want.whisper === true && !installed.whisper,
-          segmentation: want.segmentation === true && !installed.segmentation,
+          segmentation: want.segmentation === true && (!installed.segmentation || !ortInstalled(ctx.dataRoot)),
         }
         if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) {
           return sendJson(req, res, 400, { error: 'nothing-to-download' })
@@ -29,6 +32,7 @@ export const modelRoutes = [
         sendJson(req, res, 202, { started: true })
         downloadModels({
           models: ctx.models,
+          dataRoot: ctx.dataRoot,
           want: plan,
           onProgress: progress => {
             ctx.state.download = { active: true, ...progress }
@@ -38,6 +42,9 @@ export const modelRoutes = [
             ctx.state.download = { active: false, label: '完成', received: 0, total: 0, done: true }
             // The files just appeared; the cached `/state` answer is now wrong.
             ctx.capabilities.invalidate()
+            // A runtime that arrived with this download is usable immediately; loading
+            // it here also keeps the ORT-before-sherpa order the engine relies on.
+            if (plan.segmentation) activateOrt(ctx)
             console.log('[engine] models downloaded:', JSON.stringify(modelStatus(ctx.models)))
           })
           .catch(error => {
@@ -51,3 +58,23 @@ export const modelRoutes = [
     },
   },
 ]
+
+/**
+ * Load the freshly downloaded runtime and lift the re-cut gates.
+ *
+ * `/recut` refuses while `ortReady` is false, and the engine only sets it at start-up;
+ * a download that finishes later has to flip it here or the button stays dead until
+ * the next restart.
+ *
+ * @param {object} ctx
+ */
+function activateOrt(ctx) {
+  ctx.ortWanted = true
+  try {
+    loadOrt(ctx.dataRoot)
+    ctx.ortReady = true
+    console.log('[engine] ONNX Runtime ready for the re-cut')
+  } catch (error) {
+    console.error('[engine] cannot load the ONNX Runtime:', error.message)
+  }
+}

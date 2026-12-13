@@ -10,6 +10,7 @@
  */
 import { diarizationAvailable } from './lib/diarize.js'
 import { modelStatus } from './lib/models.js'
+import { ortInstalled } from './lib/ort-runtime.js'
 import { whisperAvailable } from './lib/whisper.js'
 
 /** How long one answer stays good, in ms. */
@@ -17,23 +18,27 @@ export const CAPABILITY_TTL_MS = 2000
 
 /**
  * @param {string} models
+ * @param {string} dataRoot where the downloaded ONNX runtime lives
  * @param {number} [ttl]
  * @returns {{read: () => {whisper: boolean, diarization: boolean,
  *           models: {core: boolean, diarization: boolean, whisper: boolean, segmentation: boolean}},
  *           invalidate: () => void}}
  */
-export function createCapabilities(models, ttl = CAPABILITY_TTL_MS) {
+export function createCapabilities(models, dataRoot, ttl = CAPABILITY_TTL_MS) {
   let cached = null
 
   const read = () => {
     const now = Date.now()
     if (!cached || now - cached.at >= ttl) {
+      const status = modelStatus(models)
       cached = {
         at: now,
         value: {
           whisper: whisperAvailable(models),
           diarization: diarizationAvailable(models),
-          models: modelStatus(models),
+          // The re-cut is only usable once its runtime is here too, so the panel
+          // offers the download while either half is missing.
+          models: { ...status, segmentation: status.segmentation && ortInstalled(dataRoot) },
         },
       }
     }

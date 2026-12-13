@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSegmenter, createRecognizer } from './asr.js'
 import { captionId, normalizeLang } from './caption.js'
-import { loadPackage } from './deps.js'
+import { loadOrt } from './ort-runtime.js'
 
 /** The segmentation model is the only extra file a re-cut needs. */
 export function segmentationAvailable(models) {
@@ -74,9 +74,12 @@ export function speechRegions(models, samples) {
  * Only the *position* of a handover is used. The model numbers voices locally
  * per window, so those numbers are not comparable across windows and are
  * deliberately discarded.
+ *
+ * @param {{models: string, dataRoot: string, samples: Float32Array,
+ *          onProgress?: (fraction: number) => void}} options
  */
-export async function findChangePoints({ models, samples, onProgress = () => {} }) {
-  const ort = loadPackage('onnxruntime-node')
+export async function findChangePoints({ models, dataRoot, samples, onProgress = () => {} }) {
+  const ort = loadOrt(dataRoot)
   const session = await ort.InferenceSession.create(`${models}/segmentation/model.onnx`, { intraOpNumThreads: 4 })
   const inputName = session.inputNames[0]
   const outputName = session.outputNames[0]

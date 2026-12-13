@@ -7,7 +7,7 @@ param(
 # Download the local models used by dsh-meeting.
 #   scripts\download-models.ps1                  core only (recognition + VAD, ~232 MB)
 #   scripts\download-models.ps1 -WithDiarization add speaker separation (~27 MB)
-#   scripts\download-models.ps1 -WithSegmentation add re-cut segmentation (~6 MB)
+#   scripts\download-models.ps1 -WithSegmentation add re-cut segmentation + ONNX Runtime (~116 MB)
 #   scripts\download-models.ps1 -WithWhisper     add Whisper refinement (~570 MB)
 #   scripts\download-models.ps1 -All             everything
 $ErrorActionPreference = 'Stop'
@@ -17,6 +17,9 @@ if ($All) { $WithDiarization = $true; $WithWhisper = $true; $WithSegmentation = 
 
 $Root = Split-Path $PSScriptRoot -Parent
 $Models = Join-Path $Root 'models'
+# Non-meeting state (settings, the downloaded ONNX Runtime) lives beside the models
+# unless DSH_MEETING_DATA moves it, exactly where the engine looks for it.
+$DataRoot = if ($env:DSH_MEETING_DATA) { $env:DSH_MEETING_DATA } else { Split-Path $Models -Parent }
 New-Item -ItemType Directory -Force -Path `
   (Join-Path $Models 'sensevoice'), (Join-Path $Models 'vad') | Out-Null
 if ($WithDiarization) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'diarization') | Out-Null }
@@ -55,9 +58,35 @@ if ($WithDiarization) {
   Get-File $Embedding (Join-Path $Models 'diarization\3dspeaker_campplus.onnx') 'CAM++ speaker embedding'
 }
 
-# --- optional: re-cut segmentation ---
+# --- optional: re-cut segmentation (+ the ONNX Runtime it loads) ---
 if ($WithSegmentation) {
   Get-File $Segmentation (Join-Path $Models 'segmentation\model.onnx') 'pyannote segmentation-3.0'
+  # The panel downloads the runtime on demand; a script install has to place it too,
+  # or an offline machine ends up with the model and no way to run it.
+  $OrtRoot = Join-Path $DataRoot ('ort\' + $Urls.onnxRuntime.version)
+  New-Item -ItemType Directory -Force -Path (Join-Path $OrtRoot 'node_modules') | Out-Null
+  $OrtPackages = @(
+    @{ name = 'onnxruntime-node'; url = $Urls.onnxRuntime.node; platform = $true },
+    @{ name = 'onnxruntime-common'; url = $Urls.onnxRuntime.common; platform = $false }
+  )
+  foreach ($package in $OrtPackages) {
+    $installed = Join-Path $OrtRoot ('node_modules\' + $package.name)
+    $binding = Join-Path $installed 'bin\napi-v6\win32\x64\onnxruntime_binding.node'
+    if ((Test-Path (Join-Path $installed 'package.json')) -and (-not $package.platform -or (Test-Path $binding))) {
+      Write-Host "skip  $($package.name)"
+      continue
+    }
+    $tgz = Join-Path $OrtRoot ($package.name + '.tgz')
+    Get-File $package.url $tgz $package.name
+    $stage = Join-Path $OrtRoot ('staging\' + $package.name)
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $entries = @()
+    if ($package.platform) { $entries = @('package/package.json', 'package/dist', 'package/bin/napi-v6/win32/x64') }
+    tar -xzf $tgz -C $stage @entries
+    Remove-Item -Recurse -Force $installed -ErrorAction SilentlyContinue
+    Move-Item (Join-Path $stage 'package') $installed
+    Remove-Item -Recurse -Force $tgz, $stage -ErrorAction SilentlyContinue
+  }
 }
 
 # --- optional: Whisper refinement ---
@@ -76,4 +105,5 @@ Write-Host "models: $Models"
 Write-Host ("  recognition    : " + (Test-Path (Join-Path $Models 'sensevoice\model.int8.onnx')))
 Write-Host ("  speaker split  : " + (Test-Path (Join-Path $Models 'diarization\3dspeaker_campplus.onnx')))
 Write-Host ("  re-cut segment : " + (Test-Path (Join-Path $Models 'segmentation\model.onnx')))
+Write-Host ("  re-cut runtime : " + (Test-Path (Join-Path $DataRoot ('ort\' + $Urls.onnxRuntime.version + '\node_modules\onnxruntime-node\package.json'))))
 Write-Host ("  whisper refine : " + (Test-Path (Join-Path $Models 'whisper\ggml-large-v3-turbo-q5_0.bin')))

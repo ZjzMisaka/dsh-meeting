@@ -31,7 +31,7 @@
 |---|---|---|---|
 | SenseVoice + Silero VAD | 约 232 MB | 必需 | 无法录音识别 |
 | 3D-Speaker CAM++（说话人） | 约 27 MB | 可选 | 分离按钮不可用 |
-| pyannote segmentation-3.0（精切） | 约 6 MB | 可选 | 生成 / 重新精切按钮不可用 |
+| pyannote segmentation-3.0 + ONNX Runtime（精切） | 约 116 MB | 可选 | 生成 / 重新精切按钮不可用 |
 | whisper.cpp + large-v3-turbo | 约 570 MB | 可选 | 精修按钮不可用 |
 
 在会议页右上角的 **设置** 弹窗中下载，进度以 MB 显示。

@@ -35,6 +35,7 @@ const TESTS = [
   { name: 'client', file: 'test-client.cjs' },
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
+  { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },
   { name: 'minutes-target', file: 'test-minutes-target.js' },
   { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
   { name: 'resampler', file: 'test-resampler.cjs' },

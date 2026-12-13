@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 import { segmentationAvailable } from './lib/recut.js'
+import { loadOrt, ortInstalled } from './lib/ort-runtime.js'
 import { pcm16ToFloat } from './capture.js'
 import { allowedOrigin, corsHeadersFor, flattenRoutes, matchPattern, sendJson } from './http.js'
 import { createRuntime } from './runtime.js'
@@ -61,16 +62,15 @@ mkdirSync(DATA_ROOT, { recursive: true })
  * cannot run %1." Recording loads sherpa, so a re-cut could only ever run in an
  * engine that had never recorded anything.
  *
- * Loading ours at start-up fixes the order. It costs the DLL in every engine, so
- * it only happens when the segmentation model is present; downloading the model
- * later therefore needs a restart, which /recut reports by name instead of
- * failing with a native-module error.
+ * Loading ours at start-up fixes the order. It costs the DLL in every engine, so it
+ * only happens when both the segmentation model and its runtime are present; the
+ * runtime is downloaded beside the model and loaded again as soon as it arrives.
  */
 const ortWanted = segmentationAvailable(MODELS)
 let ortReady = false
-if (ortWanted) {
+if (ortWanted && ortInstalled(DATA_ROOT)) {
   try {
-    loadPackage('onnxruntime-node')
+    loadOrt(DATA_ROOT)
     ortReady = true
   } catch (error) {
     console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)

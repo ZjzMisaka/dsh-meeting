@@ -59,7 +59,7 @@ dsh plugin --profile web add dsh-meeting-plugin
 |---|---|---|
 | 音声認識（SenseVoice + Silero VAD） | 約 232 MB | 必須 |
 | 話者分離（3D-Speaker CAM++） | 約 27 MB | 任意 |
-| 再分割（pyannote segmentation-3.0） | 約 6 MB | 任意 |
+| 再分割（pyannote segmentation-3.0 + ONNX Runtime） | 約 116 MB | 任意 |
 | Whisper 精修（whisper.cpp + large-v3-turbo） | 約 570 MB | 任意 |
 
 各行の **ダウンロード** を押すと MB 単位で進捗が表示されます。ダウンロードはエンジン内で動くため、ページを閉じても中断しません。音声認識モデルが無い場合はページ上部に設定からのダウンロードを促す表示が出て、任意モデルが無い場合はその機能だけが隠れます。
@@ -73,7 +73,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1
 # 話者分離を追加（約 27 MB）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithDiarization
 
-# 再分割セグメンテーションを追加（約 6 MB）
+# 再分割セグメンテーションを追加（約 116 MB、ONNX Runtime 込み）
 powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WithSegmentation
 
 # Whisper 精修を追加（約 570 MB）
@@ -153,7 +153,7 @@ meetings/<タイムスタンプ>/
                          speakers.json / translations.json / minutes.md。録音は ../audio.wav を共用
 ```
 
-プラグイン単位の状態は会議ディレクトリの外にあり、既定では `models/` と同じ場所です。`settings.json` はこのマシンのパネル設定、`speakers.json` は会議をまたぐ名前簿（名前のみで声紋は保存しません）。別の場所に置きたいときは環境変数 `DSH_MEETING_DATA` をそのディレクトリに向けてください。エンジンは `--data` として受け取ります。
+プラグイン単位の状態は会議ディレクトリの外にあり、既定では `models/` と同じ場所です。`settings.json` はこのマシンのパネル設定、`speakers.json` は会議をまたぐ名前簿（名前のみで声紋は保存しません）、`ort/` は再分割が使う ONNX Runtime です。別の場所に置きたいときは環境変数 `DSH_MEETING_DATA` をそのディレクトリに向けてください。エンジンは `--data` として受け取ります。
 
 ## 精度と制限
 
@@ -169,7 +169,6 @@ meetings/<タイムスタンプ>/
 
 - **「エンジンが起動していません」と表示され、モデルのダウンロードが `TypeError: Failed to fetch` で失敗する**：エンジンプロセスが落ちていて、ブラウザが `127.0.0.1:41871` に接続できていません。モデル配布元の問題ではありません。プラグインの `logs/` にある当日のログ（`logs/engine-YYYY-MM-DD.log`）を確認してください。ログは日ごとに切り替わり、直近 3 日分だけ残ります。最も多い原因は**ソースディレクトリからのインストール（`link:`）で依存関係が入っていない**ことで、ログに `Cannot find package 'ws'` が出ます。そのディレクトリで `pnpm install --prod` を実行してからプラグインを再起動してください。Release の tarball から入れた場合は発生しません。
 - **GitHub からの tarball ダウンロードがタイムアウトする**：pnpm は DSH プロセスの環境を引き継ぎます。プロキシが必要な環境では、DSH を起動する前に `HTTPS_PROXY` / `HTTP_PROXY` を設定するか、`.npmrc` に `https-proxy` を設定してください。
-- **インストール時に pnpm が `onnxruntime-node` のビルドスクリプトを確認する**：Windows ではこのスクリプトは任意の GPU コンポーネントを取得するだけで、CPU 推論に必要なバイナリはパッケージに含まれています。許可してもスキップしても、録音・文字起こし・再分割は動作します。一度許可すると構成の `pnpm-workspace.yaml` に記録され、以降のインストールでは確認されません。
 - **モデルのダウンロードが失敗・停滞する**：モデルはエンジンが PowerShell 経由（システムプロキシ）で取得します。ブラウザは関与しません。進捗は設定に表示され、失敗理由は `logs/engine-YYYY-MM-DD.log` に書かれます。
 - **長い会議で議事録がタイムアウトする**：議事録は全文を 1 回のモデル呼び出しで作るため、既定の上限は 300 秒です。`DSH_MEETING_MINUTES_TIMEOUT_MS` で延ばせます。画面にはタイムアウトが表示されます。頻発する場合は「議事録の思考」を「高」から「自動／オフ」に下げてください。
 
@@ -178,7 +177,7 @@ meetings/<タイムスタンプ>/
 まとめて実行（`node` と `pnpm` が必要。DSH のランタイムに両方入っています）：
 
 ```powershell
-pnpm test           # tools/run-tests.mjs：アサートする 17 のチェック。models/ やサイドカーが無ければ該当するものはスキップ
+pnpm test           # tools/run-tests.mjs：アサートする 18 のチェック。models/ やサイドカーが無ければ該当するものはスキップ
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check .、コミット前に実行
