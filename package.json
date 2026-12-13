@@ -1,6 +1,6 @@
 {
   "name": "dsh-meeting-plugin",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
   "description": "Meeting capture, live captions overlay, transcript and minutes for DeepSeek Harness",
   "keywords": [
