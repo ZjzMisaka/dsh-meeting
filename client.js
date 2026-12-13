@@ -30,8 +30,9 @@ window.__ModuleLoader__.load({
         recording: '会议录音中',
         start: '开始新会议',
         stop: '停止',
-        copy: '复制',
-        refineNow: '精修本次',
+        copyTranscript: '复制转写',
+        copyMinutes: '复制纪要',
+        refine: '精修',
         transcript: '转写',
         minutes: '纪要',
         refresh: '刷新纪要',
@@ -200,6 +201,36 @@ window.__ModuleLoader__.load({
         reasonNoModel: '未安装 Whisper 模型',
         reasonTooLong: '会议 {minutes} 分钟，超过 {max} 分钟上限',
         reasonFailed: 'Whisper 运行失败',
+        refineHint: '用 Whisper 重新识别并精修屏幕上的这场会议；历史会议同样可用',
+        refineNote: '精修未能开始：{reason}',
+        refineDone: '已精修 {id}',
+        refineDoneCurrent: '已精修',
+        refiningOn: '精修 {id} 中 {n}%',
+        refineAlready: '已有精修任务在进行',
+        refineRecording: '会议进行中，结束后才能精修',
+        refineNoModel: '未安装 Whisper 模型',
+        refineNoAudio: '这场会议没有可用的录音',
+        refineNoCaptions: '没有可精修的字幕',
+        refineNoMeeting: '找不到这场会议',
+        refineFailed: '精修失败',
+        reasonRecording: '录音中，结束后可用',
+        reasonRefining: '精修进行中',
+        reasonDiarizing: '区分说话人进行中',
+        reasonRecutting: '精切进行中',
+        reasonNoWhisper: '未安装 Whisper 模型（设置中下载）',
+        reasonNoDiarization: '未安装说话人模型（设置中下载）',
+        reasonNoSegmentation: '未安装分段模型（设置中下载）',
+        reasonNoCaptions: '还没有字幕',
+        reasonGenerating: '纪要生成中',
+        reasonNoMinutes: '还没有纪要',
+        reasonBusy: '有任务进行中',
+        reasonOffline: '引擎未启动',
+        reasonNoCoreModel: '尚未安装语音识别模型',
+        reasonSelectMeetings: '先选择会议',
+        startBlocked: '后台任务进行中，完成后再开始',
+        startFailed: '无法开始会议：{reason}',
+        deleteFailed: '删除失败：{reason}',
+        dismissNotice: '关闭通知',
       },
       en: {
         title: 'Meeting',
@@ -207,8 +238,9 @@ window.__ModuleLoader__.load({
         recording: 'Recording',
         start: 'New meeting',
         stop: 'Stop',
-        copy: 'Copy',
-        refineNow: 'Refine now',
+        copyTranscript: 'Copy transcript',
+        copyMinutes: 'Copy minutes',
+        refine: 'Refine',
         transcript: 'Transcript',
         minutes: 'Minutes',
         refresh: 'Refresh minutes',
@@ -383,6 +415,36 @@ window.__ModuleLoader__.load({
         reasonNoModel: 'Whisper model not installed',
         reasonTooLong: 'meeting is {minutes} min, over the {max} min limit',
         reasonFailed: 'Whisper failed',
+        refineHint: 'Re-recognise and refine the meeting on screen with Whisper; saved meetings work too',
+        refineNote: 'Refinement did not start: {reason}',
+        refineDone: 'Refined {id}',
+        refineDoneCurrent: 'Refined',
+        refiningOn: 'Refining {id} {n}%',
+        refineAlready: 'a refinement is already running',
+        refineRecording: 'the meeting is still being recorded',
+        refineNoModel: 'Whisper model is not installed',
+        refineNoAudio: 'this meeting has no recording',
+        refineNoCaptions: 'no captions to refine',
+        refineNoMeeting: 'meeting not found',
+        refineFailed: 'refinement failed',
+        reasonRecording: 'recording; available after it stops',
+        reasonRefining: 'refinement is running',
+        reasonDiarizing: 'speaker separation is running',
+        reasonRecutting: 'a re-cut is running',
+        reasonNoWhisper: 'Whisper model is missing (download it in Settings)',
+        reasonNoDiarization: 'speaker model is missing (download it in Settings)',
+        reasonNoSegmentation: 'segmentation model is missing (download it in Settings)',
+        reasonNoCaptions: 'no captions yet',
+        reasonGenerating: 'minutes are being generated',
+        reasonNoMinutes: 'no minutes yet',
+        reasonBusy: 'a job is running',
+        reasonOffline: 'engine is not running',
+        reasonNoCoreModel: 'speech recognition model is missing',
+        reasonSelectMeetings: 'select meetings first',
+        startBlocked: 'a background job is running; wait for it to finish',
+        startFailed: 'could not start the meeting: {reason}',
+        deleteFailed: 'could not delete: {reason}',
+        dismissNotice: 'Dismiss notification',
       },
       ja: {
         title: '会議',
@@ -390,8 +452,9 @@ window.__ModuleLoader__.load({
         recording: '録音中',
         start: '新しい会議',
         stop: '停止',
-        copy: 'コピー',
-        refineNow: '今回を精修',
+        copyTranscript: '文字起こしをコピー',
+        copyMinutes: '議事録をコピー',
+        refine: '精修',
         transcript: '文字起こし',
         minutes: '議事録',
         refresh: '更新',
@@ -563,6 +626,36 @@ window.__ModuleLoader__.load({
         reasonNoModel: 'Whisper モデルが未導入です',
         reasonTooLong: '会議が {minutes} 分で上限 {max} 分を超えています',
         reasonFailed: 'Whisper の実行に失敗しました',
+        refineHint: 'Whisper で画面上の会議を再認識して精修します。保存済みの会議にも使えます',
+        refineNote: '精修を開始できません：{reason}',
+        refineDone: '{id} を精修しました',
+        refineDoneCurrent: '精修しました',
+        refiningOn: '{id} を精修中 {n}%',
+        refineAlready: '精修タスクが実行中です',
+        refineRecording: '会議中です。終了後に精修できます',
+        refineNoModel: 'Whisper モデルが未導入です',
+        refineNoAudio: 'この会議には利用できる録音がありません',
+        refineNoCaptions: '精修する字幕がありません',
+        refineNoMeeting: '会議が見つかりません',
+        refineFailed: '精修に失敗しました',
+        reasonRecording: '録音中。終了後に使えます',
+        reasonRefining: '精修中です',
+        reasonDiarizing: '話者分離中です',
+        reasonRecutting: '再分割中です',
+        reasonNoWhisper: 'Whisper モデルがありません（設定からダウンロード）',
+        reasonNoDiarization: '話者モデルがありません（設定からダウンロード）',
+        reasonNoSegmentation: 'セグメンテーションモデルがありません（設定からダウンロード）',
+        reasonNoCaptions: '字幕はまだありません',
+        reasonGenerating: '議事録を生成中です',
+        reasonNoMinutes: '議事録はまだありません',
+        reasonBusy: 'タスクが実行中です',
+        reasonOffline: 'エンジンが起動していません',
+        reasonNoCoreModel: '音声認識モデルがありません',
+        reasonSelectMeetings: '先に会議を選択してください',
+        startBlocked: 'バックグラウンドタスクの完了後に開始できます',
+        startFailed: '会議を開始できません：{reason}',
+        deleteFailed: '削除できません：{reason}',
+        dismissNotice: '通知を閉じる',
       },
     }
 
@@ -640,11 +733,134 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** POST that also reports the refusal, so a notice can say why it failed. */
+    const postJson = async (path, body) => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body === undefined ? {} : body),
+        })
+        const payload = await response.json().catch(() => ({}))
+        return { ok: response.ok, status: response.status, data: payload }
+      } catch (error) {
+        return { ok: false, status: 0, data: { error: String((error && error.message) || error) } }
+      }
+    }
+
+    /** POST with no body: the recording control routes read the query only. */
+    const postControl = async path => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST' })
+        const payload = await response.json().catch(() => ({}))
+        return { ok: response.ok, status: response.status, data: payload }
+      } catch (error) {
+        return { ok: false, status: 0, data: { error: String((error && error.message) || error) } }
+      }
+    }
+
     function fmtTime(seconds) {
       const m = Math.floor((seconds || 0) / 60)
       const s = Math.floor((seconds || 0) % 60)
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
     }
+
+    // ── notices ──
+    /**
+     * Notice policy. A progress notice lives until its job ends; an error stays
+     * until it is dismissed or its condition changes; everything else fades after
+     * its window. `confirm` never fades: it waits for an answer.
+     */
+    const NOTICE_TTL = {
+      progress: 0,
+      success: 5000,
+      info: 8000,
+      warning: 12000,
+      error: 0,
+      confirm: 0,
+    }
+    /** Event notices carry a serial; condition notices are told apart by what they say. */
+    const noticeSignature = notice => String(notice.signature ?? `${notice.tone}:${notice.text}`)
+    /** The lifetime of one notice in milliseconds; 0 means "until dismissed". */
+    const noticeTtl = notice => {
+      if (typeof notice.ttl === 'number') return notice.ttl
+      return NOTICE_TTL[notice.tone] ?? 0
+    }
+    /** Whether a notice that first appeared at `at` has expired by `now`. */
+    const noticeExpired = (notice, at, now) => {
+      const ttl = noticeTtl(notice)
+      return ttl > 0 && now - at >= ttl
+    }
+
+    /**
+     * Track when each notice first appeared, and which ones the user dismissed.
+     *
+     * The page builds the notices; this hook only decides what is visible, so the
+     * strip itself stays a pure view (the offline render test relies on that).
+     * A condition notice that disappears and comes back starts its timer again,
+     * while a dismissed notice stays hidden until its signature changes.
+     */
+    function useNoticeLifecycle(entries, onScreenId) {
+      const [hidden, setHidden] = React.useState({})
+      const [, tick] = React.useState(0)
+      const seen = React.useRef(null)
+      const present = React.useRef(null)
+      // A host React initialises these; the offline render stub does not.
+      if (!seen.current) seen.current = new Map()
+      if (!present.current) present.current = new Set()
+      const now = Date.now()
+      const visible = []
+      const current = new Set()
+      let expiring = false
+      for (const entry of entries) {
+        // Scoped notices only belong to the meeting on screen; job progress is
+        // built without a meeting id so it stays reachable from any tab.
+        if (entry.meetingId && entry.meetingId !== onScreenId) continue
+        current.add(entry.key)
+        const signature = noticeSignature(entry)
+        const previous = seen.current.get(entry.key)
+        if (!previous || previous.signature !== signature) seen.current.set(entry.key, { signature, at: now })
+        const at = seen.current.get(entry.key).at
+        if (hidden[entry.key] === signature) continue
+        if (noticeExpired(entry, at, now)) continue
+        if (noticeTtl(entry) > 0) expiring = true
+        visible.push(entry)
+      }
+      for (const key of present.current) if (!current.has(key)) seen.current.delete(key)
+      present.current = current
+      React.useEffect(() => {
+        if (!expiring) return undefined
+        const id = setInterval(() => tick(value => value + 1), 500)
+        return () => clearInterval(id)
+      }, [expiring])
+      const dismiss = React.useCallback(entry => {
+        const signature = noticeSignature(entry)
+        setHidden(previous => ({ ...previous, [entry.key]: signature }))
+      }, [])
+      return { notices: visible, dismiss }
+    }
+    // ── /notices ──
+
+    /** The meeting id a directory names: `<id>` or `<id>/recut`. */
+    const meetingKeyOf = dir => {
+      if (!dir) return null
+      const parts = String(dir).split(/[\\/]/).filter(Boolean)
+      const last = parts[parts.length - 1]
+      return last === 'recut' && parts.length > 1 ? `${parts[parts.length - 2]}/recut` : last
+    }
+
+    /** Event notices get a serial, so setting the same text again shows it again. */
+    let noticeSerial = 0
+    const eventNotice = (key, text, tone, options = {}) => ({
+      key,
+      text,
+      tone,
+      meetingId: options.meetingId ?? null,
+      signature: `e${++noticeSerial}`,
+      title: options.title,
+      actions: options.actions,
+      ttl: options.ttl,
+    })
 
     // ── transport ──
     // One shared /state store for the whole page: the microphone keeper and the
@@ -700,6 +916,12 @@ window.__ModuleLoader__.load({
         const value = await response.json()
         // Speaker labels live in the saved transcript, so a new revision invalidates the cache.
         if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
+          engineStore.fullDir = null
+          engineStore.fullCaptions = []
+        }
+        // Refinement rewrites the saved transcript's refined text; the cached full
+        // copy would otherwise keep serving the pre-refine lines on a long meeting.
+        if ((engineStore.state.refineRev ?? 0) !== (value.refineRev ?? 0)) {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }
@@ -1342,24 +1564,29 @@ window.__ModuleLoader__.load({
      * One toolbar/menu button. `size: 'small'` is the speaker-menu variant;
      * `ariaLabel` is for glyph-only labels, where `title` is not announced.
      */
-    const actionButton = (label, onClick, options = {}) =>
-      h(
+    const actionButton = (label, onClick, options = {}) => {
+      // A blocked action keeps its hover title: native `disabled` suppresses the
+      // pointer events some engines need for a tooltip, so the reason is carried
+      // by `aria-disabled` and the button simply does nothing when activated.
+      const blocked = options.disabled === true
+      return h(
         'button',
         {
           key: options.key,
           type: 'button',
-          onClick,
-          disabled: options.disabled === true,
-          title: options.title ?? options.ariaLabel,
+          onClick: blocked ? undefined : onClick,
+          'aria-disabled': blocked ? 'true' : undefined,
+          title: options.reason ?? options.title ?? options.ariaLabel,
           'aria-label': options.ariaLabel,
           style: {
             ...buttonStyle,
             ...(options.size === 'small' ? smallButtonStyle : null),
-            ...(options.disabled === true ? { opacity: 0.5, cursor: 'default' } : {}),
+            ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
           },
         },
         label,
       )
+    }
     const smallButton = (label, onClick, key) => actionButton(label, onClick, { key, size: 'small' })
 
     /** One tab of the page toolbar (transcript / minutes / history). */
@@ -1969,79 +2196,16 @@ window.__ModuleLoader__.load({
       return renderMarkdown(source, onJump)
     }
 
-    /** Saved meetings: open one, or multi-select and delete. */
-    function HistoryPane({
-      t,
-      history,
-      viewing,
-      selected,
-      setSelected,
-      confirming,
-      setConfirming,
-      onOpen,
-      onDelete,
-      onRefresh,
-    }) {
+    /** Saved meetings: the list only; batch actions live in the meeting row. */
+    function HistoryPane({ t, history, viewing, selected, setSelected, onOpen }) {
       if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
       // A re-cut lives inside its original's directory and is reached through the
-      // toolbar pair buttons, so the history needs no filter or extra entry.
+      // action bar's pair buttons, so the history needs no filter or extra entry.
       if (history.length === 0)
         return h('div', { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } }, t('historyEmpty'))
-      const ids = history.map(item => item.id)
-      const picked = ids.filter(id => selected[id])
-      const allPicked = picked.length === ids.length
-      const toggleAll = () => {
-        if (allPicked) {
-          setSelected({})
-          return
-        }
-        const next = {}
-        for (const id of ids) next[id] = true
-        setSelected(next)
-      }
-      const pending = history.filter(item => selected[item.id])
       return h(
         'div',
         null,
-        h(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 10px', flexWrap: 'wrap' } },
-          h(
-            'button',
-            { type: 'button', style: buttonStyle, onClick: toggleAll },
-            allPicked ? t('selectNone') : t('selectAll'),
-          ),
-          h('span', { style: { flex: 1 } }),
-          h('button', { type: 'button', style: buttonStyle, onClick: onRefresh }, t('refreshHistory')),
-          picked.length > 0 && !confirming
-            ? h(
-                'button',
-                { type: 'button', style: buttonStyle, onClick: () => setConfirming(true) },
-                `${t('deleteSelected')} (${picked.length})`,
-              )
-            : null,
-        ),
-        confirming
-          ? h(
-              'div',
-              {
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: 'rgba(248,113,113,.12)',
-                  border: '1px solid rgba(248,113,113,.35)',
-                  marginBottom: 8,
-                },
-              },
-              h('span', { style: { fontSize: 13 } }, t('deleteConfirm', { n: pending.length })),
-              h('span', { style: { flex: 1 } }),
-              h('button', { type: 'button', style: buttonStyle, onClick: onDelete }, t('confirm')),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => setConfirming(false) }, t('cancel')),
-            )
-          : null,
         history.map(item =>
           h(
             'div',
@@ -2217,26 +2381,26 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Whether this tab and meeting offer any per-meeting action at all. */
-    const hasMeetingActions = (tab, captions) => tab !== 'history' && captions.length > 0
-
-    /** Only the actions that belong to the tab on screen. */
+    /**
+     * The per-meeting actions for the tab on screen: fixed slots, fixed order, so
+     * the bar does not reflow between the live meeting and a saved one. An action
+     * that cannot run keeps its slot, disabled, with the reason in its tooltip.
+     */
     function MeetingActions({
       t,
       tab,
       state,
       captions,
-      viewing,
       recording,
       hasRecut,
       supportsDiarize,
       speakerIds,
-      confirmDiarizeDelete,
-      setConfirmDiarizeDelete,
       retranslate,
       retranslateActive,
+      targets,
+      hasMinutes,
       onDiarize,
-      onDeleteDiarization,
+      onAskDeleteDiarization,
       onRefine,
       onRecut,
       onStartRetranslate,
@@ -2245,229 +2409,213 @@ window.__ModuleLoader__.load({
       onRefreshMinutes,
       onCopyMinutes,
     }) {
-      if (!hasMeetingActions(tab, captions)) return null
       const buttons = []
       if (tab === 'transcript') {
-        const busy = state.diarizing || state.refining
-        const canDiarize = !recording && supportsDiarize && !busy
-        const canRefine = !viewing && !recording && !state.refining && state.whisper !== false
-        if (canDiarize) {
+        const diarizeReason = recording
+          ? t('reasonRecording')
+          : !supportsDiarize
+            ? t('reasonNoDiarization')
+            : state.diarizing
+              ? t('reasonDiarizing')
+              : state.refining
+                ? t('reasonRefining')
+                : null
+        buttons.push(
+          actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), onDiarize, {
+            key: 'diarize',
+            disabled: diarizeReason !== null,
+            reason: diarizeReason,
+          }),
+        )
+        // Deleting labels cleans up an existing result; it appears once there is
+        // one, and is not one of the fixed slots.
+        if (!recording && supportsDiarize && speakerIds.length > 0) {
           buttons.push(
-            actionButton(speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'), onDiarize, { key: 'diarize' }),
-          )
-        }
-        if (!recording && supportsDiarize && speakerIds.length > 0 && !state.diarizing) {
-          if (confirmDiarizeDelete) {
-            buttons.push(
-              h('span', { key: 'confirm-label', style: { color: '#f87171', fontSize: 11 } }, t('diarizeDeleteConfirm')),
-            )
-            buttons.push(actionButton(t('confirm'), onDeleteDiarization, { key: 'confirm' }))
-            buttons.push(actionButton(t('cancel'), () => setConfirmDiarizeDelete(false), { key: 'cancel' }))
-          } else {
-            buttons.push(actionButton(t('diarizeDelete'), () => setConfirmDiarizeDelete(true), { key: 'delete' }))
-          }
-        }
-        if (canRefine) buttons.push(actionButton(t('refineNow'), onRefine, { key: 'refine' }))
-        // A re-cut reads the saved recording and writes the meeting's recut/
-        // child, so it only makes sense once the recording has stopped.
-        if (!recording) {
-          buttons.push(
-            actionButton(state.recutting ? t('recutting') : hasRecut ? t('recut') : t('recutCreate'), onRecut, {
-              key: 'recut',
-              disabled: !!state.recutting,
-              title: t('recutHint'),
+            actionButton(t('diarizeDelete'), onAskDeleteDiarization, {
+              key: 'diarizeDelete',
+              disabled: state.diarizing,
+              reason: state.diarizing ? t('reasonDiarizing') : undefined,
             }),
           )
         }
+        const refineReason = recording
+          ? t('reasonRecording')
+          : state.refining
+            ? t('reasonRefining')
+            : state.diarizing
+              ? t('reasonDiarizing')
+              : state.recutting
+                ? t('reasonRecutting')
+                : state.whisper === false
+                  ? t('reasonNoWhisper')
+                  : captions.length === 0
+                    ? t('reasonNoCaptions')
+                    : null
+        buttons.push(
+          actionButton(t('refine'), onRefine, {
+            key: 'refine',
+            disabled: refineReason !== null,
+            reason: refineReason,
+            title: t('refineHint'),
+          }),
+        )
+        // A re-cut reads the saved recording and writes the meeting's recut/
+        // child, so it only makes sense once the recording has stopped.
+        const recutReason = recording
+          ? t('reasonRecording')
+          : state.recutting
+            ? t('reasonRecutting')
+            : state.diarizing
+              ? t('reasonDiarizing')
+              : state.refining
+                ? t('reasonRefining')
+                : null
+        buttons.push(
+          actionButton(state.recutting ? t('recutting') : hasRecut ? t('recut') : t('recutCreate'), onRecut, {
+            key: 'recut',
+            disabled: recutReason !== null,
+            reason: recutReason,
+            title: t('recutHint'),
+          }),
+        )
         // Retranslation is manual by design: it is the only way a finished
         // meeting gains a language added later, or gets a better pass.
-        if (!recording) {
-          buttons.push(
-            actionButton(
-              retranslateActive
-                ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
-                : t('retranslate'),
-              () => void onStartRetranslate(),
-              { key: 'retranslate', disabled: retranslateActive, title: t('retranslateHint') },
-            ),
-          )
-        }
-        buttons.push(actionButton(t('copy'), onCopyTranscript, { key: 'copy' }))
+        const retranslateReason = retranslateActive
+          ? t('retranslateAlready')
+          : recording
+            ? t('reasonRecording')
+            : (targets || []).length === 0
+              ? t('retranslateNoTargets')
+              : null
+        buttons.push(
+          actionButton(
+            retranslateActive
+              ? t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 })
+              : t('retranslate'),
+            () => void onStartRetranslate(),
+            {
+              key: 'retranslate',
+              disabled: retranslateReason !== null,
+              reason: retranslateReason,
+              title: t('retranslateHint'),
+            },
+          ),
+        )
+        buttons.push(
+          actionButton(t('copyTranscript'), onCopyTranscript, {
+            key: 'copyTranscript',
+            disabled: captions.length === 0,
+            reason: captions.length === 0 ? t('reasonNoCaptions') : undefined,
+          }),
+        )
       } else if (tab === 'minutes') {
         buttons.push(
           actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
             key: 'generate',
             disabled: !!state.minutesGenerating,
+            reason: state.minutesGenerating ? t('reasonGenerating') : undefined,
           }),
         )
         buttons.push(actionButton(t('refresh'), onRefreshMinutes, { key: 'refresh' }))
-        buttons.push(actionButton(t('copy'), onCopyMinutes, { key: 'copy' }))
+        buttons.push(
+          actionButton(t('copyMinutes'), onCopyMinutes, {
+            key: 'copyMinutes',
+            disabled: !hasMinutes,
+            reason: !hasMinutes ? t('reasonNoMinutes') : undefined,
+          }),
+        )
       }
-      if (buttons.length === 0) return null
-      return h(React.Fragment, null, ...buttons)
+      return buttons
     }
 
-    /** Progress, warnings and errors: one slim line, only when there is something to say. */
-    function StatusStrip({
-      t,
-      state,
-      recording,
-      tab,
-      speakerNote,
-      recutNote,
-      retranslateNote,
-      minutesHint,
-      failedTranslations,
-      failedDetail,
-      pendingTranslations,
-      missingTranslations,
-      retranslate,
-      retranslateActive,
-      onRetryTranslations,
-      onCancelRetranslate,
-      onStartRetranslate,
-    }) {
-      const busy = state.diarizing || state.refining
-      const minutesTab = tab === 'minutes'
-      const items = []
-      if (state.diarizing) {
-        items.push(
-          h(
-            'span',
-            { key: 'diarizing', style: { color: '#f59e0b' } },
-            state.diarizeProgress && state.diarizeProgress.total > 0
-              ? t('diarizingProgress', {
-                  n: Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100)),
-                })
-              : t('diarizing'),
-          ),
-        )
-      }
-      if (!state.diarizing && state.speakerQuality && state.speakerQuality.rejected) {
-        items.push(h('span', { key: 'rejected', style: { color: '#f87171' } }, t('diarizeRejected')))
-      }
-      if (speakerNote) items.push(h('span', { key: 'note', style: { color: '#f87171' } }, speakerNote))
-      if (state.recutting) {
-        const percent = (state.recutProgress && state.recutProgress.percent) || 0
-        items.push(h('span', { key: 'recut', style: { color: '#38bdf8' } }, t('recutting') + ` ${percent}%`))
-      }
-      if (recutNote) items.push(h('span', { key: 'recut-note', style: { color: '#fbbf24' } }, recutNote))
-      if (state.refining) {
-        items.push(
-          h(
-            'span',
-            { key: 'refining', style: { color: '#38bdf8' } },
-            t('refiningProgress', { n: (state.progress && state.progress.percent) || 0 }),
-          ),
-        )
-      }
-      if (!busy && state.skipped && state.skipped.code !== 'off') {
-        items.push(
-          h(
-            'span',
-            { key: 'skipped', style: { opacity: 0.6 } },
-            t('skipped', { reason: skippedReason(t, state.skipped) }),
-          ),
-        )
-      }
-      if (!recording && failedTranslations > 0) {
-        items.push(
-          h(
-            'span',
-            {
-              key: 'failed',
-              style: { color: '#f87171' },
-              title: failedDetail
-                .map(
-                  item =>
-                    `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`,
-                )
-                .join('\n'),
-            },
-            t('translatingFailed', { n: failedTranslations }),
-          ),
-        )
-        items.push(
-          h(
-            'button',
-            { key: 'retry', type: 'button', style: buttonStyle, onClick: onRetryTranslations },
-            t('retryTranslate'),
-          ),
-        )
-      }
-      if (!recording && pendingTranslations > 0) {
-        items.push(
-          h(
-            'span',
-            { key: 'pending', style: { color: '#fbbf24' } },
-            t('translatingPending', { n: pendingTranslations }),
-          ),
-        )
-      }
-      // Manual retranslation: progress, the remaining gaps, and its failures.
-      if (retranslateActive) {
-        items.push(
-          h(
-            'span',
-            { key: 'retranslate-run', style: { color: '#38bdf8' } },
-            t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 }),
-          ),
-        )
-        items.push(
-          h(
-            'button',
-            { key: 'retranslate-cancel', type: 'button', style: buttonStyle, onClick: onCancelRetranslate },
-            t('retranslateCancel'),
-          ),
-        )
-      }
-      if (!retranslateActive && missingTranslations > 0) {
-        items.push(
-          h(
-            'span',
-            {
-              key: 'missing',
-              style: { color: '#fbbf24' },
-              title: t('retranslateHint'),
-            },
-            t('retranslateMissing', { n: missingTranslations }),
-          ),
-        )
-        if (!recording) {
-          items.push(
-            h(
+    /** One tone's colour and emphasis, shared by every notice. */
+    const NOTICE_STYLE = {
+      progress: { color: '#38bdf8' },
+      success: { color: '#86efac' },
+      info: { color: 'inherit', opacity: 0.65 },
+      warning: { color: '#fbbf24' },
+      error: { color: '#f87171' },
+      confirm: {
+        color: '#f87171',
+        padding: '6px 10px',
+        borderRadius: 8,
+        background: 'rgba(248,113,113,.12)',
+        border: '1px solid rgba(248,113,113,.35)',
+      },
+    }
+
+    /** One notice: text, its notice-scoped actions, and a dismiss control. */
+    function NoticeItem({ t, notice, onDismiss }) {
+      // A progress notice has no ×: it would hide the only cancel. A confirmation
+      // has its own cancel action, so it needs none either.
+      const canDismiss = notice.dismissible !== false && notice.tone !== 'progress' && notice.tone !== 'confirm'
+      return h(
+        'span',
+        {
+          key: notice.key,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            maxWidth: 520,
+            ...NOTICE_STYLE[notice.tone],
+          },
+        },
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' }, title: notice.title }, notice.text),
+        ...(notice.actions || []).map(action =>
+          actionButton(action.label, action.onClick, { key: action.key ?? action.label, size: 'small' }),
+        ),
+        canDismiss
+          ? h(
               'button',
               {
-                key: 'retranslate',
                 type: 'button',
-                style: buttonStyle,
-                onClick: () => void onStartRetranslate(),
+                title: t('dismissNotice'),
+                'aria-label': t('dismissNotice'),
+                onClick: () => onDismiss(notice),
+                style: {
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  fontSize: 14,
+                  lineHeight: 1,
+                  padding: 0,
+                  opacity: 0.7,
+                },
               },
-              t('retranslate'),
-            ),
-          )
-        }
-      }
-      if (!retranslateActive && retranslate && (retranslate.failed || 0) > 0) {
-        items.push(
-          h(
-            'span',
-            {
-              key: 'retranslate-failed',
-              style: { color: '#f87171' },
-              title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
-            },
-            t('retranslateFailed', { n: retranslate.failed }),
-          ),
-        )
-      }
-      if (retranslateNote) {
-        items.push(h('span', { key: 'retranslate-note', style: { color: '#f87171' } }, retranslateNote))
-      }
-      if (minutesTab && minutesHint) {
-        items.push(h('span', { key: 'minutes', style: { color: '#f87171', maxWidth: 420 } }, minutesHint))
-      }
-      if (items.length === 0) return null
+              '×',
+            )
+          : null,
+      )
+    }
+
+    /** The one temporary row: progress, results, warnings, errors, confirmations. */
+    function StatusStrip({ t, notices, onDismiss }) {
+      if (notices.length === 0) return null
+      return h(
+        'div',
+        {
+          role: 'status',
+          'aria-live': 'polite',
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            rowGap: 4,
+            flexWrap: 'wrap',
+            padding: '6px 20px',
+            borderBottom: '1px solid rgba(127,127,127,.12)',
+            background: 'rgba(127,127,127,.04)',
+            fontSize: 12,
+          },
+        },
+        ...notices.map(notice => h(NoticeItem, { key: notice.key, t, notice, onDismiss })),
+      )
+    }
+
+    /** Second row: the meeting on screen, its actions, and the transcript search. */
+    function MeetingActionBar({ context, actions, search }) {
       return h(
         'div',
         {
@@ -2476,31 +2624,86 @@ window.__ModuleLoader__.load({
             alignItems: 'center',
             gap: 8,
             flexWrap: 'wrap',
-            padding: '6px 20px',
+            padding: '8px 20px',
             borderBottom: '1px solid rgba(127,127,127,.12)',
-            background: 'rgba(127,127,127,.04)',
-            fontSize: 12,
+            background: 'rgba(127,127,127,.03)',
           },
         },
-        ...items,
+        ...context,
+        // `actions` is one element (a tab's action component) or an array (the
+        // history batch), so it is rendered as a child rather than spread.
+        context.length > 0 && actions ? divider() : null,
+        actions,
+        h('span', { style: { flex: 1 } }),
+        search,
       )
     }
 
-    /** The page toolbar: identity · tabs · this meeting · global. */
+    /** The transcript search, right-aligned in the meeting row. */
+    function MeetingSearchBox({ t, search, query, occurrences, safeMatchIndex, onSearch, onStep }) {
+      return h(
+        React.Fragment,
+        null,
+        h('input', {
+          type: 'text',
+          value: search,
+          placeholder: t('searchPlaceholder'),
+          onChange: event => onSearch(event.target.value),
+          onKeyDown: event => {
+            if (event.nativeEvent && event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              onStep(event.shiftKey ? -1 : 1)
+            }
+            if (event.key === 'Escape') onSearch('')
+          },
+          style: {
+            width: 220,
+            height: 26,
+            borderRadius: 7,
+            fontSize: 12,
+            padding: '0 8px',
+            background: 'rgba(127,127,127,.10)',
+            color: 'inherit',
+            border: '1px solid rgba(127,127,127,.3)',
+          },
+        }),
+        query
+          ? h(
+              'span',
+              { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
+              occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
+            )
+          : null,
+        query
+          ? actionButton('◀', () => onStep(-1), { key: 'prev', title: t('searchPrev'), ariaLabel: t('searchPrev') })
+          : null,
+        query
+          ? actionButton('▶', () => onStep(1), { key: 'next', title: t('searchNext'), ariaLabel: t('searchNext') })
+          : null,
+        query
+          ? actionButton('×', () => onSearch(''), {
+              key: 'clear',
+              title: t('searchClear'),
+              ariaLabel: t('searchClear'),
+            })
+          : null,
+      )
+    }
+
+    /** Plugin-level row: identity, page tabs, display preference, recorder, settings. */
     function MeetingToolbar({
       t,
       tab,
       onSelectTab,
-      state,
       recording,
       captions,
-      viewing,
-      onBackToCurrent,
-      recutPair,
-      onOpenMeeting,
       showRefined,
       onSetShowRefined,
-      control,
+      onStart,
+      onStop,
+      startReason,
+      stopReason,
       onOpenSettings,
     }) {
       return h(
@@ -2526,29 +2729,6 @@ window.__ModuleLoader__.load({
         }),
         h('span', { style: { fontWeight: 600, fontSize: 15 } }, recording ? t('recording') : t('meetingTitle')),
         h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('segments', { n: captions.length })),
-        viewing
-          ? h(
-              React.Fragment,
-              null,
-              h('span', { style: { fontSize: 12, opacity: 0.75 } }, `${t('viewingHistory')} ${viewing.id}`),
-              h('button', { type: 'button', style: buttonStyle, onClick: onBackToCurrent }, t('backToCurrent')),
-            )
-          : null,
-        recutPair
-          ? h(
-              'button',
-              {
-                type: 'button',
-                style: buttonStyle,
-                title: t('recutHint'),
-                onClick: () => void onOpenMeeting(recutPair.id),
-              },
-              recutPair.label,
-            )
-          : null,
-        recording && state.remoteAudioPort
-          ? h('span', { style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn'))
-          : null,
         divider(),
         pageTabButton({
           label: t('transcript'),
@@ -2571,11 +2751,11 @@ window.__ModuleLoader__.load({
           }),
           t('showRefined'),
         ),
-        viewing
-          ? null
-          : recording
-            ? h('button', { type: 'button', style: buttonStyle, onClick: () => control('stop') }, t('stop'))
-            : h('button', { type: 'button', style: buttonStyle, onClick: () => control('start') }, t('start')),
+        actionButton(t(recording ? 'stop' : 'start'), recording ? onStop : onStart, {
+          key: 'record',
+          disabled: recording ? stopReason !== null : startReason !== null,
+          reason: recording ? stopReason : startReason,
+        }),
         h(
           'button',
           {
@@ -2586,95 +2766,6 @@ window.__ModuleLoader__.load({
           },
           `⚙ ${t('settings')}`,
         ),
-      )
-    }
-
-    /** Second row: the transcript search and the actions for the meeting on screen. */
-    function MeetingSearchRow({
-      t,
-      showSearch,
-      search,
-      query,
-      occurrences,
-      safeMatchIndex,
-      onSearch,
-      onStep,
-      onClear,
-      actions,
-    }) {
-      return h(
-        'div',
-        {
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            padding: '8px 20px',
-            borderBottom: '1px solid rgba(127,127,127,.12)',
-          },
-        },
-        showSearch
-          ? h(
-              React.Fragment,
-              null,
-              h('input', {
-                type: 'text',
-                value: search,
-                placeholder: t('searchPlaceholder'),
-                onChange: event => onSearch(event.target.value),
-                onKeyDown: event => {
-                  if (event.nativeEvent && event.nativeEvent.isComposing) return
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    onStep(event.shiftKey ? -1 : 1)
-                  }
-                  if (event.key === 'Escape') onSearch('')
-                },
-                style: {
-                  width: 240,
-                  height: 26,
-                  borderRadius: 7,
-                  fontSize: 12,
-                  padding: '0 8px',
-                  background: 'rgba(127,127,127,.10)',
-                  color: 'inherit',
-                  border: '1px solid rgba(127,127,127,.3)',
-                },
-              }),
-              query
-                ? h(
-                    'span',
-                    { style: { fontSize: 11, opacity: 0.65, fontVariantNumeric: 'tabular-nums' } },
-                    occurrences.length > 0 ? `${safeMatchIndex + 1}/${occurrences.length}` : t('searchNoMatch'),
-                  )
-                : null,
-              query
-                ? actionButton('◀', () => onStep(-1), {
-                    key: 'prev',
-                    title: t('searchPrev'),
-                    ariaLabel: t('searchPrev'),
-                  })
-                : null,
-              query
-                ? actionButton('▶', () => onStep(1), {
-                    key: 'next',
-                    title: t('searchNext'),
-                    ariaLabel: t('searchNext'),
-                  })
-                : null,
-              query
-                ? actionButton('×', () => onSearch(''), {
-                    key: 'clear',
-                    title: t('searchClear'),
-                    ariaLabel: t('searchClear'),
-                  })
-                : null,
-            )
-          : null,
-        showSearch && actions ? divider() : null,
-        actions,
-        h('span', { style: { flex: 1 } }),
       )
     }
 
@@ -3343,6 +3434,26 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Event notices raised by an action. Condition notices are rebuilt on every
+     * render from `/state`; both streams meet in `useNoticeLifecycle`, which owns
+     * the timers and the dismissals. Keyed, so a repeat replaces its predecessor.
+     */
+    function useNoticeBoard() {
+      const [events, setEvents] = React.useState([])
+      const push = React.useCallback(notice => {
+        setEvents(previous => {
+          const next = previous.filter(item => item.key !== notice.key)
+          next.push(notice)
+          return next.slice(-20)
+        })
+      }, [])
+      const clear = React.useCallback(key => setEvents(previous => previous.filter(item => item.key !== key)), [])
+      // Stable while no event changes: the effects that push notices depend on
+      // `push`/`clear`, not on this wrapper.
+      return React.useMemo(() => ({ events, push, clear }), [events, push, clear])
+    }
+
     /** Engine settings, the derived translation targets, and the one writer. */
     function useSettings() {
       const [settings, setSettings] = React.useState({
@@ -3379,7 +3490,7 @@ window.__ModuleLoader__.load({
     }
 
     /** The saved-meeting book: the list, the one on screen, its selection, loaders. */
-    function useMeetingBook(tab, setTab) {
+    function useMeetingBook(t, tab, setTab, notices) {
       const [history, setHistory] = React.useState(null)
       const [viewing, setViewing] = React.useState(null)
       const [selected, setSelected] = React.useState({})
@@ -3425,14 +3536,34 @@ window.__ModuleLoader__.load({
       const deleteSelected = async () => {
         const ids = Object.keys(selected).filter(id => selected[id])
         if (ids.length === 0) return
-        const result = await postAction('/meetings/delete', { ids })
+        const result = await postJson('/meetings/delete', { ids })
+        if (!result.ok) {
+          const code = String((result.data && result.data.error) || '')
+          const reason = /^stop the /.test(code) ? t('reasonBusy') : code || t('reasonBusy')
+          notices.push(eventNotice('deleteNotice', t('deleteFailed', { reason }), 'error'))
+          setConfirming(false)
+          return
+        }
         setSelected({})
         setConfirming(false)
         // Deleting an original removes its re-cut child too, so a page sitting on
         // that child must not keep showing it.
-        const deleted = new Set((result && result.deleted) || ids)
+        const deleted = new Set(result.data.deleted || ids)
         if (viewing && (deleted.has(viewing.id) || (viewing.recutOf && deleted.has(viewing.recutOf)))) setViewing(null)
         void loadHistory()
+      }
+
+      /** Select every listed meeting, or clear the selection when all are picked. */
+      const toggleAll = () => {
+        const ids = (history || []).map(item => item.id)
+        const picked = ids.filter(id => selected[id])
+        if (picked.length === ids.length) {
+          setSelected({})
+          return
+        }
+        const next = {}
+        for (const id of ids) next[id] = true
+        setSelected(next)
       }
 
       /** Open a saved meeting from the history list. */
@@ -3462,6 +3593,7 @@ window.__ModuleLoader__.load({
         loadHistory,
         loadMeeting,
         openMeeting,
+        toggleAll,
         deleteSelected,
       }
     }
@@ -3477,9 +3609,10 @@ window.__ModuleLoader__.load({
      * `minutesGenerating`, `minutesError` and `minutesRequest`, so the page only
      * has to notice the transitions and pull the finished file.
      */
-    function useMinutes(t, tab, state, viewing, loadMeeting) {
+    function useMinutes(t, tab, state, viewing, loadMeeting, notices) {
       const [minutes, setMinutes] = React.useState(null)
-      const [minutesHint, setMinutesHint] = React.useState('')
+      const pushNotice = notices.push
+      const clearNotice = notices.clear
       /**
        * The manual request in flight: `at` is the click time, `before` the text
        * already on screen, `seen` whether the engine has reported generating.
@@ -3501,8 +3634,9 @@ window.__ModuleLoader__.load({
       }, [viewing, loadMeeting, loadMinutes])
 
       const requestMinutes = React.useCallback(async () => {
-        setMinutesHint('')
+        clearNotice('minutesHint')
         const before = viewing ? viewing.minutes : minutes
+        const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/minutes/generate`, {
             method: 'POST',
@@ -3519,14 +3653,14 @@ window.__ModuleLoader__.load({
             try {
               detail = (await response.json()).error || ''
             } catch {}
-            setMinutesHint(detail || 'HTTP ' + response.status)
+            pushNotice(eventNotice('minutesHint', detail || 'HTTP ' + response.status, 'error', { meetingId }))
             return
           }
           setPending({ at: Date.now(), before, seen: false })
         } catch (error) {
-          setMinutesHint(String((error && error.message) || error))
+          pushNotice(eventNotice('minutesHint', String((error && error.message) || error), 'error', { meetingId }))
         }
-      }, [viewing, minutes])
+      }, [viewing, minutes, state.dir, pushNotice, clearNotice])
 
       const copyMinutes = () => {
         const source = viewing ? viewing.minutes : minutes
@@ -3539,7 +3673,11 @@ window.__ModuleLoader__.load({
         if (!pending) return
         const error = state.minutesError
         if (error && (error.at ?? 0) >= pending.at) {
-          setMinutesHint(t('minutesFailed'))
+          pushNotice(
+            eventNotice('minutesHint', t('minutesFailed'), 'error', {
+              meetingId: viewing ? viewing.id : meetingKeyOf(state.dir),
+            }),
+          )
           setPending(null)
           return
         }
@@ -3550,19 +3688,34 @@ window.__ModuleLoader__.load({
         const source = viewing ? viewing.minutes : minutes
         if (pending.seen || (source !== null && source !== pending.before)) {
           setPending(null)
+          clearNotice('minutesHint')
           refreshMinutes()
         }
-      }, [state.minutesGenerating, state.minutesError, pending, minutes, viewing, refreshMinutes])
+      }, [
+        state.minutesGenerating,
+        state.minutesError,
+        pending,
+        minutes,
+        viewing,
+        state.dir,
+        refreshMinutes,
+        pushNotice,
+        clearNotice,
+      ])
 
       // A bounded wait from the click: the poll normally ends the request first.
       React.useEffect(() => {
         if (pendingAt === null) return undefined
         const id = setTimeout(() => {
-          setMinutesHint(t('minutesTimeout'))
+          pushNotice(
+            eventNotice('minutesHint', t('minutesTimeout'), 'error', {
+              meetingId: viewing ? viewing.id : meetingKeyOf(state.dir),
+            }),
+          )
           setPending(null)
         }, MINUTES_TIMEOUT_MS)
         return () => clearTimeout(id)
-      }, [pendingAt])
+      }, [pendingAt, viewing, state.dir, t, pushNotice])
 
       // A viewed meeting keeps refreshing while the engine generates its minutes.
       React.useEffect(() => {
@@ -3585,16 +3738,17 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id)
       }, [tab, loadMinutes])
 
-      return { minutes, minutesHint, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
+      return { minutes, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
     }
 
     /** Speaker names, the speaker menu, and every way of rewriting a speaker. */
-    function useSpeakers(t, viewing, loadMeeting) {
+    function useSpeakers(t, viewing, loadMeeting, notices, state) {
       const [nameBook, setNameBook] = React.useState([])
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
-      const [speakerNote, setSpeakerNote] = React.useState('')
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+      const pushNotice = notices.push
+      const clearNotice = notices.clear
 
       const loadRegistry = React.useCallback(async () => {
         const value = await getJson('/speakers/registry')
@@ -3655,7 +3809,8 @@ window.__ModuleLoader__.load({
       const diarizeNow = async () => {
         setConfirmDiarizeDelete(false)
         setSpeakerMenu(null)
-        setSpeakerNote('')
+        clearNotice('speakerNotice')
+        const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
         try {
           const response = await fetch(`http://127.0.0.1:${PORT}/diarize`, {
             method: 'POST',
@@ -3667,13 +3822,18 @@ window.__ModuleLoader__.load({
             try {
               code = (await response.json()).error || ''
             } catch {}
-            if (code === 'diarization-model-missing') setSpeakerNote(t('diarizeNoModel'))
+            if (code === 'diarization-model-missing') {
+              pushNotice(eventNotice('speakerNotice', t('diarizeNoModel'), 'warning', { meetingId }))
+            }
             // The engine still answers with a sentence here; accept a code too.
-            else if (code === 'meeting-recording' || code === 'stop the meeting first') setSpeakerNote(t('stop'))
-            else setSpeakerNote(t('diarizeFailed'))
+            else if (code === 'meeting-recording' || code === 'stop the meeting first') {
+              pushNotice(eventNotice('speakerNotice', t('reasonRecording'), 'warning', { meetingId }))
+            } else {
+              pushNotice(eventNotice('speakerNotice', t('diarizeFailed'), 'error', { meetingId }))
+            }
           }
         } catch {
-          setSpeakerNote(t('diarizeFailed'))
+          pushNotice(eventNotice('speakerNotice', t('diarizeFailed'), 'error', { meetingId }))
         }
       }
 
@@ -3708,7 +3868,6 @@ window.__ModuleLoader__.load({
         setSpeakerMenu,
         renaming,
         setRenaming,
-        speakerNote,
         confirmDiarizeDelete,
         setConfirmDiarizeDelete,
         removeName,
@@ -3724,10 +3883,77 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Engine jobs the page only starts, cancels or retries: minutes, re-cut, retranslate. */
-    function useJobs(t, viewing, loadMeeting, loadHistory, targets) {
-      const [recutNote, setRecutNote] = React.useState('')
-      const [retranslateNote, setRetranslateNote] = React.useState('')
+    /** A manual refine may run this long before the page stops waiting for it. */
+    const REFINE_TIMEOUT_MS = 60 * 60 * 1000
+
+    /** Engine jobs the page only starts, cancels or retries: refine, re-cut, retranslate. */
+    function useJobs(t, viewing, loadMeeting, loadHistory, targets, state, notices) {
+      const [refinePending, setRefinePending] = React.useState(null)
+      const refinePendingAt = refinePending ? refinePending.at : null
+      const refinePendingId = refinePending ? refinePending.id : null
+      const pushNotice = notices.push
+      const clearNotice = notices.clear
+      const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
+
+      /** Engine error codes, said in the page's language. */
+      const refineErrorText = code =>
+        ({
+          'already-refining': t('refineAlready'),
+          'already-diarizing': t('reasonDiarizing'),
+          'already-recutting': t('reasonRecutting'),
+          'meeting-recording': t('refineRecording'),
+          'whisper-missing': t('refineNoModel'),
+          'no-meeting': t('refineNoCaptions'),
+          'no-audio': t('refineNoAudio'),
+          'no-such-meeting': t('refineNoMeeting'),
+        })[code] ?? String(code || 'engine error')
+
+      /** Refine the meeting on screen; a saved meeting is named by its id. */
+      const refineNow = async () => {
+        clearNotice('refineNotice')
+        const target = viewing ? viewing.id : null
+        const result = await postJson('/refine', target ? { id: target } : {})
+        if (!result.ok) {
+          pushNotice(
+            eventNotice('refineNotice', t('refineNote', { reason: refineErrorText(result.data.error) }), 'error', {
+              meetingId: target,
+            }),
+          )
+          return
+        }
+        setRefinePending({ id: target, revAt: state.refineRev ?? 0, at: Date.now() })
+      }
+
+      // The engine bumps refineRev when the pass ends, whether it wrote text or
+      // failed, so the page follows the job instead of guessing from `refining`.
+      React.useEffect(() => {
+        if (!refinePending) return
+        if ((state.refineRev ?? 0) <= refinePending.revAt) return
+        const target = refinePending.id
+        const skipped = state.skipped
+        const failed = skipped && skipped.code === 'failed' && (!target || meetingKeyOf(skipped.dir) === target)
+        setRefinePending(null)
+        // A failed pass is already reported by the `skipped` condition notice;
+        // pushing a second error here would say the same thing twice.
+        if (failed) return
+        pushNotice(
+          eventNotice('refineNotice', target ? t('refineDone', { id: target }) : t('refineDoneCurrent'), 'success', {
+            meetingId: target,
+          }),
+        )
+        if (target) void loadMeeting(target)
+        void loadHistory()
+      }, [state.refineRev, state.refining, state.skipped, refinePending, loadMeeting, loadHistory, t, pushNotice])
+
+      // A page that outlives a wedged job must not keep a pending refine forever.
+      React.useEffect(() => {
+        if (refinePendingAt === null) return undefined
+        const id = setTimeout(() => {
+          setRefinePending(null)
+          pushNotice(eventNotice('refineNotice', t('refineFailed'), 'error', { meetingId: refinePendingId }))
+        }, REFINE_TIMEOUT_MS)
+        return () => clearTimeout(id)
+      }, [refinePendingAt, refinePendingId, t, pushNotice])
 
       /** Clears the failure list and retries the captions it lists. */
       const retryTranslations = () => {
@@ -3736,9 +3962,7 @@ window.__ModuleLoader__.load({
           .catch(() => {})
       }
 
-      const refineNow = () => fetch(`http://127.0.0.1:${PORT}/refine`, { method: 'POST' }).catch(() => {})
-
-      /** Engine error codes, said in the page's language. */
+      /** Engine error codes for a retranslation, said in the page's language. */
       const retranslateErrorText = code =>
         ({
           'meeting-recording': t('retranslateRecording'),
@@ -3753,26 +3977,21 @@ window.__ModuleLoader__.load({
        * translation; nothing about it is automatic.
        */
       const startRetranslate = async () => {
-        setRetranslateNote('')
-        try {
-          const body = viewing ? { id: viewing.id, langs: targets } : { langs: targets }
-          const response = await fetch(`http://127.0.0.1:${PORT}/translate/retranslate/start`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-          if (!response.ok) {
-            let code = ''
-            try {
-              code = (await response.json()).error || ''
-            } catch {}
-            setRetranslateNote(t('retranslateNote', { reason: retranslateErrorText(code) }))
-            return
-          }
-          engineRefreshSoon()
-        } catch (error) {
-          setRetranslateNote(t('retranslateNote', { reason: String((error && error.message) || error) }))
+        clearNotice('retranslateNote')
+        const body = viewing ? { id: viewing.id, langs: targets } : { langs: targets }
+        const result = await postJson('/translate/retranslate/start', body)
+        if (!result.ok) {
+          pushNotice(
+            eventNotice(
+              'retranslateNote',
+              t('retranslateNote', { reason: retranslateErrorText(result.data.error) }),
+              'warning',
+              { meetingId },
+            ),
+          )
+          return
         }
+        engineRefreshSoon()
       }
 
       const cancelRetranslate = () => {
@@ -3789,39 +4008,33 @@ window.__ModuleLoader__.load({
        * (progress arrives through /state) and then jumps to the new meeting.
        */
       const recutNow = async () => {
-        setRecutNote('')
-        try {
-          const response = await fetch(`http://127.0.0.1:${PORT}/recut`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
-          })
-          // A refused re-cut carries the reason in the body, so a non-2xx answer
-          // is reported as a failure rather than parsed as a success.
-          if (!response.ok) {
-            setRecutNote(t('recutFailed'))
-            return
-          }
-          const payload = await response.json().catch(() => ({}))
-          if (payload.available === false) {
-            const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
-            setRecutNote(t(why[payload.reason] ?? 'recutNoModel'))
-            return
-          }
-          if (!payload.id) {
-            setRecutNote(t('recutFailed'))
-            return
-          }
-          setRecutNote(t('recutDone', { id: payload.id }))
-          void loadHistory()
-          // Show the result rather than leaving the user to find it in history.
-          void loadMeeting(payload.id)
-        } catch {
-          setRecutNote(t('recutFailed'))
+        clearNotice('recutNote')
+        const result = await postJson('/recut', viewing ? { id: viewing.id } : {})
+        // A refused re-cut carries the reason in the body, so a non-2xx answer
+        // is reported as a failure rather than parsed as a success.
+        if (!result.ok) {
+          pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
+          return
         }
+        const payload = result.data
+        if (payload.available === false) {
+          const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
+          pushNotice(eventNotice('recutNote', t(why[payload.reason] ?? 'recutNoModel'), 'warning', { meetingId }))
+          return
+        }
+        if (!payload.id) {
+          pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
+          return
+        }
+        // The page jumps to the new meeting, so the success note is not scoped to
+        // the original or it would be filtered out before it could be read.
+        pushNotice(eventNotice('recutNote', t('recutDone', { id: payload.id }), 'success'))
+        void loadHistory()
+        // Show the result rather than leaving the user to find it in history.
+        void loadMeeting(payload.id)
       }
 
-      return { recutNote, retranslateNote, retryTranslations, refineNow, startRetranslate, cancelRetranslate, recutNow }
+      return { retryTranslations, refineNow, startRetranslate, cancelRetranslate, recutNow }
     }
 
     /** Transcript search, playback, refined rows, and the scroll that follows them. */
@@ -4029,12 +4242,13 @@ window.__ModuleLoader__.load({
      */
     function useMeetingSession(t, state) {
       const [tab, setTab] = React.useState('transcript')
-      const book = useMeetingBook(tab, setTab)
+      const noticeBoard = useNoticeBoard()
+      const book = useMeetingBook(t, tab, setTab, noticeBoard)
       const config = useSettings()
       const captions = book.viewing ? book.viewing.captions : state.captions || []
-      const speakers = useSpeakers(t, book.viewing, book.loadMeeting)
-      const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting)
-      const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets)
+      const speakers = useSpeakers(t, book.viewing, book.loadMeeting, noticeBoard, state)
+      const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting, noticeBoard)
+      const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets, state, noticeBoard)
       const view = useTranscriptView(t, tab, state, book.viewing, captions, setTab)
       const panel = usePanel(t, state)
 
@@ -4042,11 +4256,12 @@ window.__ModuleLoader__.load({
       const recording = state.status === 'recording'
       // A re-cut is a subdirectory of its original and is addressed as
       // `<original>/recut`, so the pair is a switch between two meeting ids.
-      const currentMeetingId = book.viewing
-        ? book.viewing.id
-        : state.dir
-          ? String(state.dir).split(/[\\/]/).pop()
-          : null
+      const currentMeetingId = book.viewing ? book.viewing.id : meetingKeyOf(state.dir)
+      const onScreenId = currentMeetingId
+      const liveId = meetingKeyOf(state.dir)
+      // Whether the panel is showing the live meeting (no saved meeting is open,
+      // or the open one is the live one), which is what the live counters describe.
+      const onLiveMeeting = !book.viewing || book.viewing.id === liveId
       // A viewed meeting carries its own pair ids; the live one is read from the
       // history summary (loaded when the page mounts and refreshed on that tab).
       const currentSummary = book.viewing || (book.history || []).find(meeting => meeting.id === currentMeetingId)
@@ -4126,6 +4341,44 @@ window.__ModuleLoader__.load({
             ? translation.missing
             : countMissing(captions)
 
+      // ── recording control (plugin-level, works whatever is on screen) ──
+      const startMeeting = async () => {
+        noticeBoard.clear('startNotice')
+        const result = await postControl('/start')
+        if (!result.ok) {
+          const code = String((result.data && result.data.error) || '')
+          const reason =
+            code === 'models-missing'
+              ? t('reasonNoCoreModel')
+              : code === 'refining'
+                ? t('reasonRefining')
+                : code === 'diarizing'
+                  ? t('reasonDiarizing')
+                  : code || t('reasonOffline')
+          noticeBoard.push(eventNotice('startNotice', t('startFailed', { reason }), 'error'))
+          return
+        }
+        // A new recording is the live meeting now: leave the saved-meeting view and
+        // show it, which is what "start" means from the history tab.
+        book.setViewing(null)
+        setTab('transcript')
+      }
+      const stopMeeting = () => {
+        noticeBoard.clear('startNotice')
+        void control('stop')
+      }
+      const startReason =
+        state.status === 'offline'
+          ? t('reasonOffline')
+          : state.models && state.models.core === false
+            ? t('reasonNoCoreModel')
+            : state.refining
+              ? t('reasonRefining')
+              : state.diarizing
+                ? t('reasonDiarizing')
+                : null
+      const stopReason = state.status === 'offline' ? t('reasonOffline') : null
+
       // A retranslation of a viewed meeting writes that meeting's own file, so the
       // page follows the job instead of waiting for the next manual refresh.
       React.useEffect(() => {
@@ -4138,6 +4391,169 @@ window.__ModuleLoader__.load({
         book.viewing && book.viewing.id,
         book.loadMeeting,
       ])
+
+      // A speaker pass on a viewed meeting writes that meeting's transcript; the
+      // engine bumps diarizationRev, which is the page's cue to read it again.
+      const lastDiarizationRev = React.useRef(state.diarizationRev ?? 0)
+      React.useEffect(() => {
+        const rev = state.diarizationRev ?? 0
+        if (rev === lastDiarizationRev.current) return
+        lastDiarizationRev.current = rev
+        if (book.viewing) void book.loadMeeting(book.viewing.id)
+        void book.loadHistory()
+      }, [state.diarizationRev, book.viewing, book.loadMeeting, book.loadHistory])
+
+      // A confirmation belongs to the screen that raised it; navigating away is
+      // the same as cancelling, so it cannot delete something no longer shown.
+      React.useEffect(() => {
+        book.setConfirming(false)
+        speakers.setConfirmDiarizeDelete(false)
+      }, [tab, onScreenId])
+
+      // ── notices: jobs in progress, conditions, events, confirmations ──
+      const entries = []
+      const diarizeId = meetingKeyOf(state.diarizeDir)
+      const refineId = meetingKeyOf(state.refineDir)
+      const retranslateId = retranslate ? retranslate.meetingId || meetingKeyOf(retranslate.dir) : null
+      if (state.diarizing) {
+        const percent =
+          state.diarizeProgress && state.diarizeProgress.total > 0
+            ? Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100))
+            : null
+        entries.push({
+          key: 'diarizing',
+          tone: 'progress',
+          text:
+            (percent === null ? t('diarizing') : t('diarizingProgress', { n: percent })) +
+            (diarizeId && diarizeId !== onScreenId ? ` · ${diarizeId}` : ''),
+        })
+      }
+      if (
+        !state.diarizing &&
+        state.speakerQuality &&
+        state.speakerQuality.rejected &&
+        (!diarizeId || diarizeId === onScreenId)
+      ) {
+        entries.push({
+          key: 'rejected',
+          tone: 'warning',
+          text: t('diarizeRejected'),
+          signature: `rejected:${state.diarizeRev ?? 0}:${diarizeId || ''}:${JSON.stringify(state.speakerQuality)}`,
+        })
+      }
+      if (state.recutting) {
+        const percent = (state.recutProgress && state.recutProgress.percent) || 0
+        entries.push({ key: 'recutting', tone: 'progress', text: `${t('recutting')} ${percent}%` })
+      }
+      if (state.refining) {
+        const percent = (state.progress && state.progress.percent) || 0
+        entries.push({
+          key: 'refining',
+          tone: 'progress',
+          text:
+            refineId && refineId !== onScreenId
+              ? t('refiningOn', { id: refineId, n: percent })
+              : t('refiningProgress', { n: percent }),
+        })
+      }
+      const skipped = state.skipped && state.skipped.code !== 'off' ? state.skipped : null
+      if (skipped && (!skipped.dir || meetingKeyOf(skipped.dir) === onScreenId)) {
+        entries.push({
+          key: 'skipped',
+          tone: skipped.code === 'failed' ? 'error' : 'info',
+          text: t('skipped', { reason: skippedReason(t, skipped) }),
+          signature: `skipped:${skipped.code}:${skipped.minutes ?? ''}:${skipped.max ?? ''}:${skipped.dir ?? ''}:${state.refineRev ?? 0}`,
+        })
+      }
+      if (!recording && onLiveMeeting && failedTranslations > 0) {
+        entries.push({
+          key: 'failedTranslations',
+          tone: 'error',
+          text: t('translatingFailed', { n: failedTranslations }),
+          title: failedDetail
+            .map(
+              item =>
+                `${item.id}${item.langs && item.langs.length ? ` (${item.langs.join('/')})` : ''}: ${item.reason || ''}`,
+            )
+            .join('\n'),
+          actions: [{ label: t('retryTranslate'), onClick: jobs.retryTranslations }],
+          signature: `failed-translations:${failedTranslations}:${translation.retry ?? 0}:${onScreenId || ''}`,
+        })
+      }
+      if (!recording && onLiveMeeting && pendingTranslations > 0) {
+        entries.push({
+          key: 'pendingTranslations',
+          tone: 'progress',
+          text: t('translatingPending', { n: pendingTranslations }),
+        })
+      }
+      if (retranslateActive) {
+        entries.push({
+          key: 'retranslateRunning',
+          tone: 'progress',
+          text:
+            t('retranslateRunning', { done: retranslate.done || 0, total: retranslate.total || 0 }) +
+            (retranslateId && retranslateId !== onScreenId ? ` · ${retranslateId}` : ''),
+          actions: [{ label: t('retranslateCancel'), onClick: jobs.cancelRetranslate }],
+        })
+      }
+      if (!retranslateActive && missingTranslations > 0) {
+        entries.push({
+          key: 'missingTranslations',
+          tone: 'info',
+          text: t('retranslateMissing', { n: missingTranslations }),
+          signature: `missing-translations:${missingTranslations}:${onScreenId || ''}`,
+        })
+      }
+      if (
+        !retranslateActive &&
+        retranslate &&
+        (retranslate.failed || 0) > 0 &&
+        (!retranslateId || retranslateId === onScreenId)
+      ) {
+        entries.push({
+          key: 'retranslateFailed',
+          tone: 'error',
+          text: t('retranslateFailed', { n: retranslate.failed }),
+          title: (retranslate.failedItems || []).map(item => `${item.id}: ${item.reason || ''}`).join('\n'),
+          signature: `retranslate-failed:${retranslate.failed}:${retranslate.rev}`,
+        })
+      }
+      // Event notices are scoped by their meeting; the minutes failure belongs to
+      // the minutes tab, which is where it can be acted on.
+      for (const event of noticeBoard.events) {
+        if (event.key === 'minutesHint' && tab !== 'minutes') continue
+        if (event.meetingId && event.meetingId !== onScreenId) continue
+        entries.push(event)
+      }
+      const pickedCount = Object.keys(book.selected).filter(id => book.selected[id]).length
+      if (book.confirming && pickedCount > 0) {
+        entries.push({
+          key: 'confirmDeleteMeetings',
+          tone: 'confirm',
+          text: t('deleteConfirm', { n: pickedCount }),
+          actions: [
+            { label: t('confirm'), onClick: () => void book.deleteSelected() },
+            { label: t('cancel'), onClick: () => book.setConfirming(false) },
+          ],
+          signature: `confirm-delete:${pickedCount}`,
+        })
+      }
+      if (speakers.confirmDiarizeDelete) {
+        entries.push({
+          key: 'confirmDiarizeDelete',
+          tone: 'confirm',
+          text: t('diarizeDeleteConfirm'),
+          actions: [
+            { label: t('confirm'), onClick: () => void speakers.deleteDiarization() },
+            { label: t('cancel'), onClick: () => speakers.setConfirmDiarizeDelete(false) },
+          ],
+          signature: 'confirm-diarize-delete',
+        })
+      }
+      const noticeView = useNoticeLifecycle(entries, onScreenId)
+      const minutesText = book.viewing ? book.viewing.minutes : minutes.minutes
+      const hasMinutes = Boolean(minutesText && String(minutesText).trim())
 
       return {
         tab,
@@ -4157,6 +4573,13 @@ window.__ModuleLoader__.load({
         retranslate,
         retranslateActive,
         missingTranslations,
+        startMeeting,
+        stopMeeting,
+        startReason,
+        stopReason,
+        notices: noticeView.notices,
+        dismissNotice: noticeView.dismiss,
+        hasMinutes,
         book,
         config,
         minutes,
@@ -4185,12 +4608,15 @@ window.__ModuleLoader__.load({
         speakerCountText,
         supportsDiarize,
         modelInstalled,
-        failedTranslations,
-        failedDetail,
-        pendingTranslations,
         retranslate,
         retranslateActive,
-        missingTranslations,
+        startMeeting,
+        stopMeeting,
+        startReason,
+        stopReason,
+        notices,
+        dismissNotice,
+        hasMinutes,
         book,
         config,
         minutes,
@@ -4207,31 +4633,85 @@ window.__ModuleLoader__.load({
         if (node && tab === 'transcript' && !view.query) node.scrollTop = node.scrollHeight
       }, [captions.length, tab])
 
-      const showActions = hasMeetingActions(tab, captions)
-      const meetingButtons = showActions
-        ? h(MeetingActions, {
+      // The meeting row exists only when it has an object: a meeting to act on, or
+      // a history list to manage. The first row already carries the start button.
+      const rowVisible =
+        tab === 'history' ? (book.history?.length ?? 0) > 0 : Boolean(book.viewing) || captions.length > 0
+      const pickedCount = Object.keys(book.selected).filter(id => book.selected[id]).length
+      const historyCount = (book.history || []).length
+      const context = []
+      if (book.viewing) {
+        context.push(
+          h(
+            'span',
+            { key: 'viewing', style: { fontSize: 12, opacity: 0.75 } },
+            `${t('viewingHistory')} ${book.viewing.id}`,
+          ),
+        )
+        context.push(actionButton(t('backToCurrent'), () => book.setViewing(null), { key: 'backToCurrent' }))
+      }
+      if (recutPair) {
+        context.push(
+          actionButton(recutPair.label, () => void book.loadMeeting(recutPair.id), {
+            key: 'recutPair',
+            title: t('recutHint'),
+          }),
+        )
+      }
+      if (recording && state.remoteAudioPort) {
+        context.push(h('span', { key: 'remote', style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn')))
+      }
+      const actions =
+        tab === 'transcript' || tab === 'minutes'
+          ? h(MeetingActions, {
+              t,
+              tab,
+              state,
+              captions,
+              recording,
+              hasRecut,
+              supportsDiarize,
+              speakerIds,
+              retranslate,
+              retranslateActive,
+              targets: config.targets,
+              hasMinutes,
+              onDiarize: speakers.diarizeNow,
+              onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
+              onRefine: jobs.refineNow,
+              onRecut: jobs.recutNow,
+              onStartRetranslate: jobs.startRetranslate,
+              onCopyTranscript: view.copyTranscript,
+              onRequestMinutes: minutes.requestMinutes,
+              onRefreshMinutes: minutes.refreshMinutes,
+              onCopyMinutes: minutes.copyMinutes,
+            })
+          : [
+              actionButton(
+                historyCount > 0 && pickedCount === historyCount ? t('selectNone') : t('selectAll'),
+                book.toggleAll,
+                { key: 'selectAll' },
+              ),
+              actionButton(t('refreshHistory'), () => void book.loadHistory(), { key: 'refreshHistory' }),
+              actionButton(
+                `${t('deleteSelected')}${pickedCount > 0 ? ` (${pickedCount})` : ''}`,
+                () => book.setConfirming(true),
+                {
+                  key: 'deleteSelected',
+                  disabled: pickedCount === 0,
+                  reason: pickedCount === 0 ? t('reasonSelectMeetings') : undefined,
+                },
+              ),
+            ]
+      const search = view.showSearch
+        ? h(MeetingSearchBox, {
             t,
-            tab,
-            state,
-            captions,
-            viewing: book.viewing,
-            recording,
-            hasRecut,
-            supportsDiarize,
-            speakerIds,
-            confirmDiarizeDelete: speakers.confirmDiarizeDelete,
-            setConfirmDiarizeDelete: speakers.setConfirmDiarizeDelete,
-            retranslate,
-            retranslateActive,
-            onDiarize: speakers.diarizeNow,
-            onDeleteDiarization: speakers.deleteDiarization,
-            onRefine: jobs.refineNow,
-            onRecut: jobs.recutNow,
-            onStartRetranslate: jobs.startRetranslate,
-            onCopyTranscript: view.copyTranscript,
-            onRequestMinutes: minutes.requestMinutes,
-            onRefreshMinutes: minutes.refreshMinutes,
-            onCopyMinutes: minutes.copyMinutes,
+            search: view.search,
+            query: view.query,
+            occurrences: view.occurrences,
+            safeMatchIndex: view.safeMatchIndex,
+            onSearch: view.updateSearch,
+            onStep: view.stepMatch,
           })
         : null
 
@@ -4242,52 +4722,19 @@ window.__ModuleLoader__.load({
           t,
           tab,
           onSelectTab: setTab,
-          state,
           recording,
           captions,
-          viewing: book.viewing,
-          onBackToCurrent: () => book.setViewing(null),
-          recutPair,
-          onOpenMeeting: book.loadMeeting,
           showRefined: view.showRefined,
           onSetShowRefined: view.setShowRefined,
-          control,
+          onStart: startMeeting,
+          onStop: stopMeeting,
+          startReason,
+          stopReason,
           onOpenSettings: () => panel.setShowSettings(true),
         }),
-        // Second row: what you can do with the meeting on screen (search + actions).
-        view.showSearch || showActions
-          ? h(MeetingSearchRow, {
-              t,
-              showSearch: view.showSearch,
-              search: view.search,
-              query: view.query,
-              occurrences: view.occurrences,
-              safeMatchIndex: view.safeMatchIndex,
-              onSearch: view.updateSearch,
-              onStep: view.stepMatch,
-              onClear: () => view.updateSearch(''),
-              actions: meetingButtons,
-            })
-          : null,
-        h(StatusStrip, {
-          t,
-          state,
-          recording,
-          tab,
-          speakerNote: speakers.speakerNote,
-          recutNote: jobs.recutNote,
-          retranslateNote: jobs.retranslateNote,
-          minutesHint: minutes.minutesHint,
-          failedTranslations,
-          failedDetail,
-          pendingTranslations,
-          missingTranslations,
-          retranslate,
-          retranslateActive,
-          onRetryTranslations: jobs.retryTranslations,
-          onCancelRetranslate: jobs.cancelRetranslate,
-          onStartRetranslate: jobs.startRetranslate,
-        }),
+        // Second row: the object this tab works on, its actions, and the search.
+        rowVisible ? h(MeetingActionBar, { context, actions, search }) : null,
+        h(StatusStrip, { t, notices, onDismiss: dismissNotice }),
         state.models && !modelInstalled('core')
           ? h(
               'div',
@@ -4354,11 +4801,7 @@ window.__ModuleLoader__.load({
                   viewing: book.viewing,
                   selected: book.selected,
                   setSelected: book.setSelected,
-                  confirming: book.confirming,
-                  setConfirming: book.setConfirming,
                   onOpen: book.openMeeting,
-                  onDelete: book.deleteSelected,
-                  onRefresh: book.loadHistory,
                 }),
         ),
         panel.showSettings

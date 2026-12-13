@@ -19,11 +19,29 @@ export const recordingRoutes = [
     method: 'POST',
     pattern: '/refine',
     handler: (ctx, req, res) => {
-      if (ctx.state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
-      if (!whisperAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'whisper-missing' })
-      if (!ctx.state.dir || ctx.state.captions.length === 0) return sendJson(req, res, 400, { error: 'no-meeting' })
-      void ctx.capture.runWhisperRefine(ctx.state.dir, ctx.state.captions)
-      return sendJson(req, res, 202, { started: true })
+      readJsonBody(req, res, payload => {
+        const { state } = ctx
+        if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (state.recutting) return sendJson(req, res, 409, { error: 'already-recutting' })
+        // A recording owns the microphone and the CPU; a heavy Whisper pass
+        // alongside it would degrade the live captions and the meeting's state.
+        if (state.status === 'recording') return sendJson(req, res, 409, { error: 'meeting-recording' })
+        // The live meeting and any saved one are addressed the same way: the id
+        // names a directory, and the transcript is read from disk in full.
+        const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
+        if (!dir) {
+          return payload.id
+            ? sendJson(req, res, 404, { error: 'no-such-meeting' })
+            : sendJson(req, res, 400, { error: 'no-meeting' })
+        }
+        const captions = ctx.store.readCaptions(dir)
+        if (captions.length === 0) return sendJson(req, res, 400, { error: 'no-meeting' })
+        if (!existsSync(meetingAudioFile(dir))) return sendJson(req, res, 400, { error: 'no-audio' })
+        if (!whisperAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'whisper-missing' })
+        void ctx.capture.runWhisperRefine(dir, captions)
+        return sendJson(req, res, 202, { started: true })
+      })
     },
   },
   {
@@ -102,6 +120,8 @@ function startOrStop(ctx, req, res, params, url) {
   const { state } = ctx
   if (ctx.token && url.searchParams.get('token') !== ctx.token) return sendJson(req, res, 403, { error: 'bad-token' })
   if (url.pathname === '/start') {
+    if (state.refining) return sendJson(req, res, 409, { error: 'refining' })
+    if (state.diarizing) return sendJson(req, res, 409, { error: 'diarizing' })
     if (!modelStatus(ctx.models).core) return sendJson(req, res, 400, { error: 'models-missing' })
     ctx.capture.start()
   } else {

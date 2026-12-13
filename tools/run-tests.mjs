@@ -33,6 +33,7 @@ const TESTS = [
     args: ({ models, samples }) => [samples, models],
   },
   { name: 'client', file: 'test-client.cjs' },
+  { name: 'notices', file: 'test-notices.cjs' },
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
   { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },

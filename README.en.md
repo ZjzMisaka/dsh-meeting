@@ -91,16 +91,16 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed). A language added while recording only covers what is said after it; a language added after the meeting is not backfilled — press **Retranslate** on the transcript tab to cover the whole meeting.
 4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is manual.
-5. To label speakers, press **Separate speakers** in the header. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
+5. To label speakers, press **Separate speakers** in the transcript action bar. In automatic mode, when the result is not trustworthy the engine stores nothing and says so; set “Expected speakers” to the real count to force that number of speakers, press **Delete speakers** to remove a result, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
-7. For higher accuracy press **Refine now**. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
+7. For higher accuracy press **Refine**; a saved meeting can be refined the same way. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
 8. If the segmentation looks wrong (one sentence broken across two lines, or two people squeezed into one), press **Generate re-cut** (once a re-cut exists the button becomes **Re-cut** and replaces that version): the whole recording is segmented and transcribed again into the original’s `recut/` child while the original is kept; the toolbar switches between the two, and deleting the original takes the re-cut with it.
 
 ### The page
 
 - **Transcript**: time (press ▶ to replay the line), segment id, speaker, original text and translations; a “R” toggle appears when a refined line exists. The search box highlights matches; Enter / Shift+Enter move between them.
 - **Minutes**: brief (one paragraph; long meetings add a short per-topic outline), summary, decisions, action items, open questions; anchors jump back to the matching line in the transcript.
-- **Toolbar**: the first row holds status, caption count, tabs (transcript / minutes / history) and the global controls (show refined, start/stop, settings); when the meeting on screen has a re-cut version it also offers **Open original** / **Open re-cut**. The second row holds only that tab's actions: the search box plus separate / delete speakers, refine now, generate re-cut (or **Re-cut** when one exists), retranslate and copy transcript on the transcript tab, generate / refresh and copy minutes on the minutes tab, and nothing on history. Progress and warnings for separation, refinement, re-cut, translation and retranslation appear in a thin status line only when there is something to say.
+- **Toolbar**: the first row is plugin-level: status, caption count, tabs (transcript / minutes / history), show refined, start/stop, settings. The second row is the meeting on screen: while a saved meeting is open it starts with “Back to current” and the original / re-cut switch, then separate speakers / delete speakers / refine / generate re-cut / retranslate, copy transcript and the search box; the minutes tab has generate / refresh / copy minutes, and the history tab has select all / refresh list / delete selected. The third row is the temporary notice line: progress, success, info, warnings and errors. Success and info fade after a few seconds, an error stays until dismissed with ×, and delete confirmations live there too. Progress for separation, refinement, re-cut, translation and retranslation stays on that line only, and the row takes no space when it is empty.
 - **Speaker chips**: click one to rename the speaker, move this caption to another speaker, create a new speaker (split), mark it unknown, or merge the whole speaker into another.
 
 ## Settings
@@ -109,7 +109,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `refine` | `false` | Allow the Whisper pass; the page triggers it with “Refine now” |
+| `refine` | `false` | Allow the Whisper pass; the page triggers it with “Refine” (the live meeting or a saved one) |
 | `refineMaxMinutes` | `30` | Length limit for automatic refinement |
 | `threads` | `14` | CPU threads for Whisper |
 | `translateTo` | `[]` | Translation targets; empty by default, pick them in Settings |

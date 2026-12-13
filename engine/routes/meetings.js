@@ -105,6 +105,10 @@ export const meetingRoutes = [
         // A re-cut is writing into a meeting directory; deleting either side now
         // would leave the job writing into a removed tree.
         if (state.recutting) return sendJson(req, res, 409, { error: 'stop the re-cut first' })
+        // Speaker separation and refinement write into the same directory; a
+        // delete mid-write would make the job fail against a removed tree.
+        if (state.diarizing) return sendJson(req, res, 409, { error: 'stop the speaker separation first' })
+        if (state.refining) return sendJson(req, res, 409, { error: 'stop the refinement first' })
         const deleted = []
         const failed = []
         for (const id of ids) {

@@ -146,6 +146,10 @@ export function createDiarization(runtime) {
     if (!existsSync(meetingAudioFile(dir))) return { error: 'no-audio' }
     const started = Date.now()
     state.diarizing = true
+    // Which meeting the result belongs to: the page scopes its notice with it.
+    state.diarizeDir = dir
+    // Every attempt gets its own revision, rejected ones included.
+    state.diarizeRev = (state.diarizeRev ?? 0) + 1
     state.speakerQuality = null
     state.diarizeProgress = { done: 0, total: captions.length }
     runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress: state.diarizeProgress })

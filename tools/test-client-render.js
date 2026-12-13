@@ -305,6 +305,26 @@ try {
   const recutText = textOf(tree)
   assert.ok(recutText.includes('Re-cut first line'), 'opening the re-cut loads its own transcript')
   assert.ok(recutText.includes('openOriginal'), 'the re-cut offers the original')
+  // A saved meeting is a meeting too: refine is offered and names its id.
+  assert.ok(recutText.includes('refine'), 'a saved meeting offers refine')
+  assert.ok(recutText.includes('start'), 'the recorder stays available while a saved meeting is open')
+  click(tree, 'refine')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  const refineRequest = fetchBodies.find(call => call.path === '/refine')
+  assert.ok(refineRequest, 'the refine button posts a request')
+  assert.equal(JSON.parse(refineRequest.body).id, recutId, 'the refine request names the saved meeting')
+
+  // An action that cannot run keeps its slot, disabled with the reason on hover.
+  engineState.whisper = false
+  tree = render()
+  await settle()
+  tree = render()
+  const refineButton = buttons(tree).find(item => textOf(item).trim() === 'refine')
+  assert.ok(refineButton, 'the refine slot survives a missing model')
+  assert.equal(refineButton.props['aria-disabled'], 'true', 'the refine slot is disabled')
+  assert.equal(refineButton.props.title, 'reasonNoWhisper', 'the disabled slot explains itself')
+  assert.equal(refineButton.props.onClick, undefined, 'a disabled slot does nothing')
+  engineState.whisper = true
 
   // Minutes requested while viewing the re-cut must name the re-cut, not the
   // original meeting, or the host writes the wrong directory.
@@ -360,6 +380,12 @@ try {
   const busyText = textOf(tree)
   assert.ok(busyText.includes('retranslateRunning'), 'progress is shown while the job runs')
   click(tree, 'retranslateCancel')
+
+  // Back to the transcript: the meeting actions live in the second row.
+  click(tree, 'transcript')
+  tree = render()
+  await settle()
+  tree = render()
 
   // Starting a retranslation posts to the engine with the current targets.
   engineState.retranslate = { ...engineState.retranslate, active: false, dir: 'other-meeting' }

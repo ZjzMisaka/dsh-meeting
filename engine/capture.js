@@ -14,7 +14,13 @@ import { assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { readWav, WavWriter } from './lib/wav.js'
 import { BACKFILL_WINDOW_MS } from './lib/translate-gate.js'
-import { MEETING_FILES, readJsonl, writeFinalTranscript } from './meeting-files.js'
+import {
+  MEETING_FILES,
+  meetingAudioFile,
+  readJsonl,
+  readMeetingCaptions,
+  writeFinalTranscript,
+} from './meeting-files.js'
 import { lockedMeetingLanguage } from './settings-store.js'
 
 /** Caption times are seconds with two decimals; the page and the minutes use them as such. */
@@ -75,6 +81,10 @@ export function createCapture(runtime) {
   service.start = () => {
     const { state, settings } = runtime
     if (state.status === 'recording') return
+    // A post-meeting pass owns `refining`/`diarizing`; starting a recording now
+    // would clear those flags while the job is still writing, so the HTTP route
+    // refuses it first and this guard covers the WebSocket control frame too.
+    if (state.refining || state.diarizing) return
     if (!modelStatus(runtime.models).core) {
       state.modelError = '缺少语音识别模型'
       return
@@ -162,7 +172,9 @@ export function createCapture(runtime) {
     runtime.sidecars.ensureOverlay(false)
     runtime.sidecars.ensureSystemAudio(false)
     if (state.captions.length > 0) {
-      state.refining = false
+      // The finalize pass starts 50 ms from now; claiming the refine flag here
+      // closes the window in which a manual /refine could race its writer.
+      state.refining = true
       const dir = state.dir
       const captions = state.captions.slice()
       // Speaker separation is a manual action now; only the optional Whisper pass runs here.
@@ -221,11 +233,13 @@ export function createCapture(runtime) {
   service.runWhisperRefine = async (dir, captions) => {
     const { state, settings } = runtime
     state.refining = true
+    state.refineDir = dir
     state.refineSkipped = null
     state.progress = { phase: 'refining', percent: 0, elapsed: 0 }
     runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
     try {
-      const { samples } = readWav(join(dir, MEETING_FILES.audio))
+      // A re-cut has no audio.wav of its own; it reuses its original's recording.
+      const { samples } = readWav(meetingAudioFile(dir))
       const segments = await transcribeByLanguage({
         models: runtime.models,
         samples,
@@ -245,12 +259,24 @@ export function createCapture(runtime) {
       )
       const merged = assignRefined(captions, segments)
       writeFinalTranscript(dir, captions)
+      // The live meeting keeps its captions in memory; carry the refined text
+      // over by id so the page shows it on the next poll, while the disk read
+      // above keeps a long meeting's final transcript complete.
+      if (dir === state.dir) {
+        const refinedById = new Map(captions.filter(item => item.refined).map(item => [item.id, item.refined]))
+        for (const caption of state.captions) {
+          const refined = refinedById.get(caption.id)
+          if (refined) caption.refined = refined
+        }
+      }
       console.log(`[engine] whisper ${segments.length} segments, refined ${merged.changed} captions`)
     } catch (error) {
       console.error('[engine] whisper refine failed:', error.message)
-      state.refineSkipped = { code: 'failed' }
+      state.refineSkipped = { code: 'failed', dir }
     } finally {
       state.refining = false
+      state.refineDir = null
+      state.refineRev = (state.refineRev ?? 0) + 1
       state.progress = null
       runtime.broadcast({
         type: 'status',
@@ -270,13 +296,18 @@ export function createCapture(runtime) {
     const started = Date.now()
     state.refineSkipped = null
     try {
-      const duration = captions.length ? captions[captions.length - 1].t1 : 0
+      // Memory is capped for a long meeting; the transcript on disk is complete,
+      // so the final file must be written from it rather than from the window.
+      const saved = readMeetingCaptions(dir)
+      const source = saved.length > 0 ? saved : captions
+      const duration = source.length ? source[source.length - 1].t1 : 0
       const maxSeconds = Number(settings.refineMaxMinutes ?? 30) * 60
-      if (settings.refine === false) state.refineSkipped = { code: 'off' }
-      else if (!whisperAvailable(runtime.models)) state.refineSkipped = { code: 'no-model' }
+      if (settings.refine === false) state.refineSkipped = { code: 'off', dir }
+      else if (!whisperAvailable(runtime.models)) state.refineSkipped = { code: 'no-model', dir }
       else if (duration > maxSeconds) {
         state.refineSkipped = {
           code: 'too-long',
+          dir,
           minutes: Math.round(duration / 60),
           max: Number(settings.refineMaxMinutes),
         }
@@ -284,9 +315,9 @@ export function createCapture(runtime) {
       if (!state.refineSkipped) {
         // runWhisperRefine writes transcript.final.jsonl itself, from the refined
         // captions, so the skip path below is the only other writer.
-        await service.runWhisperRefine(dir, captions)
+        await service.runWhisperRefine(dir, source)
       } else {
-        writeFinalTranscript(dir, captions)
+        writeFinalTranscript(dir, source)
         console.log(`[engine] refine skipped: ${JSON.stringify(state.refineSkipped)}`)
       }
     } catch (error) {

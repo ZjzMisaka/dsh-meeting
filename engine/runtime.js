@@ -53,7 +53,14 @@ function createState() {
     captions: [],
     seq: 0,
     diarizing: false,
+    /** The meeting the current (or last) diarization was aimed at, so notices can be scoped. */
+    diarizeDir: null,
+    /** Bumped for every diarization attempt, so a repeated warning can be told apart. */
+    diarizeRev: 0,
     refining: false,
+    /** The meeting being refined right now, and a counter bumped when a pass ends. */
+    refineDir: null,
+    refineRev: 0,
     recutting: false,
     recutProgress: null,
     speakerCount: 0,

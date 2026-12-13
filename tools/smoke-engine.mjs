@@ -137,6 +137,34 @@ try {
     body: '{}',
   })
 
+  // Refinement names its meeting the same way diarization and retranslation do.
+  const refineUnknown = await request('/refine', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: '20990101-000000' }),
+  })
+  check('refine refuses an unknown meeting id', refineUnknown.status === 404, `status=${refineUnknown.status}`)
+  const refineSaved = await request('/refine', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: originalId }),
+  })
+  check(
+    'refine reaches a saved meeting and reports the missing model',
+    refineSaved.status === 400 && JSON.parse(refineSaved.body).error === 'whisper-missing',
+    `status=${refineSaved.status} body=${refineSaved.body}`,
+  )
+  const refineNothing = await request('/refine', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+  check(
+    'refine with no meeting and no id is a 400, not a crash',
+    refineNothing.status === 400 && JSON.parse(refineNothing.body).error === 'no-meeting',
+    `status=${refineNothing.status} body=${refineNothing.body}`,
+  )
+
   // Deleting the original takes the nested re-cut with it.
   const removed = await request('/meetings/delete', {
     method: 'POST',
