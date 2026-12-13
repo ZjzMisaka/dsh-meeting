@@ -685,6 +685,18 @@ window.__ModuleLoader__.load({
     /** Compact variant for the speaker menu. */
     const smallButtonStyle = { height: 22, padding: '0 8px', borderRadius: 7, fontSize: 11 }
     const ACCENT = 'var(--dsw-alias-accent, #4c6fff)'
+    /**
+     * Translation text uses the theme's link blue, pulled toward the primary label
+     * colour so the same value stays readable on a white page and on the dark
+     * palette. Without `color-mix` the semantic link colour is the fallback.
+     */
+    const SUPPORTS_COLOR_MIX =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('color', 'color-mix(in srgb, red 50%, blue)')
+    const TRANSLATION_COLOR = SUPPORTS_COLOR_MIX
+      ? 'color-mix(in srgb, var(--dsw-alias-link, #4176e6) 80%, var(--dsw-alias-label-primary, #0f1115))'
+      : 'var(--dsw-alias-link, #4176e6)'
     /** `React.memo` when the host has it; the test stubs do not. */
     const memo = component => (React.memo ? React.memo(component) : component)
 
@@ -1798,9 +1810,9 @@ window.__ModuleLoader__.load({
             'div',
             {
               key: domKey('t', lang),
-              style: { fontSize: 12.5, opacity: 0.75, color: '#9ad1ff', marginTop: 1 },
+              style: { fontSize: 12.5, color: TRANSLATION_COLOR, marginTop: 1 },
             },
-            h('span', { style: { opacity: 0.65, marginRight: 4 } }, LANG_TAGS[lang] || lang),
+            h('span', { style: { fontWeight: 600, marginRight: 4 } }, LANG_TAGS[lang] || lang),
             map[lang],
           ),
         )
