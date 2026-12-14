@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { macOSAtLeast, sidecarPaths } from './lib/platform.js'
+import { macOSAtLeast, sidecarPaths, systemAudioProtocolSafe } from './lib/platform.js'
 import { createEngineClient } from './host/engine-client.js'
 import { createEngineProcess } from './host/engine-process.js'
 import { createLlm } from './host/llm.js'
@@ -59,7 +59,7 @@ export function apply(ctx) {
     if (systemAudio) {
       try {
         const manifest = JSON.parse(readFileSync(join(ROOT, 'sidecar', 'macos', 'macos-manifest.json'), 'utf8'))
-        if (Number(manifest.protocol) < 2) systemAudio = ''
+        if (!systemAudioProtocolSafe(manifest)) systemAudio = ''
       } catch {
         systemAudio = ''
       }
