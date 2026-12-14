@@ -219,10 +219,21 @@ if (-not $SkipBump -or $MacRunId) {
   if ($LASTEXITCODE -ne 0) { throw "could not download the macos-sidecars artifact of run $runId." }
   $macArchive = Join-Path $macTemp 'macos-sidecars.tar.gz'
   if (-not (Test-Path $macArchive)) { throw 'the workflow artifact has no macos-sidecars.tar.gz.' }
-  if (Test-Path $macDir) { Remove-Item -Recurse -Force $macDir }
+  # The workflow artifact contains only the two .app bundles and the manifest.
+  # The Swift sources live beside them and are needed by the next macOS build,
+  # so replace the bundles instead of wiping the whole directory.
+  foreach ($bundle in @('MeetingOverlay.app', 'SystemAudio.app')) {
+    $bundlePath = Join-Path $macDir $bundle
+    if (Test-Path $bundlePath) { Remove-Item -Recurse -Force $bundlePath }
+  }
   New-Item -ItemType Directory -Force -Path $macDir | Out-Null
   & tar -xzf $macArchive -C $macDir
   if ($LASTEXITCODE -ne 0) { throw 'could not extract the macOS sidecar artifact.' }
+  foreach ($source in @('MeetingOverlay\MeetingOverlay.swift', 'SystemAudio\SystemAudio.swift')) {
+    if (-not (Test-Path (Join-Path $macDir $source))) {
+      throw "macOS sidecar source is missing after unpacking the artifact: $source"
+    }
+  }
   $manifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
   if ([string]$manifest.version -ne $Version) { throw "macOS sidecars are for version $($manifest.version), not $Version." }
   if ($RequireSignedMac -and -not $manifest.signed) {

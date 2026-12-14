@@ -57,5 +57,10 @@ assert.ok(audioPlist.includes('<string>14.2</string>'), 'the system-audio helper
 const overlayPlist = readFileSync(join(ROOT, 'sidecar', 'macos', 'MeetingOverlay', 'Info.plist'), 'utf8')
 assert.ok(overlayPlist.includes('LSUIElement'), 'the overlay must not show a Dock icon')
 assert.ok(overlayPlist.includes('NSAllowsLocalNetworking'), 'the overlay talks cleartext to loopback')
+const releaseScript = readFileSync(join(ROOT, 'tools', 'release.ps1'), 'utf8')
+assert.ok(
+  !releaseScript.includes('Remove-Item -Recurse -Force $macDir'),
+  'releasing macOS sidecars must keep the Swift sources needed by the next build',
+)
 
 console.log('macOS platform contract: all checks passed')

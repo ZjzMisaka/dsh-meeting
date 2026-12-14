@@ -1,0 +1,445 @@
+// System-audio helper for macOS 14.2+: captures the machine's output mix with a
+// Core Audio process tap (the same audio-only permission Chromium/Electron use),
+// converts it to 16 kHz mono PCM16, and serves it as binary WebSocket frames on
+// 127.0.0.1:<port>. That is the same contract as the Windows WASAPI sidecar, so
+// the meeting page needs no platform branch.
+//
+// The helper is a standalone .app launched through LaunchServices by the engine:
+// macOS attributes the Audio Recording permission to the responsible process, and
+// a standalone bundle is what gives it its own identity. It exits by itself when
+// the engine stops the meeting or disappears, so a hard-killed engine cannot
+// leave a capture running.
+
+import AVFoundation
+import CoreAudio
+import CryptoKit
+import Darwin
+import Foundation
+import Network
+
+// MARK: - Errors
+
+struct SidecarError: Error, CustomStringConvertible {
+    let description: String
+
+    init(_ description: String) {
+        self.description = description
+    }
+}
+
+func check(_ status: OSStatus, _ what: String) throws {
+    if status != noErr {
+        throw SidecarError("\(what) failed (OSStatus \(status))")
+    }
+}
+
+func writeError(_ message: String) {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+}
+
+// MARK: - WebSocket hub
+
+/// A loopback-only WebSocket server. Clients are the meeting page; it only sends
+/// binary audio frames to them and never parses client frames beyond detecting
+/// that the connection went away.
+final class WebSocketHub {
+    private let port: UInt16
+    private let queue = DispatchQueue(label: "dsh-meeting.systemaudio.ws")
+    private var listener: NWListener?
+    private var clients: [ObjectIdentifier: NWConnection] = [:]
+
+    init(port: UInt16) {
+        self.port = port
+    }
+
+    func start() {
+        queue.async {
+            self.startAttempt(deadline: Date().addingTimeInterval(10))
+        }
+    }
+
+    private func startAttempt(deadline: Date) {
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        guard let endpointPort = NWEndpoint.Port(rawValue: port), let next = try? NWListener(using: parameters, on: endpointPort) else {
+            writeError("system audio: invalid listen port \(port)")
+            exit(3)
+        }
+        listener = next
+        next.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
+        }
+        next.stateUpdateHandler = { [weak self, weak next] state in
+            guard let self, let next else { return }
+            switch state {
+            case .ready:
+                writeError("system audio: listening on 127.0.0.1:\(self.port)")
+            case .failed(let error):
+                next.cancel()
+                if self.listener === next { self.listener = nil }
+                if Date() < deadline {
+                    // The previous meeting's helper may still be closing its socket.
+                    self.queue.asyncAfter(deadline: .now() + 0.5) {
+                        self.startAttempt(deadline: deadline)
+                    }
+                } else {
+                    writeError("system audio: cannot listen on 127.0.0.1:\(self.port): \(error)")
+                    exit(3)
+                }
+            default:
+                break
+            }
+        }
+        next.start(queue: queue)
+    }
+
+    private func accept(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        readRequest(connection, buffer: Data())
+    }
+
+    private func readRequest(_ connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+            var next = buffer
+            if let data { next.append(data) }
+            if let marker = next.range(of: Data("\r\n\r\n".utf8)) {
+                let header = String(decoding: next[..<marker.lowerBound], as: UTF8.self)
+                self.upgrade(connection, request: header)
+            } else if error != nil || isComplete || next.count > 65_536 {
+                connection.cancel()
+            } else {
+                self.readRequest(connection, buffer: next)
+            }
+        }
+    }
+
+    private func headerValue(_ name: String, in request: String) -> String? {
+        let wanted = name.lowercased()
+        for line in request.components(separatedBy: "\r\n") {
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { continue }
+            if parts[0].trimmingCharacters(in: .whitespaces).lowercased() == wanted {
+                return parts[1].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
+
+    private func upgrade(_ connection: NWConnection, request: String) {
+        guard let key = headerValue("Sec-WebSocket-Key", in: request) else {
+            connection.cancel()
+            return
+        }
+        let magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        let digest = Insecure.SHA1.hash(data: Data((key + magic).utf8))
+        let accept = Data(digest).base64EncodedString()
+        let response =
+            "HTTP/1.1 101 Switching Protocols\r\n" +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: \(accept)\r\n\r\n"
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { [weak self] error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+            guard error == nil else {
+                connection.cancel()
+                return
+            }
+            self.queue.async {
+                self.clients[ObjectIdentifier(connection)] = connection
+                self.drain(connection)
+            }
+        })
+    }
+
+    private func drain(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] _, _, isComplete, error in
+            guard let self else { return }
+            self.queue.async {
+                if isComplete || error != nil {
+                    self.clients.removeValue(forKey: ObjectIdentifier(connection))
+                    connection.cancel()
+                } else {
+                    self.drain(connection)
+                }
+            }
+        }
+    }
+
+    func broadcast(_ payload: Data) {
+        queue.async {
+            guard !self.clients.isEmpty else { return }
+            var frame = Data()
+            frame.append(0x82) // FIN + binary
+            let count = payload.count
+            if count < 126 {
+                frame.append(UInt8(count))
+            } else if count <= 65_535 {
+                frame.append(126)
+                frame.append(UInt8((count >> 8) & 0xFF))
+                frame.append(UInt8(count & 0xFF))
+            } else {
+                frame.append(127)
+                var length = UInt64(count).bigEndian
+                withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+            }
+            frame.append(payload)
+            for (key, connection) in self.clients {
+                connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+                    guard let self, error != nil else { return }
+                    self.queue.async {
+                        self.clients.removeValue(forKey: key)
+                        connection.cancel()
+                    }
+                })
+            }
+        }
+    }
+}
+
+// MARK: - Core Audio tap capture
+
+final class SystemTapCapture {
+    private var tapID = AudioObjectID(kAudioObjectUnknown)
+    private var aggregateID = AudioObjectID(kAudioObjectUnknown)
+    private var procID: AudioDeviceIOProcID?
+
+    private let queue = DispatchQueue(label: "dsh-meeting.systemaudio.io", qos: .userInitiated)
+    private let targetFormat: AVAudioFormat = {
+        guard let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 16_000,
+            channels: 1,
+            interleaved: false
+        ) else {
+            fatalError("cannot build the 16 kHz capture format")
+        }
+        return format
+    }()
+
+    private var inputFormat: AVAudioFormat?
+    private var converter: AVAudioConverter?
+    private var pending: [Int16] = []
+    private let onFrame: (Data) -> Void
+
+    private let frameSamples = 320 // 20 ms at 16 kHz, matching the Windows sidecar
+
+    init(onFrame: @escaping (Data) -> Void) {
+        self.onFrame = onFrame
+    }
+
+    func start() throws {
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        description.uuid = UUID()
+        description.isPrivate = true
+        description.muteBehavior = .unmuted // passthrough: the user still hears their audio
+        try check(AudioHardwareCreateProcessTap(description, &tapID), "AudioHardwareCreateProcessTap")
+
+        var format = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioTapPropertyFormat,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        try check(AudioObjectGetPropertyData(tapID, &address, 0, nil, &size, &format), "kAudioTapPropertyFormat")
+        guard let input = AVAudioFormat(streamDescription: &format) else {
+            throw SidecarError("the tap reported an unsupported audio format")
+        }
+        guard let converter = AVAudioConverter(from: input, to: targetFormat) else {
+            throw SidecarError("cannot convert the tap format to 16 kHz mono")
+        }
+        inputFormat = input
+        self.converter = converter
+
+        // A private aggregate device is only a clocked view of the tap. It is not
+        // installed as the system output, so the normal playback path is untouched.
+        let composition: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "dsh-meeting system audio",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapListKey: [[
+                kAudioSubTapUIDKey: description.uuid.uuidString,
+            ]],
+        ]
+        try check(
+            AudioHardwareCreateAggregateDevice(composition as CFDictionary, &aggregateID),
+            "AudioHardwareCreateAggregateDevice"
+        )
+
+        var proc: AudioDeviceIOProcID?
+        let queue = self.queue
+        try check(
+            AudioDeviceCreateIOProcIDWithBlock(&proc, aggregateID, queue) { [weak self] _, inputData, _, _, _ in
+                self?.handle(inputData)
+            },
+            "AudioDeviceCreateIOProcIDWithBlock"
+        )
+        procID = proc
+        if let proc { try check(AudioDeviceStart(aggregateID, proc), "AudioDeviceStart") }
+        writeError("system audio: capturing \(Int(input.sampleRate)) Hz \(input.channelCount) ch")
+    }
+
+    private func handle(_ data: UnsafePointer<AudioBufferList>) {
+        guard
+            let input = inputFormat,
+            let converter,
+            let buffer = AVAudioPCMBuffer(pcmFormat: input, bufferListNoCopy: data, deallocator: nil),
+            buffer.frameLength > 0
+        else { return }
+
+        let ratio = 16_000.0 / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
+        guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
+
+        // Give the converter this one buffer, then report that no more input is
+        // available right now. The stateful converter keeps its filter history
+        // between callbacks, so consecutive buffers join without a click.
+        var fed = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] else { return }
+
+        for index in 0..<Int(output.frameLength) {
+            let clamped = max(-1.0, min(1.0, channel[index]))
+            pending.append(Int16(max(-32_768.0, min(32_767.0, clamped * 32_767.0)).rounded()))
+        }
+        while pending.count >= frameSamples {
+            let chunk = Array(pending.prefix(frameSamples))
+            pending.removeFirst(frameSamples)
+            emit(chunk)
+        }
+    }
+
+    private func emit(_ samples: [Int16]) {
+        var data = Data(capacity: samples.count * 2)
+        for sample in samples {
+            var value = sample.littleEndian
+            withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
+        }
+        onFrame(data)
+    }
+}
+
+// MARK: - Watchdog
+
+/// The engine may be killed without a chance to stop its helpers. Poll /state:
+/// when the engine stops answering, or the meeting is no longer recording, exit
+/// so the fixed WebSocket port is free for the next engine/meeting.
+func startWatchdog(enginePort: Int) {
+    guard enginePort > 0 else { return }
+    DispatchQueue.global(qos: .utility).async {
+        var misses = 0
+        var idleCount = 0
+        while true {
+            usleep(1_000_000)
+            let semaphore = DispatchSemaphore(value: 0)
+            var healthy = false
+            var recording = false
+            if let url = URL(string: "http://127.0.0.1:\(enginePort)/state") {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 0.8
+                URLSession.shared.dataTask(with: request) { data, _, _ in
+                    if
+                        let data,
+                        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                        let status = object["status"] as? String
+                    {
+                        healthy = true
+                        recording = status == "recording"
+                    }
+                    semaphore.signal()
+                }.resume()
+            } else {
+                semaphore.signal()
+            }
+            _ = semaphore.wait(timeout: .now() + 1.2)
+            if !healthy {
+                misses += 1
+                idleCount = 0
+                if misses >= 5 { exit(0) }
+            } else {
+                misses = 0
+                if recording {
+                    idleCount = 0
+                } else {
+                    idleCount += 1
+                    if idleCount >= 2 { exit(0) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Entry point
+
+struct Options {
+    var port = 41_872
+    var enginePort = 0
+    var pidFile: String?
+}
+
+func parseOptions() -> Options {
+    var options = Options()
+    let args = CommandLine.arguments
+    var index = 1
+    while index < args.count {
+        switch args[index] {
+        case "--port":
+            if index + 1 < args.count { options.port = Int(args[index + 1]) ?? options.port }
+            index += 1
+        case "--engine-port":
+            if index + 1 < args.count { options.enginePort = Int(args[index + 1]) ?? options.enginePort }
+            index += 1
+        case "--pid-file":
+            if index + 1 < args.count { options.pidFile = args[index + 1] }
+            index += 1
+        default:
+            break
+        }
+        index += 1
+    }
+    return options
+}
+
+@main
+enum SystemAudioMain {
+    static func main() {
+        let options = parseOptions()
+        guard let listenPort = UInt16(exactly: options.port) else {
+            writeError("system audio: invalid --port \(options.port)")
+            exit(2)
+        }
+        if let pidFile = options.pidFile {
+            try? "\(getpid())\n".write(toFile: pidFile, atomically: true, encoding: .utf8)
+        }
+
+        let hub = WebSocketHub(port: listenPort)
+        let capture = SystemTapCapture { data in
+            hub.broadcast(data)
+        }
+        do {
+            try capture.start()
+        } catch {
+            writeError("system audio: \(error)")
+            exit(1)
+        }
+        hub.start()
+        startWatchdog(enginePort: options.enginePort)
+        RunLoop.main.run()
+    }
+}
