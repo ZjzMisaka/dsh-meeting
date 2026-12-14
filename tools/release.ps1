@@ -369,7 +369,7 @@ $existingShasum = $null
 try {
   # A cache-busting query keeps a stale cached response from hiding the version
   # that was just published (and the freshly created tarball URL).
-  $metaParams = @{ Uri = "$registryUrl?verify=$([guid]::NewGuid().ToString('N'))"; UseBasicParsing = $true; TimeoutSec = 30 }
+  $metaParams = @{ Uri = "${registryUrl}?verify=$([guid]::NewGuid().ToString('N'))"; UseBasicParsing = $true; TimeoutSec = 30 }
   if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
   $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
   if ($meta.versions.PSObject.Properties.Name -contains $Version) {
@@ -450,7 +450,7 @@ $registryOk = $false
 for ($i = 1; $i -le 30; $i++) {
   try {
     $nonce = [guid]::NewGuid().ToString('N')
-    $metaParams = @{ Uri = "$registryUrl?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
+    $metaParams = @{ Uri = "${registryUrl}?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
     if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
     $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
     $latest = [string]$meta.'dist-tags'.latest
@@ -463,7 +463,7 @@ for ($i = 1; $i -le 30; $i++) {
       }
     } else {
       $tarballUrl = $meta.versions.$Version.dist.tarball
-      $tarballParams = @{ Uri = "$tarballUrl?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
+      $tarballParams = @{ Uri = "${tarballUrl}?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
       if ($ProxyUrl) { $tarballParams.Proxy = $ProxyUrl }
       $tarball = Invoke-WebRequest @tarballParams
       if ($tarball.StatusCode -eq 200) {
