@@ -42,7 +42,7 @@ build_app() {
   mkdir -p "$app/Contents/MacOS"
 
   for arch in arm64 x86_64; do
-    xcrun --sdk macosx swiftc -O -whole-module-optimization -swift-version 5 \
+    xcrun --sdk macosx swiftc -O -whole-module-optimization -swift-version 5 -parse-as-library \
       -target "${arch}-apple-macos${minimum_os}" \
       -o "$WORK/${name}-${arch}" "$source"
   done
