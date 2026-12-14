@@ -86,8 +86,9 @@ export function killStaleSidecars(port) {
  * Build the sidecar service for one runtime.
  *
  * @param {object} runtime
+ * @param {{spawnProcess?: typeof spawn}} [deps] injectable for tests
  */
-export function createSidecars(runtime) {
+export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
   const service = {}
 
   /** Publish the helper state the page uses to decide whether remote capture is usable. */
@@ -101,13 +102,18 @@ export function createSidecars(runtime) {
   /**
    * Start or stop the overlay sidecar, which draws the live captions.
    *
+   * `overlayEnabled` only vetoes starting the window: it is a display setting and
+   * never affects the recording pipeline. Passing false always stops a running
+   * overlay, so a switch turned off mid-meeting closes the window immediately.
+   *
    * @param {boolean} running true to run it, false to stop it
    */
   service.ensureOverlay = running => {
     const { settings } = runtime
     if (!runtime.overlayPath || !existsSync(runtime.overlayPath)) return
-    if (running && !runtime.overlayProcess) {
-      const child = spawn(
+    const visible = running === true && settings.overlayEnabled !== false
+    if (visible && !runtime.overlayProcess) {
+      const child = spawnProcess(
         runtime.overlayPath,
         [
           '--port',
@@ -128,7 +134,7 @@ export function createSidecars(runtime) {
       child.on('exit', () => {
         if (runtime.overlayProcess === child) runtime.overlayProcess = null
       })
-    } else if (!running && runtime.overlayProcess) {
+    } else if (!visible && runtime.overlayProcess) {
       const child = runtime.overlayProcess
       runtime.overlayProcess = null
       child.kill()

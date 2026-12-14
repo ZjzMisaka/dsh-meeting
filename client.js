@@ -152,6 +152,8 @@ window.__ModuleLoader__.load({
         tabAudio: '音频',
         meetingLanguage: '会议语言',
         meetingLanguageAuto: '自动（多语会议）',
+        overlayEnabledLabel: '显示悬浮字幕',
+        overlayEnabledHint: '关闭后不显示悬浮窗；录音、转写、翻译和纪要仍照常运行。',
         overlayScaleLabel: '浮窗大小',
         overlayDragLabel: '可拖动（关闭点击穿透）',
         overlayLinesLabel: '浮窗行数',
@@ -221,6 +223,7 @@ window.__ModuleLoader__.load({
         engineOfflineHint:
           '引擎未启动，暂时无法下载模型。请查看插件目录下的 engine.log；源码目录安装时，先在该目录执行 pnpm install --prod。',
         overlayOn: '浮窗字幕已开启',
+        overlayOff: '浮窗字幕已关闭',
         engineLabel: '引擎 127.0.0.1:{port}',
         reasonOff: '精修已关闭',
         reasonNoModel: '未安装 Whisper 模型',
@@ -389,6 +392,9 @@ window.__ModuleLoader__.load({
         tabAudio: 'Audio',
         meetingLanguage: 'Meeting language',
         meetingLanguageAuto: 'Auto (multilingual meeting)',
+        overlayEnabledLabel: 'Show floating captions',
+        overlayEnabledHint:
+          'When off, the floating window stays hidden. Recording, transcription, translation and minutes still run.',
         overlayScaleLabel: 'Overlay size',
         overlayDragLabel: 'Draggable (turns off click-through)',
         overlayLinesLabel: 'Overlay lines',
@@ -462,6 +468,7 @@ window.__ModuleLoader__.load({
         engineOfflineHint:
           'The engine is not running, so models cannot be downloaded. Check engine.log in the plugin folder; for a source-directory install, run pnpm install --prod there first.',
         overlayOn: 'Floating captions on',
+        overlayOff: 'Floating captions off',
         engineLabel: 'Engine 127.0.0.1:{port}',
         reasonOff: 'refinement is off',
         reasonNoModel: 'Whisper model not installed',
@@ -629,6 +636,9 @@ window.__ModuleLoader__.load({
         tabAudio: '音声',
         meetingLanguage: '会議の言語',
         meetingLanguageAuto: '自動（多言語会議）',
+        overlayEnabledLabel: 'フローティング字幕を表示',
+        overlayEnabledHint:
+          'オフにするとオーバーレイは表示されません。録音・文字起こし・翻訳・議事録はそのまま動作します。',
         overlayScaleLabel: 'オーバーレイの大きさ',
         overlayDragLabel: 'ドラッグ可（クリックスルー解除）',
         overlayLinesLabel: '表示行数',
@@ -701,6 +711,7 @@ window.__ModuleLoader__.load({
         engineOfflineHint:
           'エンジンが起動していないためダウンロードできません。プラグインの engine.log を確認してください。ソースディレクトリから入れた場合は、そこで pnpm install --prod を実行してください。',
         overlayOn: 'フローティング字幕オン',
+        overlayOff: 'フローティング字幕オフ',
         engineLabel: 'エンジン 127.0.0.1:{port}',
         reasonOff: '精修がオフです',
         reasonNoModel: 'Whisper モデルが未導入です',
@@ -3125,7 +3136,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Footer: the engine address, the open folder and the overlay state. */
-    function PageFooter({ t, state }) {
+    function PageFooter({ t, state, settings }) {
       return h(
         'div',
         {
@@ -3140,7 +3151,7 @@ window.__ModuleLoader__.load({
         },
         h('span', null, t('engineLabel', { port: PORT })),
         state.dir ? h('span', null, String(state.dir).split(/[\\/]/).pop()) : null,
-        h('span', null, t('overlayOn')),
+        h('span', null, t(settings?.overlayEnabled === false ? 'overlayOff' : 'overlayOn')),
       )
     }
 
@@ -3551,11 +3562,26 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The overlay tab: size, line count and whether it can be dragged. */
+    /** The overlay tab: visibility, size, line count and whether it can be dragged. */
     function SettingsOverlay({ t, settings, onPatch }) {
       return h(
         React.Fragment,
         null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.overlayEnabled !== false,
+            onChange: event => void onPatch({ overlayEnabled: event.target.checked }),
+          }),
+          t('overlayEnabledLabel'),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', marginLeft: 22, marginBottom: 12 } },
+          t('overlayEnabledHint'),
+        ),
         field(
           t('overlayScaleLabel'),
           numberInput(settings.overlayScale ?? 1, 0.1, 0.6, 1.5, value => void onPatch({ overlayScale: value })),
@@ -3893,6 +3919,7 @@ window.__ModuleLoader__.load({
         autoMinutes: true,
         refineMaxMinutes: 30,
         translateTo: [],
+        overlayEnabled: true,
       })
       React.useEffect(() => {
         void getJson('/settings').then(value => {
@@ -5339,7 +5366,7 @@ window.__ModuleLoader__.load({
           onMerge: speakers.mergeSpeaker,
           onRename: speakers.startRename,
         }),
-        h(PageFooter, { t, state }),
+        h(PageFooter, { t, state, settings: config.settings }),
       )
     }
 

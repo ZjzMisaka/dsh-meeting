@@ -140,6 +140,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `remoteExpectedSpeakers` | `0` | Expected active speakers on the remote track, same semantics; counts only people actually speaking in the computer audio |
 | `expectedSpeakers` | `0` | Fallback for legacy single-track meetings. On the first upgraded load the old value moves into the microphone count and this field is zero in the effective settings; editing the microphone count retires it too |
 | `meetingLanguage` | `auto` | Meeting language: `auto` for multilingual meetings (detected per line), `zh` / `ja` / `en` lock it to one language |
+| `overlayEnabled` | `true` | Show the floating captions window; turning it off only hides the overlay — recording, transcription, translation and minutes still run. Takes effect immediately |
 | `overlayScale` | `1` | Overlay scale (0.6-1.5); lower it on small screens |
 | `overlayDrag` | `false` | Make the overlay draggable; this turns off click-through |
 | `overlayLines` | `3` | Number of overlay rows (2-5); more rows keep more captions eligible for live translation |

@@ -20,6 +20,10 @@ export const DEFAULT_SETTINGS = {
   expectedSpeakers: 0,
   micExpectedSpeakers: 0,
   remoteExpectedSpeakers: 0,
+  // Display only: recording, transcription, translation and minutes keep
+  // working when the floating captions are switched off. Fresh installs show
+  // the overlay, exactly as before; an explicit false is kept on disk.
+  overlayEnabled: true,
   overlayScale: 1,
   overlayDrag: false,
   overlayLines: 3,
@@ -168,6 +172,7 @@ export function loadSettings(path, platform = process.platform) {
   merged.translateContext = normalizeContext(merged.translateContext, 2)
   merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
   merged.remoteMeeting = merged.remoteMeeting === true
+  merged.overlayEnabled = merged.overlayEnabled !== false
   merged.expectedSpeakers = normalizeExpectedSpeakers(merged.expectedSpeakers)
   merged.micExpectedSpeakers = normalizeExpectedSpeakers(merged.micExpectedSpeakers)
   merged.remoteExpectedSpeakers = normalizeExpectedSpeakers(merged.remoteExpectedSpeakers)
@@ -199,6 +204,7 @@ export function applySettingsPatch(settings, patch) {
   settings.translateContext = normalizeContext(settings.translateContext, 2)
   settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
   settings.remoteMeeting = settings.remoteMeeting === true
+  settings.overlayEnabled = settings.overlayEnabled !== false
   settings.expectedSpeakers = normalizeExpectedSpeakers(settings.expectedSpeakers)
   settings.micExpectedSpeakers = normalizeExpectedSpeakers(settings.micExpectedSpeakers)
   settings.remoteExpectedSpeakers = normalizeExpectedSpeakers(settings.remoteExpectedSpeakers)

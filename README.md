@@ -141,6 +141,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `remoteExpectedSpeakers` | `0` | 远程轨预计发言人数；语义同上，只统计电脑输出中实际讲话的人 |
 | `expectedSpeakers` | `0` | 旧版单轨会议的兼容回退：首次升级读取旧设置时会把旧值迁到「麦克风预计人数」，并在生效配置中清零此字段；改过麦克风预计人数后不再使用 |
 | `meetingLanguage` | `auto` | 会议语言：`auto` 为多语会议（逐句判断），`zh` / `ja` / `en` 锁定单语 |
+| `overlayEnabled` | `true` | 是否显示悬浮字幕窗；关闭只隐藏浮窗，录音、转写、翻译和纪要照常运行，切换立即生效 |
 | `overlayScale` | `1` | 浮窗缩放（0.6–1.5），低分辨率下调小 |
 | `overlayDrag` | `false` | 浮窗可拖动；开启后关闭点击穿透 |
 | `overlayLines` | `3` | 浮窗显示行数（2-5），行数越多实时翻译覆盖越广 |

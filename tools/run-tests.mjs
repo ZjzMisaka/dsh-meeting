@@ -38,6 +38,7 @@ const TESTS = [
   { name: 'minutes-verify', file: 'test-minutes-verify.js' },
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
+  { name: 'overlay-setting', file: 'test-overlay-setting.mjs' },
   { name: 'system-audio-state', file: 'test-system-audio-state.mjs' },
   { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },
   { name: 'macos-platform', file: 'test-macos-platform.mjs' },

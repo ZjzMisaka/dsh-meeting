@@ -1,8 +1,8 @@
 /**
  * Settings: one document, read whole and patched in place.
  *
- * A patch may change the overlay's geometry, which is the only reason this route
- * touches a process: the sidecar reads its flags once, at spawn.
+ * A patch may change the overlay's visibility or geometry, which is the only
+ * reason this route touches a process: the sidecar reads its flags once, at spawn.
  */
 import { readJsonBody, sendJson } from '../http.js'
 
@@ -31,9 +31,12 @@ export const settingsRoutes = [
           if (ctx.settings.remoteMeeting === true) ctx.sidecars.ensureSystemAudio(true)
           else ctx.sidecars.ensureSystemAudio(false)
         }
-        if (('overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) && ctx.overlayProcess) {
+        if ('overlayEnabled' in patch || 'overlayScale' in patch || 'overlayDrag' in patch || 'overlayLines' in patch) {
+          // The sidecar reads its flags once, at spawn. Always stop the current
+          // window, then let ensureOverlay decide from the new settings whether a
+          // recording should have one: this also starts an overlay enabled live.
           const wasRecording = state.status === 'recording'
-          ctx.overlayProcess.kill()
+          ctx.overlayProcess?.kill()
           ctx.overlayProcess = null
           if (wasRecording) ctx.sidecars.ensureOverlay(true)
         }

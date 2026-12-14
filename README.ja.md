@@ -140,6 +140,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `remoteExpectedSpeakers` | `0` | リモートトラックの想定発言者数。意味は同じで、PC 出力で実際に話した人だけを数える |
 | `expectedSpeakers` | `0` | 旧シングルトラック会議の互換フォールバック。更新後の初回読み込みで旧値をマイクの想定人数へ移し、有効な設定ではこの項目を 0 にする。マイク側を編集した後も使わない |
 | `meetingLanguage` | `auto` | 会議の言語。`auto` は多言語会議（行ごとに判定）、`zh` / `ja` / `en` で単一言語に固定 |
+| `overlayEnabled` | `true` | フローティング字幕を表示するか。オフでは表示だけを止め、録音・文字起こし・翻訳・議事録はそのまま動作する。変更はすぐ反映 |
 | `overlayScale` | `1` | オーバーレイの拡縮（0.6–1.5）。低解像度では小さく |
 | `overlayDrag` | `false` | オーバーレイをドラッグ可能にする（クリックスルーは無効） |
 | `overlayLines` | `3` | オーバーレイの表示行数（2-5）。多いほどリアルタイム翻訳の対象が増える |

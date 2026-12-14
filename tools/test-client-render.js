@@ -110,6 +110,7 @@ const settingsPayload = {
   refineMaxMinutes: 30,
   threads: 14,
   meetingLanguage: 'auto',
+  overlayEnabled: true,
   overlayScale: 1,
   overlayDrag: false,
   overlayLines: 3,
@@ -171,7 +172,10 @@ const fakeFetch = async (url, options = {}) => {
   if (options.body) fetchBodies.push({ path, body: options.body })
   const json = value => ({ ok: true, status: 200, json: async () => value })
   if (path.startsWith('/state') || path.startsWith('/captions')) return json(engineState)
-  if (path.startsWith('/settings')) return json(settingsPayload)
+  if (path.startsWith('/settings')) {
+    if ((options.method ?? 'GET') !== 'GET' && options.body) Object.assign(settingsPayload, JSON.parse(options.body))
+    return json(settingsPayload)
+  }
   if (path === '/meetings') return json({ meetings: meetingList })
   if (path.startsWith('/meetings/')) {
     const detail = detailFor(decodeURIComponent(path.slice('/meetings/'.length)))
@@ -515,6 +519,47 @@ try {
   const speakerSettingsText = textOf(tree)
   assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
   assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
+
+  // The overlay tab switches the window off without touching the meeting pipeline.
+  click(tree, 'tabOverlay')
+  tree = render()
+  await settle()
+  tree = render()
+  const overlayText = textOf(tree)
+  assert.ok(overlayText.includes('overlayEnabledLabel'), 'the overlay tab offers a visibility switch')
+  assert.ok(overlayText.includes('overlayEnabledHint'), 'the switch explains that the meeting keeps running')
+  assert.ok(overlayText.includes('overlayOn'), 'the footer reflects the enabled overlay')
+  let overlayToggle = null
+  walk(tree, node => {
+    if (node.type !== 'label' || !textOf(node).includes('overlayEnabledLabel')) return
+    walk(node, child => {
+      if (child.type === 'input' && child.props?.type === 'checkbox') overlayToggle = child
+    })
+  })
+  assert.ok(overlayToggle, 'the visibility checkbox is rendered')
+  assert.equal(overlayToggle.props.checked, true, 'the checkbox follows the default-on setting')
+  overlayToggle.props.onChange({ target: { checked: false } })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(settingsPayload.overlayEnabled, false, 'unchecking posts the opt-out setting')
+  assert.ok(textOf(tree).includes('overlayOff'), 'the footer reflects the disabled overlay')
+  overlayToggle = null
+  walk(tree, node => {
+    if (node.type !== 'label' || !textOf(node).includes('overlayEnabledLabel')) return
+    walk(node, child => {
+      if (child.type === 'input' && child.props?.type === 'checkbox') overlayToggle = child
+    })
+  })
+  assert.equal(overlayToggle.props.checked, false, 'the checkbox stays unchecked after the round trip')
+  overlayToggle.props.onChange({ target: { checked: true } })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(settingsPayload.overlayEnabled, true, 'checking posts the opt-in setting')
+  assert.ok(textOf(tree).includes('overlayOn'), 'the footer reflects the re-enabled overlay')
 
   console.log('client render: all assertions passed')
 } catch (error) {
