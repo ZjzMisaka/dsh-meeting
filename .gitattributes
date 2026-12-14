@@ -6,3 +6,6 @@
 *.png binary
 *.ico binary
 *.wav binary
+
+# Built macOS app bundles: Mach-O binaries, plists and signatures are not text.
+sidecar/macos/*.app/** binary

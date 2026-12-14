@@ -33,6 +33,19 @@ const ARCHIVES = {
   [COMMON_PACKAGE]: URLS.onnxRuntime.common,
 }
 
+/**
+ * onnxruntime-node 1.31.1 ships napi-v6 binaries for darwin/arm64 but not
+ * darwin/x64, so the re-cut (which needs that runtime) is unavailable on Intel
+ * Macs. The Windows x64 build, and every other platform this plugin supports,
+ * is unchanged.
+ *
+ * @param {NodeJS.Platform} [platform]
+ * @param {string} [arch]
+ */
+export function recutSupported(platform = process.platform, arch = process.arch) {
+  return !(platform === 'darwin' && arch !== 'arm64')
+}
+
 /** Where the runtime lives: `<data>/ort/<version>/node_modules/<package>`. */
 export function ortRoot(dataRoot) {
   return join(dataRoot, 'ort', ORT_VERSION)
@@ -77,6 +90,7 @@ export function loadOrt(dataRoot) {
  * @returns {Promise<string>} the runtime root
  */
 export async function installOrt({ dataRoot, onProgress = () => {} }) {
+  if (!recutSupported()) throw new Error('ONNX Runtime is not available for this macOS architecture')
   if (ortInstalled(dataRoot)) return ortRoot(dataRoot)
   const root = ortRoot(dataRoot)
   const modules = join(root, 'node_modules')

@@ -18,8 +18,18 @@ export function whisperPaths(models) {
   }
 }
 
+/**
+ * Whisper refinement is wired to the Windows whisper.cpp CLI build only. The
+ * macOS sidecars do not ship a whisper binary yet, so the feature is hidden
+ * there instead of downloading a Windows executable that can never run.
+ */
+export function whisperSupported() {
+  return process.platform === 'win32'
+}
+
 /** @param {string} models */
 export function whisperAvailable(models) {
+  if (!whisperSupported()) return false
   const { exe, model } = whisperPaths(models)
   return existsSync(exe) && existsSync(model)
 }

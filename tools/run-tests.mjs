@@ -38,6 +38,8 @@ const TESTS = [
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
   { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },
+  { name: 'macos-platform', file: 'test-macos-platform.mjs' },
+  { name: 'pack-modes', file: 'test-pack-modes.mjs' },
   { name: 'minutes-target', file: 'test-minutes-target.js' },
   { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
   { name: 'tracks-unit', file: 'test-tracks-unit.mjs' },

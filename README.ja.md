@@ -85,6 +85,12 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 スクリプトは冪等です（既存ファイルはスキップ）。オフライン配布や一括導入に向いています。
 
+### macOS
+
+- macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。
+- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めて「リモート会議」を有効にすると、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否した場合は「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効に戻してください。
+- macOS では Whisper 精修はまだ提供しません（設定のダウンロード行も表示されません）。再分割は `onnxruntime-node` に darwin/x64 版がないため Apple Silicon のみです。
+
 ## 使い方
 
 1. サイドバーの **会議 → 新しい会議** を押す（初回はマイク許可）；
@@ -168,7 +174,7 @@ meetings/<タイムスタンプ>/
 - **音源は人物の証明ではありません**：「マイク話者」はマイクトラック上で得られた声紋クラスタのことで、その人が同室にいる証拠ではありません。「リモート話者」は PC 出力内の声紋クラスタで、会議プラットフォームの参加者の身元ではありません。会議アプリはリモート参加者全員を 1 つの出力に混ぜており、2 本のトラックから参加者ごとの音声には戻せません。
 - **話者分離**：各トラックはそのトラックの音声と字幕区間だけで埋め込み・クラスタリングし、2 本で埋め込み空間を共有しません。長い独話・複数人の同時発話・遠隔収音ではなお精度が下がります。自動モードで信頼度が足りないトラックだけを拒否して通知し、もう片方は保存します。想定人数を入れるとその人数で強制分割します（`1` は 1 グループ）。低信頼度の警告はレポートに残ります。改名や統合は同じトラック内だけです。
 - **再分割**：リアルタイムの区切りは無音だけを見るため、短い間で文が割れ、相槌や割り込みが 1 行に混ざります。再分割は録音全体で話者の切り替わりを判定し直し（両側が約 0.7 秒続くことを条件にします）、短い間隔を繋ぎ直してから各区分を認識し直します。したがって **テキストは元と異なります**（同じ文章の組み替えではなく再認識です）。再分割版は元の会議の `recut/` 子ディレクトリで、録音は共用、翻訳・議事録・話者・精修は独立です。再実行は新しい結果が完成してから置き換え、元の会議を削除すると再分割版も消えます。
-- **対応 OS**：Windows 10/11 x64（字幕ウィンドウは .NET Framework 4.8）。
+- **対応 OS**：Windows 10/11 x64（字幕ウィンドウは .NET Framework 4.8）、macOS 12 以降（字幕ウィンドウとマイク）、macOS 14.2 以降（システム音声）。macOS では Whisper 精修は未対応で、再分割は Apple Silicon のみです。
 - 録音する旨を同席者に伝えてください。
 
 ## トラブルシューティング
@@ -250,7 +256,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "今回の変更"
 ```
 
-- `release.ps1`：字幕ウィンドウとシステム音声のサイドカーを再ビルド → `package.json` を更新 → コミットして push → `pnpm pack` → npm へ公開 → GitHub Release を作成（バージョン付きとバージョンなしの 2 つの `.tgz` を添付）→ registry のバージョン、registry の tarball、Release アセットの URL を順に検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。
+- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15` ランナーが universal な 2 つの `.app` をビルド・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリだけを作り、スクリプトは `-AllowUnsignedMac` を付けない限り公開を拒否します。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
 - `publish-awesome.ps1`：ストアのエントリ自体を変えるときだけ使います。エントリは `releases/latest/download/dsh-meeting-plugin.tgz`（バージョンを含まないアセット名）を指しているため、以降のリリースは自動で反映され、tarball の PR は不要です。
 
 Node（既定では DSH ランタイムの node）・pnpm・ログイン済みの `gh`、および環境変数 `NPM_TOKEN`（npm の publish token）が必要です。

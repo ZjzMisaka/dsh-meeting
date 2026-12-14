@@ -21,6 +21,8 @@ param(
   [string]$Notes,
   [switch]$DryRun,
   [switch]$SkipBump,
+  [switch]$AllowUnsignedMac,
+  [string]$MacRunId,
   [string]$Node,
   [string]$Pnpm,
   [string]$Gh
@@ -127,8 +129,8 @@ if ($SkipBump) { Info "resuming $pkgName@$Version from package.json (no bump, no
 else { Info "version $($package.version) -> $Version" }
 
 if ($DryRun) {
-  if ($SkipBump) { Info "dry run: would pack, publish $pkgName@$Version to npm and release $tag" }
-  else { Info "dry run: would bump to $Version, build the sidecars, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
+  if ($SkipBump) { Info "dry run: would use the macOS sidecars already in the tree, pack, publish $pkgName@$Version to npm and release $tag" }
+  else { Info "dry run: would bump to $Version, build the Windows and macOS sidecars, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
   return
 }
 $exists = $false
@@ -167,6 +169,107 @@ for ($i = 1; $i -le 3; $i++) {
 }
 }
 
+# 2b. macOS sidecars. They are compiled, signed and notarized on a macOS GitHub
+#     runner, never on this Windows machine: Swift/AppKit and codesign/notarytool
+#     do not exist here. This script triggers that workflow, waits for the run of
+#     the commit it just pushed, downloads the artifact, and commits it. The build
+#     is only added here after the native half is ready for publishing.
+$macDir = Join-Path $root 'sidecar\macos'
+$macManifestPath = Join-Path $macDir 'macos-manifest.json'
+if (-not $SkipBump -or $MacRunId) {
+  $runId = $MacRunId
+  if (-not $runId) {
+    Info 'triggering the macOS sidecar build'
+    & $Gh workflow run macos-sidecars.yml --ref main -f "version=$Version"
+    if ($LASTEXITCODE -ne 0) { throw 'could not trigger macos-sidecars.yml; is the workflow on main?' }
+    Start-Sleep -Seconds 4
+    $head = (& git rev-parse HEAD).Trim()
+    $deadline = (Get-Date).AddMinutes(35)
+    while (-not $runId -and (Get-Date) -lt $deadline) {
+      $runs = @()
+      try {
+        $rawRuns = & $Gh run list --workflow macos-sidecars.yml --commit $head --limit 10 --json databaseId,status,conclusion,url 2>$null
+        if ($rawRuns) { $runs = @($rawRuns | ConvertFrom-Json) }
+      } catch { $runs = @() }
+      $latest = $runs | Sort-Object { [long]$_.databaseId } -Descending | Select-Object -First 1
+      if ($latest) { $runId = [string]$latest.databaseId } else { Start-Sleep -Seconds 5 }
+    }
+    if (-not $runId) { throw 'timed out waiting for the macOS sidecar workflow run to appear' }
+  }
+  Info "waiting for macOS sidecar workflow run $runId"
+  $deadline = (Get-Date).AddMinutes(35)
+  $conclusion = ''
+  while ((Get-Date) -lt $deadline) {
+    $view = $null
+    try { $view = (& $Gh run view $runId --json status,conclusion,url 2>$null) | ConvertFrom-Json } catch { $view = $null }
+    if ($view -and $view.status -eq 'completed') { $conclusion = [string]$view.conclusion; break }
+    Start-Sleep -Seconds 10
+  }
+  if ($conclusion -ne 'success') {
+    if ($conclusion) { try { & $Gh run view $runId --log-failed 2>&1 | Select-Object -Last 40 } catch {} }
+    throw "macOS sidecar workflow run $runId did not succeed (conclusion '$conclusion')."
+  }
+
+  $macTemp = Join-Path $env:TEMP "$pkgName-macos-$Version"
+  Remove-Item -Recurse -Force $macTemp -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $macTemp | Out-Null
+  & $Gh run download $runId --name macos-sidecars --dir $macTemp
+  if ($LASTEXITCODE -ne 0) { throw "could not download the macos-sidecars artifact of run $runId." }
+  $macArchive = Join-Path $macTemp 'macos-sidecars.tar.gz'
+  if (-not (Test-Path $macArchive)) { throw 'the workflow artifact has no macos-sidecars.tar.gz.' }
+  if (Test-Path $macDir) { Remove-Item -Recurse -Force $macDir }
+  New-Item -ItemType Directory -Force -Path $macDir | Out-Null
+  & tar -xzf $macArchive -C $macDir
+  if ($LASTEXITCODE -ne 0) { throw 'could not extract the macOS sidecar artifact.' }
+  $manifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
+  if ([string]$manifest.version -ne $Version) { throw "macOS sidecars are for version $($manifest.version), not $Version." }
+  if (-not $manifest.signed -and -not $AllowUnsignedMac) {
+    throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or pass -AllowUnsignedMac for a local/test release.'
+  }
+  if ($manifest.signed -and -not $manifest.notarized) { Info 'warning: macOS sidecars are signed but not notarized' }
+
+  # Windows has no executable bit. Mark the inner binaries executable in git so a
+  # source checkout on macOS gets +x; tools/fix-pack-modes.mjs does the same for
+  # the npm tarball packed below (pnpm on Windows ignores the git index mode).
+  & git add -A -- sidecar/macos
+  if ($LASTEXITCODE -ne 0) { throw 'git add sidecar/macos failed.' }
+  foreach ($relative in @(
+      'sidecar/macos/MeetingOverlay.app/Contents/MacOS/MeetingOverlay',
+      'sidecar/macos/SystemAudio.app/Contents/MacOS/SystemAudio'
+    )) {
+    & git update-index --chmod=+x -- $relative
+    if ($LASTEXITCODE -ne 0) { throw "git update-index --chmod=+x failed for $relative." }
+  }
+  & git diff --cached --quiet
+  if ($LASTEXITCODE -ne 0) {
+    & git commit -m "chore: macOS sidecars for $tag" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'git commit of the macOS sidecars failed.' }
+    for ($i = 1; $i -le 3; $i++) {
+      & git @gitProxy push origin main
+      if ($LASTEXITCODE -eq 0) { break }
+      if ($i -eq 3) { throw 'git push of the macOS sidecars failed.' }
+      Start-Sleep -Seconds 6
+    }
+  }
+}
+
+if (-not (Test-Path $macManifestPath)) {
+  throw 'sidecar/macos/macos-manifest.json is missing; let the macOS workflow run before releasing.'
+}
+$macManifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
+if ([string]$macManifest.version -ne $Version) {
+  throw "macOS sidecars are for version $($macManifest.version), not $Version; run the workflow for this version first."
+}
+if (-not $macManifest.signed -and -not $AllowUnsignedMac) {
+  throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or pass -AllowUnsignedMac for a local/test release.'
+}
+foreach ($relative in @(
+    'sidecar\macos\MeetingOverlay.app\Contents\MacOS\MeetingOverlay',
+    'sidecar\macos\SystemAudio.app\Contents\MacOS\SystemAudio'
+  )) {
+  if (-not (Test-Path (Join-Path $root $relative))) { throw "macOS sidecar is missing: $relative" }
+}
+
 # 3. Pack the tarball.
 $packDir = Join-Path $env:TEMP "$pkgName-pack-$Version"
 New-Item -ItemType Directory -Force -Path $packDir | Out-Null
@@ -174,6 +277,12 @@ New-Item -ItemType Directory -Force -Path $packDir | Out-Null
 $tgz = Join-Path $packDir "$pkgName-$Version.tgz"
 if (-not (Test-Path $tgz)) { throw "pnpm pack did not produce $tgz" }
 Info "packed $([math]::Round((Get-Item $tgz).Length / 1KB)) KB"
+
+# Windows pnpm writes mode 0644 for every tar entry and ignores the git executable
+# bit. Restore 0755 on the macOS binaries in the packed tarball; otherwise the
+# .app bundles installed on a Mac cannot start.
+& $Node (Join-Path $root 'tools\fix-pack-modes.mjs') $tgz
+if ($LASTEXITCODE -ne 0) { throw 'could not restore executable modes in the npm tarball.' }
 
 # A copy under a version-free name, so a storefront can point at
 # releases/latest/download/$pkgName.tgz and never follow a stale tag.
@@ -282,7 +391,9 @@ if (-not $published) {
     Info "publishing $pkgName@$Version to npm"
     # Keep pnpm's output: a bare throw hid the registry's own explanation
     # (E403 2FA, E409 already staged) behind "npm publish failed."
-    $publishOutput = & $Node $Pnpm publish --no-git-checks 2>&1 | Out-String
+    # Publish the already-corrected tarball, not a fresh pack: pnpm would recreate
+    # the 0644 modes for the macOS binaries that fix-pack-modes.mjs just repaired.
+    $publishOutput = & $Node $Pnpm publish $tgz --no-git-checks 2>&1 | Out-String
     $publishCode = $LASTEXITCODE
     Write-Host $publishOutput.TrimEnd()
     if ($publishCode -ne 0) {

@@ -1,0 +1,149 @@
+name: macOS sidecars
+
+# Builds the signed macOS sidecar bundles and uploads them as a workflow artifact.
+# The Windows release machine (tools/release.ps1) triggers this workflow, waits for
+# it, downloads the artifact, and packs it into the npm tarball. It can also be run
+# by hand from the Actions tab while iterating on the Swift sidecars.
+#
+# Optional repository secrets (all absent => ad-hoc signed, not distributable):
+#   MACOS_SIGN_IDENTITY       Developer ID Application: Name (TEAMID)
+#   MACOS_CERT_P12            base64 of the exported .p12 (certificate + private key)
+#   MACOS_CERT_PASSWORD       password of that .p12
+#   MACOS_KEYCHAIN_PASSWORD   any password for the temporary CI keychain
+#   MACOS_NOTARY_KEY_P8       App Store Connect API key (.p8), raw or base64
+#   MACOS_NOTARY_KEY_ID       key id of that API key
+#   MACOS_NOTARY_ISSUER_ID    issuer id of the Apple Developer team
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Plugin version to stamp into the app bundles (for example 0.6.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ inputs.version }}
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcrun swiftc --version
+          sw_vers
+
+      - name: Import Developer ID certificate
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_CERT_P12:-}" ]; then
+            echo "MACOS_CERT_P12 is not set: the apps will be ad-hoc signed only." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          export CERT_PATH
+          python3 - <<'PY'
+          import base64, os
+          with open(os.environ["CERT_PATH"], "wb") as fh:
+              fh.write(base64.b64decode(os.environ["MACOS_CERT_P12"]))
+          PY
+          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" signing.keychain
+          security default-keychain -s signing.keychain
+          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" signing.keychain
+          security import "$CERT_PATH" -k signing.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_KEYCHAIN_PASSWORD" signing.keychain
+
+      - name: Build universal apps
+        run: |
+          set -euo pipefail
+          bash scripts/build-macos-sidecars.sh
+
+      - name: Notarize and staple
+        env:
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_SIGN_IDENTITY:-}" ] || [ -z "${MACOS_NOTARY_KEY_P8:-}" ]; then
+            echo "MACOS_NOTARIZED=false" >> "$GITHUB_ENV"
+            echo "Signing or notarization secrets are missing; the apps are not ready for distribution." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          KEY_PATH="$RUNNER_TEMP/notary-key.p8"
+          export KEY_PATH
+          python3 - <<'PY'
+          import base64, os
+          raw = os.environ["MACOS_NOTARY_KEY_P8"].strip()
+          if raw.startswith("-----BEGIN"):
+              data = raw.encode()
+          else:
+              data = base64.b64decode(raw)
+          with open(os.environ["KEY_PATH"], "wb") as fh:
+              fh.write(data)
+          PY
+          mkdir -p "$RUNNER_TEMP/notarize"
+          for name in MeetingOverlay SystemAudio; do
+            ditto -c -k --keepParent "sidecar/macos/$name.app" "$RUNNER_TEMP/notarize/$name.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/notarize/$name.zip" \
+              --key "$KEY_PATH" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER_ID" --wait --timeout 30m
+            xcrun stapler staple "sidecar/macos/$name.app"
+            xcrun stapler validate "sidecar/macos/$name.app"
+          done
+          echo "MACOS_NOTARIZED=true" >> "$GITHUB_ENV"
+
+      - name: Verify and write manifest
+        run: |
+          set -euo pipefail
+          for name in MeetingOverlay SystemAudio; do
+            app="sidecar/macos/$name.app"
+            binary="$app/Contents/MacOS/$name"
+            archs="$(lipo -archs "$binary")"
+            echo "$name architectures: $archs"
+            case " $archs " in *" arm64 "*) ;; *) echo "$name is missing arm64" >&2; exit 1 ;; esac
+            case " $archs " in *" x86_64 "*) ;; *) echo "$name is missing x86_64" >&2; exit 1 ;; esac
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+          signed=false
+          if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then signed=true; fi
+          SIGNED="$signed" NOTARIZED="${MACOS_NOTARIZED:-false}" python3 - <<'PY'
+          import json, os
+          manifest = {
+              "version": os.environ["VERSION"],
+              "commit": os.environ["GITHUB_SHA"],
+              "signed": os.environ["SIGNED"] == "true",
+              "notarized": os.environ["NOTARIZED"] == "true",
+              "bundles": ["MeetingOverlay.app", "SystemAudio.app"],
+          }
+          with open("sidecar/macos/macos-manifest.json", "w", encoding="utf-8") as fh:
+              json.dump(manifest, fh, indent=2)
+              fh.write("\n")
+          PY
+          cat sidecar/macos/macos-manifest.json
+
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/macos-sidecars.tar.gz" -C sidecar/macos \
+            MeetingOverlay.app SystemAudio.app macos-manifest.json
+          shasum -a 256 "$RUNNER_TEMP/macos-sidecars.tar.gz" | awk '{print $1}' > "$RUNNER_TEMP/macos-sidecars.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-sidecars
+          path: |
+            ${{ runner.temp }}/macos-sidecars.tar.gz
+            ${{ runner.temp }}/macos-sidecars.sha256
+          if-no-files-found: error
+          retention-days: 30

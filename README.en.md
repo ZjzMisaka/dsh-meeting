@@ -85,6 +85,12 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 The script is idempotent: existing files are skipped. It is handy for offline setups or batch installs.
 
+### macOS
+
+- macOS 12 or later runs microphone meetings and the caption overlay. Remote meeting (system audio) needs macOS 14.2 or later, where it uses a Core Audio tap and asks for the Audio Recording permission.
+- Windows keeps its WPF `.exe` sidecars; macOS uses the signed AppKit `MeetingOverlay.app` and Core Audio `SystemAudio.app` under `sidecar/macos/`, with the same protocol and arguments. The first time Remote meeting is enabled, macOS asks for `DSH Meeting System Audio` to record audio; if it was denied, re-enable it in System Settings → Privacy & Security → Audio Recording.
+- Whisper refinement is not offered on macOS yet (its download row is hidden). Re-cut is available on Apple Silicon only, because `onnxruntime-node` has no darwin/x64 binding.
+
 ## Usage
 
 1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
@@ -168,7 +174,7 @@ Plugin-level state is not inside a meeting directory; by default it sits next to
 - **Source is not identity**: “Microphone speaker” means a voice cluster captured on the microphone track, not proof that the person is in the room. Loudspeaker bleed, echo cancellation and nearby listeners can cross sources. “Remote speaker” is a cluster in the computer-output mix, not a platform participant identity: the meeting app has already mixed all remote participants into one output, and two tracks cannot recover per-participant streams. Notifications and music may also enter the remote track.
 - **Speaker separation**: each track is embedded and clustered using only its own audio and caption spans, never a shared embedding space. One person talking at length, several people interrupting, and far-field recordings still reduce accuracy. In automatic mode a weak track is rejected on its own while the other is saved. Giving a track an expected count forces that many groups (`1` assigns one group directly); the low-confidence warning still remains in the report. Manual renames and merges stay within one track.
 - **Re-cut**: the live pass cuts on silence alone, so a short pause breaks a sentence and an interruption lands in one line. Generate / re-cut re-decides the turn boundaries over the whole file (both sides must hold for about 0.7 s), joins the short gaps back, and transcribes each new segment again. The text therefore **differs** from the original — it is a fresh recognition, not the same text reflowed. The re-cut is the `recut/` child of the original: the recording is shared while translations, minutes, speakers and refinement are independent; a second run replaces it only after the new result is complete, and deleting the original removes it too.
-- **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8).
+- **Platform**: Windows 10/11 x64 (the overlay uses .NET Framework 4.8); macOS 12+ for the overlay and microphone, macOS 14.2+ for system audio. Whisper refinement is not available on macOS yet; re-cut needs Apple Silicon.
 - Tell the people in the room that the meeting is being recorded.
 
 ## Troubleshooting
@@ -250,7 +256,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "what changed"
 ```
 
-- `release.ps1`: rebuilds the overlay and the system-audio sidecar → bumps `package.json` → commits and pushes → runs `pnpm pack` → publishes to npm → creates the GitHub release (attaching both the versioned and the version-free `.tgz`) → verifies the registry version, the registry tarball and the release asset URL in turn. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps.
+- `release.ps1`: rebuilds the Windows sidecars → bumps `package.json` → commits and pushes → triggers the `macos-sidecars` GitHub Actions workflow (a `macos-15` runner builds, signs and notarizes the two universal `.app` bundles) → downloads the artifact and commits it under `sidecar/macos/` → runs `pnpm pack` (repairing the executable bits of the macOS binaries) → publishes to npm → creates the GitHub release → verifies the registry version, tarball and release asset. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps. The Windows machine still needs no Apple toolchain: the workflow runs on GitHub, and `-MacRunId` / `-SkipBump` let you resume it. Without the optional `MACOS_*` repository secrets the workflow produces ad-hoc signed apps and the script refuses to publish unless `-AllowUnsignedMac` is passed for a local test. The required secret names and the macOS build notes are in the Chinese README.
 - `publish-awesome.ps1`: only needed when the store entry itself changes. The entry points at `releases/latest/download/dsh-meeting-plugin.tgz` (an asset name without a version), so every future release is picked up automatically and no tarball PR is needed.
 
 Requires Node (the DSH runtime node is used by default), pnpm, a logged-in `gh` and `NPM_TOKEN` (an npm publish token).

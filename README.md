@@ -85,6 +85,13 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 脚本是幂等的：已存在的文件会跳过，适合离线部署或批量安装。
 
+### macOS
+
+- macOS 12 及以上可运行麦克风会议与浮窗；「远程会议」的系统声音采集需要 macOS 14.2 及以上（使用 Core Audio tap，系统要求授予「音频录制」权限）。
+- Windows 与 macOS 各用自己的原生侧车：Windows 沿用 WPF 的 `.exe`；macOS 使用 `sidecar/macos/` 下的 `MeetingOverlay.app`（AppKit 浮窗）与 `SystemAudio.app`（Core Audio 系统声音），协议与 Windows 版本相同。
+- 第一次开启「远程会议」时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝或未授权时该功能不可用；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开。麦克风权限由 DSH 桌面端申请。
+- macOS 上 Whisper 精修暂未提供，设置里不会显示它的下载项；「生成精切」只在 Apple Silicon 上可用（`onnxruntime-node` 没有 darwin/x64 构建）。其余实时字幕、翻译、说话人分离、纪要可用。
+
 ## 使用
 
 1. 点击左侧栏 **会议** → **开始新会议**，首次会请求麦克风权限；
@@ -168,7 +175,7 @@ meetings/<时间戳>/
 - **声源不等于身份**：「麦克风发言人」表示该声纹簇出现在麦克风采集轨上，并不证明此人物理上在房间内；外放、回声消除和旁听者都可能造成串轨。「远程发言人」是电脑输出里聚出的声纹簇，不包含会议平台的参会者身份；所有远端参与者被会议软件混在同一个输出端，双轨不能把他们拆成平台级的逐人音轨。电脑上的通知、音乐也可能进入远程轨。
 - **说话人分离**：每一轨用自己的音频和字幕片段做嵌入与聚类，两轨不共用一个嵌入空间。单人久说、多人抢话、远场录音仍会降低准确度。自动模式下质量不够时引擎只拒绝出问题的那一轨并提示，另一轨照常保存；为某轨填写预计人数即按该人数强制分组（`1` 直接归一组），仍会在报告中保留低可信度警告。也可手动改标签或合并，但只在同一轨内生效。
 - **重新精切**：实时分段按静音切分，停顿会切断句子、抢话会挤进一行。「生成精切 / 重新精切」按整场重新判定换人点（两侧各持续约 0.7 秒才判定为换人）再把短间隔接回去，随后重新识别每一段。因此**精切版的文字会与原文有出入**——它是重新识别，不是同一份文本重排。精切版是原会议目录下的 `recut/`：录音共用，翻译、纪要、发言人、精修各自独立；再次精切会覆盖它（新结果写成功后才替换上一版），删除原会议会连同精切版一起删除。
-- **平台**：Windows 10/11 x64（浮窗依赖 .NET Framework 4.8）。
+- **平台**：Windows 10/11 x64（浮窗依赖 .NET Framework 4.8）；macOS 12+（浮窗与麦克风），macOS 14.2+ 支持系统声音。macOS 的 Whisper 精修暂未提供，精切需要 Apple Silicon。
 - 录音前请确认在场人员知情。
 
 ## 故障排查
@@ -235,6 +242,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 
 脚本使用系统自带的 .NET Framework 编译器（无需 SDK），默认把两个 `.exe` 写到 `sidecar\`；`-Only overlay` 只编译浮窗，`-OutDir <目录>` 换个输出目录。`/codepage:65001` 由脚本固定传入：`Overlay.cs` 是没有 BOM 的 UTF-8，少了它里面的「中」「日」「｜」会编译成乱码。
 
+macOS 的两个侧车只能在装有 Xcode 命令行工具的 Mac 上构建。产物是 universal（arm64 + x86_64）的 `.app`，签名方式由环境变量 `MACOS_SIGN_IDENTITY` 决定：不设时做 ad-hoc 签名（仅供本机测试），设置后使用 Developer ID 签名：
+
+```bash
+bash scripts/build-macos-sidecars.sh
+```
+
 ### 新增界面语言
 
 1. 在 `client.js` 的 `DICT` 中加一份字典（键与 `en` 保持一致）；
@@ -250,7 +263,10 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
 ```
 
-- `release.ps1`：重新编译两个侧车 → 更新 `package.json` → 提交并推送 → `pnpm pack` → 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
+- `release.ps1`：重新编译 Windows 侧车 → 更新 `package.json` → 提交并推送 → 触发 GitHub Actions 的 `macos-sidecars` 工作流（在 `macos-15` runner 上编译、签名、公证两个 `.app`）→ 等待并下载 artifact，解包提交 `sidecar/macos/` → `pnpm pack`（修正 tarball 中 macOS 二进制的可执行位）→ 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
+- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包，脚本默认拒绝发布；本地测试可显式加 `-AllowUnsignedMac`。
+- 在 GitHub 仓库的 Settings → Secrets and variables → Actions 中配置（名称固定）：`MACOS_SIGN_IDENTITY`（如 `Developer ID Application: Name (TEAMID)`）、`MACOS_CERT_P12`（导出的 .p12 的 base64，含证书与私钥）、`MACOS_CERT_PASSWORD`、`MACOS_KEYCHAIN_PASSWORD`（临时钥匙串的任意密码）、`MACOS_NOTARY_KEY_P8`（App Store Connect API 的 .p8，原文或 base64）、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID`。工作流定义在 `.github/workflows/macos-sidecars.yml`，签名/公证都只在 macOS runner 上做，凭据不要放进仓库。
+- `tools/fix-pack-modes.mjs`：Windows 上的 `pnpm pack` 会把所有 tar 条目写成 0644（Windows 文件系统没有可执行位），本脚本在打包后把 macOS `.app` 内的目录与 `Contents/MacOS/*` 改成 0755；`release.ps1` 发布的是修正后的 tarball。`tools/test-pack-modes.mjs` 覆盖这一点。
 - `publish-awesome.ps1`：只在要改商店条目时用一次。条目指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。
 
 依赖 Node（默认使用 DSH 运行时里的 node）、pnpm、已登录的 `gh`，以及环境变量 `NPM_TOKEN`（npm 的 publish token）。

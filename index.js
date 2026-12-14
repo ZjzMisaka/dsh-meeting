@@ -3,8 +3,10 @@
  * `host/` together and hands them to DSH. There is no business logic here.
  */
 import { mkdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { macOSAtLeast, sidecarPaths } from './lib/platform.js'
 import { createEngineClient } from './host/engine-client.js'
 import { createEngineProcess } from './host/engine-process.js'
 import { createLlm } from './host/llm.js'
@@ -37,13 +39,27 @@ const logging = createLogging({ logDir: join(ROOT, 'logs') })
  * @param {*} ctx plugin context; `tools` and `llm` are the capabilities this half needs
  */
 export function apply(ctx) {
+  const sidecars = sidecarPaths(ROOT)
+  // The Core Audio tap the macOS system-audio helper uses exists from 14.2.
+  // Below that the optional remote-meeting feature is simply unavailable; the
+  // microphone path and the overlay (built for macOS 12) still work.
+  let systemAudio = sidecars.systemAudio
+  if (process.platform === 'darwin') {
+    let version = ''
+    try {
+      version = execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8', timeout: 3000 }).trim()
+    } catch {
+      /* not a usable macOS toolchain: leave the optional helper off */
+    }
+    if (!macOSAtLeast(version)) systemAudio = ''
+  }
   const paths = {
     root: ROOT,
     enginePath: join(ROOT, 'engine', 'server.js'),
     models: join(ROOT, 'models'),
     meetings: join(ROOT, 'meetings'),
-    overlay: join(ROOT, 'sidecar', 'MeetingOverlay.exe'),
-    systemAudio: join(ROOT, 'sidecar', 'SystemAudio.exe'),
+    overlay: sidecars.overlay,
+    systemAudio,
   }
   mkdirSync(paths.meetings, { recursive: true })
 

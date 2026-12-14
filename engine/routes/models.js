@@ -6,7 +6,8 @@
  * runs is a 409 rather than a queue.
  */
 import { modelStatus, downloadModels } from '../lib/models.js'
-import { loadOrt, ortInstalled } from '../lib/ort-runtime.js'
+import { loadOrt, ortInstalled, recutSupported } from '../lib/ort-runtime.js'
+import { whisperSupported } from '../lib/whisper.js'
 import { readJsonBody, sendJson } from '../http.js'
 
 export const modelRoutes = [
@@ -22,8 +23,9 @@ export const modelRoutes = [
         const plan = {
           core: want.core === true && !installed.core,
           diarization: want.diarization === true && !installed.diarization,
-          whisper: want.whisper === true && !installed.whisper,
-          segmentation: want.segmentation === true && (!installed.segmentation || !ortInstalled(ctx.dataRoot)),
+          whisper: want.whisper === true && whisperSupported() && !installed.whisper,
+          segmentation:
+            want.segmentation === true && recutSupported() && (!installed.segmentation || !ortInstalled(ctx.dataRoot)),
         }
         if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) {
           return sendJson(req, res, 400, { error: 'nothing-to-download' })

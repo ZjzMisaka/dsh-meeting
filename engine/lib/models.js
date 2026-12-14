@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { downloadFile, downloadProblem, runCommand } from './download.js'
 import { installOrt } from './ort-runtime.js'
+import { whisperAvailable, whisperSupported } from './whisper.js'
 
 /**
  * The one place the download locations live. `scripts/download-models.ps1` reads
@@ -31,9 +32,7 @@ export function modelStatus(models) {
     existsSync(join(models, 'sensevoice', 'tokens.txt')) &&
     existsSync(join(models, 'vad', 'silero_vad.onnx'))
   const diarization = existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
-  const whisper =
-    existsSync(join(models, 'whisper', 'Release', 'whisper-cli.exe')) &&
-    existsSync(join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin'))
+  const whisper = whisperAvailable(models)
   const segmentation = existsSync(join(models, 'segmentation', 'model.onnx'))
   return { core, diarization, whisper, segmentation }
 }
@@ -58,6 +57,7 @@ export async function downloadModels({ models, dataRoot, want, onProgress = () =
     files.push([SEGMENTATION, join(models, 'segmentation', 'model.onnx')])
   }
   if (want.whisper) {
+    if (!whisperSupported()) throw new Error('Whisper refinement is not available on this platform')
     files.push([WHISPER_BIN, join(models, 'whisper', 'whisper-blas.zip')])
     files.push([WHISPER_MODEL, join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin')])
   }

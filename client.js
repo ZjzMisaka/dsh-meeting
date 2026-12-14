@@ -3121,7 +3121,7 @@ window.__ModuleLoader__.load({
             settingsTab === 'models'
               ? h(SettingsModels, { t, settings, state, onPatch, downloadNote, onDownload, modelInstalled })
               : null,
-            settingsTab === 'audio' ? h(SettingsAudio, { t, settings, onPatch }) : null,
+            settingsTab === 'audio' ? h(SettingsAudio, { t, settings, state, onPatch }) : null,
             settingsTab === 'minutes' ? h(SettingsMinutes, { t, settings, state, onPatch }) : null,
             settingsTab === 'translate'
               ? h(SettingsTranslate, { t, settings, state, targets, onToggleTarget, onPatch })
@@ -3154,6 +3154,11 @@ window.__ModuleLoader__.load({
             : Math.max(0, Math.round(state.download.received / 1024 / 1024)) + ' MB'
           : null
       const offline = state.status === 'offline'
+      // Optional pieces that this host cannot run are left out instead of offering
+      // a download that would fail (for example Whisper on macOS, or the re-cut on
+      // Intel Macs where onnxruntime-node has no darwin/x64 binary).
+      const canRecut = !state.support || state.support.recut !== false
+      const canWhisper = !state.support || state.support.whisper !== false
       return h(
         React.Fragment,
         null,
@@ -3176,24 +3181,28 @@ window.__ModuleLoader__.load({
           offline,
           onDownload,
         }),
-        modelRow({
-          t,
-          modelKey: 'segmentation',
-          label: t('modelSegmentation'),
-          size: '116 MB',
-          installed: modelInstalled('segmentation'),
-          offline,
-          onDownload,
-        }),
-        modelRow({
-          t,
-          modelKey: 'whisper',
-          label: t('modelWhisper'),
-          size: '570 MB',
-          installed: modelInstalled('whisper'),
-          offline,
-          onDownload,
-        }),
+        canRecut
+          ? modelRow({
+              t,
+              modelKey: 'segmentation',
+              label: t('modelSegmentation'),
+              size: '116 MB',
+              installed: modelInstalled('segmentation'),
+              offline,
+              onDownload,
+            })
+          : null,
+        canWhisper
+          ? modelRow({
+              t,
+              modelKey: 'whisper',
+              label: t('modelWhisper'),
+              size: '570 MB',
+              installed: modelInstalled('whisper'),
+              offline,
+              onDownload,
+            })
+          : null,
         progress !== null
           ? h(
               'div',
@@ -3435,7 +3444,7 @@ window.__ModuleLoader__.load({
     }
 
     /** The audio tab: input device, what the browser may process, system audio. */
-    function SettingsAudio({ t, settings, onPatch }) {
+    function SettingsAudio({ t, settings, state, onPatch }) {
       const [devices, setDevices] = React.useState([])
       React.useEffect(() => {
         const media = navigator.mediaDevices
@@ -3501,18 +3510,24 @@ window.__ModuleLoader__.load({
           ),
         ),
         note(t('micProcessingHint')),
-        section(t('audioSystem')),
-        h(
-          'label',
-          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
-          h('input', {
-            type: 'checkbox',
-            checked: settings.remoteMeeting === true,
-            onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
-          }),
-          t('remoteMeetingLabel'),
-        ),
-        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
+        state.support && state.support.systemAudio === false
+          ? null
+          : h(
+              React.Fragment,
+              null,
+              section(t('audioSystem')),
+              h(
+                'label',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: settings.remoteMeeting === true,
+                  onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
+                }),
+                t('remoteMeetingLabel'),
+              ),
+              h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
+            ),
       )
     }
 

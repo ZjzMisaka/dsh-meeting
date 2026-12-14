@@ -13,7 +13,10 @@
  * They only differ on a meeting longer than the cap. `count` is what the panel
  * can render; `countTotal` is the honest total the file has.
  */
+import { existsSync } from 'node:fs'
 import { sendJson } from '../http.js'
+import { recutSupported } from '../lib/ort-runtime.js'
+import { whisperSupported } from '../lib/whisper.js'
 
 /** The `/state` body: status, per-job progress, settings the panel mirrors, captions. */
 function buildStateView(ctx) {
@@ -42,6 +45,16 @@ function buildStateView(ctx) {
     whisper: capabilities.whisper,
     diarization: capabilities.diarization,
     models: capabilities.models,
+    // Which optional platform-bound pieces this host can actually run. The page
+    // uses this to hide downloads/actions that would be dead on this Mac.
+    support: {
+      platform: process.platform,
+      arch: process.arch,
+      whisper: whisperSupported(),
+      recut: recutSupported(),
+      overlay: Boolean(ctx.overlayPath && existsSync(ctx.overlayPath)),
+      systemAudio: Boolean(ctx.systemAudioPath && existsSync(ctx.systemAudioPath)),
+    },
     download: state.download ?? null,
     translateTo: settings.translateTo ?? 'off',
     overlayLines: ctx.overlayLineCount(),

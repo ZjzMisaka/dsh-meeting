@@ -51,6 +51,13 @@ const pipeLines = (stream, write) => {
 const findHostModules = () => {
   const candidates = []
   if (process.env.DSH_INSTALL_DIR) candidates.push(join(process.env.DSH_INSTALL_DIR, 'node_modules'))
+  // In a packaged Electron app on macOS the executable is Contents/MacOS/<app>
+  // and resources live in Contents/Resources; the Windows/Linux-shaped paths
+  // below cannot see the asar there.
+  if (process.resourcesPath) {
+    candidates.push(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules'))
+    candidates.push(join(process.resourcesPath, 'app', 'dsh', 'node_modules'))
+  }
   candidates.push(join(dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'node_modules'))
   candidates.push(join(dirname(process.execPath), 'resources', 'app', 'dsh', 'node_modules'))
   return candidates.find(dir => existsSync(join(dir, 'ws', 'package.json')))
