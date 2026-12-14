@@ -1,0 +1,10 @@
+{
+  "version": "0.6.1",
+  "commit": "aa8dae8051b264bdf5d46f97c35ac256b72f24c4",
+  "signed": false,
+  "notarized": false,
+  "bundles": [
+    "MeetingOverlay.app",
+    "SystemAudio.app"
+  ]
+}
