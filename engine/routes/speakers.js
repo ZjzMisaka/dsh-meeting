@@ -6,6 +6,7 @@
  * save path; they only diverge on the payload they read.
  */
 import { readJsonBody, sendJson } from '../http.js'
+import { normalizeSource, speakerKey } from '../lib/tracks.js'
 
 export const speakerRoutes = [
   {
@@ -38,15 +39,20 @@ export const speakerRoutes = [
         const speaker = Number(payload.speaker)
         const name = String(payload.name ?? '').trim()
         if (!Number.isInteger(speaker) || speaker <= 0) return sendJson(req, res, 400, { error: 'bad-speaker' })
+        const source = payload.source == null ? null : normalizeSource(payload.source)
+        if (payload.source != null && source == null) return sendJson(req, res, 400, { error: 'bad-speaker' })
+        const key = speakerKey(source, speaker)
         const names = ctx.diarization.loadNames(dir)
-        if (name) names[String(speaker)] = name
-        else delete names[String(speaker)]
+        if (name) names[key] = name
+        else delete names[key]
         ctx.diarization.saveNames(dir, names)
         if (name) ctx.names.remember(name)
-        for (const caption of state.captions) {
-          if (caption.speaker !== speaker) continue
-          if (name) caption.speakerName = name
-          else delete caption.speakerName
+        if (dir === state.dir) {
+          for (const caption of state.captions) {
+            if (caption.speaker !== speaker || normalizeSource(caption.source) !== source) continue
+            if (name) caption.speakerName = name
+            else delete caption.speakerName
+          }
         }
         ctx.broadcast({ type: 'speakers', names })
         return sendJson(req, res, 200, { names })
@@ -72,28 +78,26 @@ function assignOrMerge(ctx, req, res, params, url) {
     const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
     if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
     const captions = ctx.diarization.captionsFor(dir)
-    const report = ctx.store.readSpeakerReport(dir)
-    const quality = report?.quality ?? null
-
     if (url.pathname === '/speakers/merge') {
       const from = Number(payload.from)
       const to = Number(payload.to)
       if (!Number.isInteger(from) || !Number.isInteger(to) || from <= 0 || to <= 0 || from === to) {
         return sendJson(req, res, 400, { error: 'bad-speakers' })
       }
+      const source = payload.source == null ? null : normalizeSource(payload.source)
+      if (payload.source != null && source == null) return sendJson(req, res, 400, { error: 'bad-speaker' })
       let touched = 0
       for (const caption of captions) {
-        if (caption.speaker !== from) continue
+        if (caption.speaker !== from || normalizeSource(caption.source) !== source) continue
         caption.speaker = to
         caption.speakerConfidence = 1
         touched += 1
       }
       if (touched === 0) return sendJson(req, res, 400, { error: 'nothing-to-merge' })
       ctx.diarization.renumber(dir, captions)
-      const groups = ctx.diarization.groups(captions)
       ctx.store.writeFinalTranscript(dir, captions)
-      ctx.diarization.saveReport(dir, { quality, groups, manual: true })
-      return sendJson(req, res, 200, { ok: true, count: groups.length, groups })
+      const saved = ctx.diarization.saveEdited(dir, captions)
+      return sendJson(req, res, 200, { ok: true, count: saved.count, groups: saved.groups })
     }
 
     const caption = captions.find(item => item.id === payload.captionId)
@@ -102,10 +106,14 @@ function assignOrMerge(ctx, req, res, params, url) {
     if (target === 'none') {
       delete caption.speaker
       delete caption.speakerConfidence
+      delete caption.speakerName
     } else {
       let number
       if (target === 'new') {
-        const used = captions.map(item => Number(item.speaker) || 0)
+        const source = normalizeSource(caption.source)
+        const used = captions
+          .filter(item => normalizeSource(item.source) === source)
+          .map(item => Number(item.speaker) || 0)
         number = Math.max(0, ...used) + 1
       } else {
         number = Number(target)
@@ -115,10 +123,11 @@ function assignOrMerge(ctx, req, res, params, url) {
       }
       caption.speaker = number
       caption.speakerConfidence = 1
+      delete caption.speakerName
     }
-    const groups = ctx.diarization.groups(captions)
     ctx.store.writeFinalTranscript(dir, captions)
-    ctx.diarization.saveReport(dir, { quality, groups, manual: true })
-    return sendJson(req, res, 200, { ok: true, count: groups.length, groups })
+    const saved = ctx.diarization.saveEdited(dir, captions)
+    ctx.diarization.applyNames(dir, captions)
+    return sendJson(req, res, 200, { ok: true, count: saved.count, groups: saved.groups })
   })
 }

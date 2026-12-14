@@ -14,9 +14,12 @@ import { assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { readWav, WavWriter } from './lib/wav.js'
 import { BACKFILL_WINDOW_MS } from './lib/translate-gate.js'
+import { normalizeSource, pcm16Channels, speakerKey, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 import {
   MEETING_FILES,
   meetingAudioFile,
+  meetingTrackIds,
+  meetingTracks,
   readJsonl,
   readMeetingCaptions,
   writeFinalTranscript,
@@ -50,6 +53,14 @@ export function pcm16ToFloat(buf) {
 /** Mic audio is 16 kHz mono; the byte-to-second conversion lives here. */
 const SAMPLE_RATE = 16000
 
+/** The old worklet's limiter, kept for the compatibility mix written beside source tracks. */
+function softLimit(value) {
+  const magnitude = value < 0 ? -value : value
+  if (magnitude <= 0.9) return value
+  const limited = 0.9 + 0.1 * Math.tanh((magnitude - 0.9) / 0.1)
+  return value < 0 ? -limited : limited
+}
+
 /**
  * Build the capture service for one runtime.
  *
@@ -57,6 +68,9 @@ const SAMPLE_RATE = 16000
  */
 export function createCapture(runtime) {
   const service = {}
+  /** Set by the first tracked frame: independent writers, segmenters and counts. */
+  let tracked = null
+  let warnedTrackMismatch = false
 
   /** Speech models are loaded on first use so the engine can start before they exist. */
   service.ensureSpeech = () => {
@@ -103,6 +117,8 @@ export function createCapture(runtime) {
     state.refineSkipped = null
     state.speakerCount = 0
     state.speakerQuality = null
+    state.speakerTracks = null
+    state.clientStats = null
     state.diarizationRev = 0
     state.diarizeProgress = null
     state.translationRev = 0
@@ -114,6 +130,9 @@ export function createCapture(runtime) {
     if (state.retranslate?.active) runtime.translate.cancel('a new meeting started')
     state.receivedSamples = 0
     state.firstChunkLogged = false
+    state.tracks = []
+    tracked = null
+    warnedTrackMismatch = false
     // Fresh segmenter per meeting: its sample counter and audio history are per-meeting,
     // otherwise caption timestamps inherit the previous meeting's audio offset.
     runtime.segmenter = null
@@ -134,9 +153,27 @@ export function createCapture(runtime) {
   service.stop = () => {
     const { state } = runtime
     if (state.status !== 'recording') return
-    if (runtime.segmenter) for (const segment of runtime.segmenter.flush()) service.emit(segment)
+    const tail = []
+    if (runtime.segmenter) for (const segment of runtime.segmenter.flush()) tail.push(segment)
+    if (tracked) {
+      for (const source of tracked.sources) {
+        const segmenter = tracked.segmenters[source]
+        if (!segmenter) continue
+        for (const segment of segmenter.flush()) {
+          segment.source = source
+          tail.push(segment)
+        }
+      }
+    }
+    tail.sort((a, b) => a.t0 - b.t0)
+    for (const segment of tail) service.emit(segment)
     runtime.wavWriter?.close()
     runtime.wavWriter = null
+    if (tracked) {
+      for (const source of tracked.sources) tracked.writers[source].close()
+      writeTrackManifest(true)
+    }
+    tracked = null
     writeFileSync(
       join(state.dir, MEETING_FILES.meta),
       JSON.stringify(
@@ -221,12 +258,116 @@ export function createCapture(runtime) {
       text: result.text,
       lang: lockedLanguage ?? normalizeLang(result.lang) ?? runtime.language,
       at: Date.now(),
+      ...(segment.source ? { source: segment.source } : {}),
     }
     state.captions.push(caption)
     if (state.captions.length > runtime.caps.maxCaptions) state.captions.shift()
     appendFileSync(join(state.dir, MEETING_FILES.transcript), JSON.stringify(caption) + '\n')
     runtime.broadcast({ type: 'caption', caption })
     console.log(`[caption ${caption.id}] ${formatTimestamp(caption.t0)} ${caption.text}`)
+  }
+
+  /**
+   * One interleaved frame from a source-aware recorder.
+   *
+   * Each channel has the same number of frames and shares the capture worklet's
+   * timeline. We store each source independently and feed a separate VAD stream;
+   * the compatibility mix is derived here and never used for tracked captions.
+   *
+   * @param {string[]} sources channel order advertised by the WebSocket URL
+   * @param {Buffer} data interleaved Pcm16LE
+   */
+  service.ingestTracks = (sources, data) => {
+    const { state } = runtime
+    if (state.status !== 'recording' || !state.dir) return
+    const channels = pcm16Channels(data, sources.length)
+    if (!channels) {
+      console.warn(`[engine] dropped a ragged tracked frame (${data.byteLength} bytes, ${sources.length} channels)`)
+      return
+    }
+    if (!tracked) {
+      tracked = { sources: sources.slice(), writers: {}, segmenters: {}, samples: {} }
+      for (const source of tracked.sources) {
+        tracked.writers[source] = new WavWriter(join(state.dir, TRACK_FILES[source]))
+        tracked.segmenters[source] = null
+        tracked.samples[source] = 0
+      }
+      state.tracks = tracked.sources.slice()
+      // Write an initial manifest immediately: a hard crash still leaves enough
+      // information to find the source recordings beside the compatibility mix.
+      writeTrackManifest(false)
+      console.log(`[engine] tracked capture: ${tracked.sources.join(' + ')}`)
+    } else if (tracked.sources.join(',') !== sources.join(',')) {
+      if (!warnedTrackMismatch) {
+        warnedTrackMismatch = true
+        console.warn(`[engine] ignored a tracked frame with changed channels: ${sources.join(',')}`)
+      }
+      return
+    }
+
+    const frames = channels[0].length
+    state.receivedSamples = (state.receivedSamples ?? 0) + frames
+    for (let channel = 0; channel < tracked.sources.length; channel++) {
+      const source = tracked.sources[channel]
+      tracked.writers[source].write(channels[channel])
+      tracked.samples[source] += frames
+    }
+
+    // Compatibility output for old actions (refine, re-cut fallback, downloads).
+    // `0.7` and the limiter match what the browser mixer used to send.
+    if (runtime.wavWriter) {
+      const micIndex = tracked.sources.indexOf('mic')
+      const remoteIndex = tracked.sources.indexOf('remote')
+      const mixed = new Float32Array(frames)
+      for (let i = 0; i < frames; i++) {
+        const remote = remoteIndex >= 0 ? channels[remoteIndex][i] * 0.7 : 0
+        mixed[i] = softLimit((micIndex >= 0 ? channels[micIndex][i] : 0) + remote)
+      }
+      runtime.wavWriter.write(mixed)
+    }
+
+    // Each source has its own VAD clock: both start at worklet frame zero and
+    // every frame carries both channels, so their timestamps share one timeline.
+    for (let channel = 0; channel < tracked.sources.length; channel++) {
+      const source = tracked.sources[channel]
+      if (!tracked.segmenters[source]) {
+        tracked.segmenters[source] = createSegmenter({
+          models: runtime.models,
+          maxSegmentSeconds: runtime.segmentSeconds,
+        })
+      }
+      for (const segment of tracked.segmenters[source].feed(channels[channel])) {
+        segment.source = source
+        service.emit(segment)
+      }
+    }
+  }
+
+  /** Write/refresh tracks.json with the counts the engine actually received. */
+  function writeTrackManifest(final) {
+    const { state } = runtime
+    if (!tracked || !state.dir) return
+    const stats = state.clientStats ?? {}
+    const remoteDropped = Math.max(0, Math.round(Number(stats.remoteDropped ?? 0) || 0))
+    // An outgoing queue overflow loses whole interleaved frames, so both source
+    // tracks are short by that many frames. Worklet overflow loses only remote.
+    const outgoingDropped = Math.max(0, Math.round((Number(stats.dropped ?? 0) || 0) * SAMPLE_RATE))
+    const manifest = {
+      version: 1,
+      sampleRate: SAMPLE_RATE,
+      timeline: 'capture-worklet',
+      tracks: TRACK_IDS.filter(source => tracked.sources.includes(source)).map(source => ({
+        source,
+        file: TRACK_FILES[source],
+        samples: tracked.samples[source] ?? 0,
+        droppedSamples: outgoingDropped + (source === 'remote' ? remoteDropped : 0),
+      })),
+    }
+    try {
+      writeFileSync(join(state.dir, MEETING_FILES.tracks), JSON.stringify(manifest, null, 2) + '\n')
+    } catch (error) {
+      if (final) console.error('[engine] cannot write track manifest:', error.message)
+    }
   }
 
   /** Whisper rewrite of the current meeting, shared by the automatic pass and /refine. */
@@ -238,21 +379,41 @@ export function createCapture(runtime) {
     state.progress = { phase: 'refining', percent: 0, elapsed: 0 }
     runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
     try {
-      // A re-cut has no audio.wav of its own; it reuses its original's recording.
-      const { samples } = readWav(meetingAudioFile(dir))
-      const segments = await transcribeByLanguage({
-        models: runtime.models,
-        samples,
-        captions,
-        dir,
-        threads: Number(settings.threads ?? 14),
-        onProgress: fraction => {
-          const percent = Math.min(99, Math.round(fraction * 100))
-          if (percent <= ((state.progress && state.progress.percent) ?? 0)) return
-          state.progress = { phase: 'refining', percent }
-          runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
-        },
-      })
+      const reportProgress = fraction => {
+        const percent = Math.min(99, Math.round(fraction * 100))
+        if (percent <= ((state.progress && state.progress.percent) ?? 0)) return
+        state.progress = { phase: 'refining', percent }
+        runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
+      }
+      const run = (samples, own, onProgress) =>
+        transcribeByLanguage({
+          models: runtime.models,
+          samples,
+          captions: own,
+          dir,
+          threads: Number(settings.threads ?? 14),
+          onProgress,
+        })
+      const sourceTracks = meetingTracks(dir)
+      const segments = []
+      if (sourceTracks.length > 0) {
+        // Refine each source from its own recording. Whisper segments stay
+        // tagged with their source so overlapping tracks can never cross-attach.
+        const share = 1 / sourceTracks.length
+        for (const [index, track] of sourceTracks.entries()) {
+          const own = captions.filter(caption => normalizeSource(caption.source) === track.source)
+          if (own.length === 0) continue
+          const { samples } = readWav(track.path)
+          const ownSegments = await run(samples, own, fraction => reportProgress(index * share + fraction * share))
+          for (const segment of ownSegments) segment.source = track.source
+          segments.push(...ownSegments)
+        }
+        segments.sort((a, b) => a.t0 - b.t0)
+      } else {
+        // A re-cut has no audio.wav of its own; it reuses its original's recording.
+        const { samples } = readWav(meetingAudioFile(dir))
+        segments.push(...(await run(samples, captions, reportProgress)))
+      }
       writeFileSync(
         join(dir, MEETING_FILES.whisperTranscript),
         segments.map(item => JSON.stringify(item)).join('\n') + '\n',
@@ -358,16 +519,20 @@ export function createCapture(runtime) {
       state.captions = captions
       state.seq = captions[captions.length - 1].seq
       state.dir = dir
-      state.speakerQuality = runtime.store.readSpeakerReport(dir)?.quality ?? null
+      const report = runtime.store.readSpeakerReport(dir)
+      state.speakerQuality = report?.quality ?? null
+      state.speakerTracks = report?.tracks ?? null
+      state.tracks = meetingTrackIds(dir)
       runtime.diarization.applyNames(dir, captions)
       const finals = new Map(readJsonl(join(dir, MEETING_FILES.finalTranscript)).map(item => [item.id, item]))
       const speakers = new Set()
       for (const caption of captions) {
         const final = finals.get(caption.id)
         if (!final) continue
+        if (final.source) caption.source = final.source
         if (final.speaker) {
           caption.speaker = final.speaker
-          speakers.add(final.speaker)
+          speakers.add(speakerKey(caption.source, final.speaker))
         }
         if (final.refined) caption.refined = final.refined
         if (final.speakerConfidence != null) caption.speakerConfidence = final.speakerConfidence

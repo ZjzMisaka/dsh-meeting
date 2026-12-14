@@ -418,6 +418,79 @@ try {
   assert.ok(audioText.includes('micProcessingClean'), 'the clean mode is offered')
   assert.ok(audioText.includes('remoteMeetingLabel'), 'the remote meeting switch lives in the audio tab')
 
+  // Tracked captions use source-prefixed labels and source-local speaker
+  // namespaces. Closing the saved meeting returns to the live captions.
+  click(tree, 'backToCurrent')
+  engineState.captions = [
+    { id: 's0001', seq: 1, t0: 0, t1: 1, source: 'mic', speaker: 1, text: '本机说话', lang: 'zh', translations: {} },
+    {
+      id: 's0002',
+      seq: 2,
+      t0: 0.5,
+      t1: 1.5,
+      source: 'remote',
+      speaker: 1,
+      text: '远端说话',
+      lang: 'zh',
+      translations: {},
+    },
+    { id: 's0003', seq: 3, t0: 2, t1: 3, source: 'mic', speaker: 2, text: '本机第二人', lang: 'zh', translations: {} },
+  ]
+  engineState.diarizationRev = 2
+  engineState.speakerTracks = {
+    mic: { count: 2, quality: { silhouette: 0.6, lowConfidence: false }, groups: [] },
+    remote: { count: 1, quality: { silhouette: 0.6, lowConfidence: false }, groups: [] },
+  }
+  tree = render()
+  await settle()
+  tree = render()
+  const trackedText = textOf(tree)
+  // The stub t() returns the key itself (placeholders live in the real locale
+  // dictionary), so these assertions check the source-specific key chosen.
+  assert.ok(trackedText.includes('micSpeaker'), 'microphone speakers carry the microphone prefix')
+  assert.ok(trackedText.includes('remoteSpeaker'), 'remote speakers carry the remote prefix')
+  click(tree, 'micSpeaker')
+  tree = render()
+  let popover = null
+  walk(tree, node => {
+    if (node.props?.style?.zIndex === 31) popover = node
+  })
+  assert.ok(popover, 'clicking a speaker chip opens its menu')
+  const menuLabels = buttons(popover).map(item => textOf(item).trim())
+  assert.equal(
+    menuLabels.filter(label => label === 'micSpeaker').length,
+    2,
+    'the microphone menu lists both microphone speakers',
+  )
+  assert.ok(!textOf(popover).includes('remoteSpeaker'), 'the microphone menu does not mix in remote speakers')
+  click(popover, 'renameSpeaker')
+  tree = render()
+  await settle()
+  let renameInput = null
+  walk(tree, node => {
+    if (node.type === 'input' && node.props?.placeholder === 'speakerPlaceholder') renameInput = node
+  })
+  assert.ok(renameInput, 'rename opens an input')
+  renameInput.props.onChange({ target: { value: '本地甲' } })
+  tree = render()
+  await settle()
+  renameInput = null
+  walk(tree, node => {
+    if (node.type === 'input' && node.props?.placeholder === 'speakerPlaceholder') renameInput = node
+  })
+  assert.equal(renameInput.props.value, '本地甲', 'the rename input follows what the user typed')
+  renameInput.props.onKeyDown({ key: 'Escape' })
+  tree = render()
+  await settle()
+
+  click(tree, 'tabSpeakers')
+  tree = render()
+  await settle()
+  tree = render()
+  const speakerSettingsText = textOf(tree)
+  assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
+  assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
+
   console.log('client render: all assertions passed')
 } catch (error) {
   failure = error

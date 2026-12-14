@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   autoMinutes: true,
   minRms: 0.002,
   expectedSpeakers: 0,
+  micExpectedSpeakers: 0,
+  remoteExpectedSpeakers: 0,
   overlayScale: 1,
   overlayDrag: false,
   overlayLines: 3,
@@ -142,6 +144,15 @@ export function loadSettings(path) {
     stored = {}
   }
   const merged = { ...DEFAULT_SETTINGS, ...stored }
+  const hasTrackedCounts =
+    Object.prototype.hasOwnProperty.call(stored, 'micExpectedSpeakers') ||
+    Object.prototype.hasOwnProperty.call(stored, 'remoteExpectedSpeakers')
+  if (!hasTrackedCounts && Object.prototype.hasOwnProperty.call(stored, 'expectedSpeakers')) {
+    // A pre-track install only had one count. Make that value the visible
+    // microphone count once; new meetings otherwise start from a hidden old hint.
+    merged.micExpectedSpeakers = normalizeExpectedSpeakers(stored.expectedSpeakers)
+    merged.expectedSpeakers = 0
+  }
   merged.translateTo = normalizeTargets(merged.translateTo)
   merged.translateEffort = normalizeEffort(merged.translateEffort, 'off')
   merged.minutesEffort = normalizeEffort(merged.minutesEffort, 'auto')
@@ -150,6 +161,8 @@ export function loadSettings(path) {
   merged.retranslateBudget = normalizeBudget(merged.retranslateBudget, 8000)
   merged.remoteMeeting = merged.remoteMeeting === true
   merged.expectedSpeakers = normalizeExpectedSpeakers(merged.expectedSpeakers)
+  merged.micExpectedSpeakers = normalizeExpectedSpeakers(merged.micExpectedSpeakers)
+  merged.remoteExpectedSpeakers = normalizeExpectedSpeakers(merged.remoteExpectedSpeakers)
   merged.micProcessing = normalizeMicProcessing(merged.micProcessing)
   merged.micDeviceId = normalizeMicDeviceId(merged.micDeviceId)
   return merged
@@ -168,6 +181,9 @@ export function applySettingsPatch(settings, patch) {
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     if (key in patch) settings[key] = patch[key]
   }
+  // Editing the visible microphone count retires a hidden legacy hint. Otherwise
+  // setting it back to "auto" would still be overridden by the old single count.
+  if ('micExpectedSpeakers' in patch && !('expectedSpeakers' in patch)) settings.expectedSpeakers = 0
   settings.translateTo = normalizeTargets(settings.translateTo)
   settings.translateEffort = normalizeEffort(settings.translateEffort, 'off')
   settings.minutesEffort = normalizeEffort(settings.minutesEffort, 'auto')
@@ -176,6 +192,8 @@ export function applySettingsPatch(settings, patch) {
   settings.retranslateBudget = normalizeBudget(settings.retranslateBudget, 8000)
   settings.remoteMeeting = settings.remoteMeeting === true
   settings.expectedSpeakers = normalizeExpectedSpeakers(settings.expectedSpeakers)
+  settings.micExpectedSpeakers = normalizeExpectedSpeakers(settings.micExpectedSpeakers)
+  settings.remoteExpectedSpeakers = normalizeExpectedSpeakers(settings.remoteExpectedSpeakers)
   settings.micProcessing = normalizeMicProcessing(settings.micProcessing)
   settings.micDeviceId = normalizeMicDeviceId(settings.micDeviceId)
 }

@@ -20,15 +20,20 @@ const fmt = seconds => {
 }
 
 /**
- * One transcript line: `[s0001 00:12] 发言人1: text`, or the speaker's own name
- * when the meeting has one. Shared by the minutes prompt and the transcript tool
- * so both describe a caption the same way.
+ * One transcript line: `[s0001 00:12] 麦克风发言人1: text`, or the speaker's own
+ * name when the meeting has one. Shared by the minutes prompt and the transcript
+ * tool so both describe a caption the same way.
  *
- * @param {{id: string, t0: number, text: string, speaker?: number, speakerName?: string}} caption
+ * @param {{id: string, t0: number, text: string, source?: string, speaker?: number, speakerName?: string}} caption
  * @returns {string}
  */
 export const formatCaption = caption => {
-  const speaker = caption.speakerName ? ` ${caption.speakerName}:` : caption.speaker ? ` 发言人${caption.speaker}:` : ''
+  const prefix = caption.source === 'mic' ? '麦克风' : caption.source === 'remote' ? '远程' : ''
+  const speaker = caption.speakerName
+    ? ` ${caption.speakerName}:`
+    : caption.speaker
+      ? ` ${prefix}发言人${caption.speaker}:`
+      : ''
   return `[${caption.id} ${fmt(caption.t0)}]${speaker} ${caption.text}`
 }
 
@@ -91,7 +96,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
 
     const prompt = [
       'You write meeting minutes from a transcript.',
-      'Transcript lines look like: [s0001 00:12] 发言人1: text',
+      'Transcript lines look like: [s0001 00:12] 麦克风发言人1: text or [s0002 00:15] 远程发言人1: text',
       `The meeting lasted about ${lengthMinutes} minutes.`,
       `Write the minutes in ${languageName}, as Markdown with exactly these sections, in this order:`,
       '# <short descriptive title>',
@@ -108,6 +113,8 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
       `write the five section headings in ${languageName} too`,
       'Do not append the transcript itself: the file is the minutes only.',
       'When a line names its speaker, keep that name; do not renumber speakers.',
+      '麦克风发言人N is on the microphone track; 远程发言人N is on the computer-audio track.',
+      'These prefixes are separate speaker namespaces: 麦克风发言人1 and 远程发言人1 need not be the same person.',
       ...(extraPrompt
         ? [
             '',

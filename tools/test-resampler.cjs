@@ -98,5 +98,28 @@ check(
 const finite = [...tone48, ...alias44].every(Number.isFinite)
 check('finite output', finite, `${tone48.length + alias44.length} samples`)
 
+// 7. The remote sidecar always emits 16 kHz. When the browser graph ignores the
+//    16 kHz request, the same filter must expand that stream before the worklet
+//    consumes one sample per graph frame.
+{
+  const up = dsp.createResampler(16000, 48000)
+  const out = []
+  for (let at = 0; at < 16000; at += 160) {
+    const block = new Float32Array(160)
+    for (let i = 0; i < 160; i++) block[i] = 0.5 * Math.sin((2 * Math.PI * 1000 * (at + i)) / 16000)
+    for (const value of up.push(block)) out.push(value)
+  }
+  let error = 0
+  for (let i = 10000; i < 20000; i++) {
+    const expected = 0.5 * Math.sin((2 * Math.PI * 1000 * i) / 48000)
+    error = Math.max(error, Math.abs(out[i] - expected))
+  }
+  check(
+    '16k→48k remote upsample',
+    out.length > 47000 && error < 0.005,
+    `${out.length} samples, max error ${error.toFixed(5)}`,
+  )
+}
+
 if (checks.some(item => !item.ok)) process.exit(1)
 console.log(`resampler: all ${checks.length} checks passed (${dsp.RESAMPLE_TAPS} taps)`)

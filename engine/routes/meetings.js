@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { readWavClip } from '../lib/wav.js'
+import { normalizeSource } from '../lib/tracks.js'
 import { corsHeadersFor, decodeSegment, readJsonBody, sendJson } from '../http.js'
 import { meetingAudioFile } from '../meeting-files.js'
 
@@ -44,8 +45,14 @@ export const meetingRoutes = [
       if (!id) return sendJson(req, res, 400, { error: 'bad-meeting-id' })
       const dir = ctx.store.meetingDir(id)
       if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
-      const audio = meetingAudioFile(dir)
-      if (!existsSync(audio)) return sendJson(req, res, 404, { error: 'no-audio' })
+      let source = null
+      const rawSource = url.searchParams.get('source')
+      if (rawSource) {
+        source = normalizeSource(rawSource)
+        if (!source) return sendJson(req, res, 400, { error: 'bad-source' })
+      }
+      const audio = meetingAudioFile(dir, source)
+      if (!audio || !existsSync(audio)) return sendJson(req, res, 404, { error: 'no-audio' })
       const t0 = Number(url.searchParams.get('t0') ?? 0)
       const t1 = Number(url.searchParams.get('t1') ?? t0)
       if (!Number.isFinite(t0) || !Number.isFinite(t1)) return sendJson(req, res, 400, { error: 'bad-range' })
@@ -88,8 +95,15 @@ export const meetingRoutes = [
         captions,
         minutes,
         speakers: report
-          ? { count: report.count ?? 0, quality: report.quality ?? null, groups: report.groups ?? [] }
+          ? {
+              version: report.version ?? 2,
+              count: report.count ?? 0,
+              quality: report.quality ?? null,
+              groups: report.groups ?? [],
+              ...(report.tracks ? { tracks: report.tracks } : {}),
+            }
           : null,
+        tracks: ctx.store.trackIds(dir),
       })
     },
   },

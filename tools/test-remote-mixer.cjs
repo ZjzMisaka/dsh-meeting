@@ -1,10 +1,10 @@
 /**
- * Browser-free check for the remote-audio mixer inside client.js.
+ * Browser-free check for the source-track worklet inside client.js.
  *
  * The worklet source is a template string in the client bundle; this script
- * evaluates that exact string with a minimal AudioWorkletProcessor mock, so the
- * remote queue, prebuffer, drain, overflow and limiting paths can be tested
- * without DSH.
+ * evaluates that exact string with a minimal AudioWorkletProcessor mock. The
+ * old mixer combined both sources and limited the sum here; the new contract is
+ * two raw channels on one clock, with drop-induced gaps kept as silence.
  *
  *   node tools/test-remote-mixer.cjs
  */
@@ -29,55 +29,89 @@ global.registerProcessor = (name, processor) => {
 eval(match[1])
 if (!Registered) throw new Error('worklet processor was not registered')
 
-const mic = new Float32Array(128).fill(0.5)
-/** System audio comes in 3 dB down, so a quarter-scale frame contributes 0.175. */
-const REMOTE_GAIN = 0.7
+const pcmChunk = (samples, value) => new Int16Array(samples).fill(value).buffer
+const micFrame = value => new Float32Array(128).fill(value)
+let processor
 
-// 1. Without remote frames the microphone passes through unchanged.
-outputs = []
-let processor = new Registered()
-processor.process([[mic]])
-if (Math.abs(outputs[0][0] - 0.5) > 1e-6) throw new Error('mic-only mismatch: ' + outputs[0][0])
-console.log('mic-only ok')
-
-// 2. A 50 ms prebuffer starts mixing: 0.5 + 0.25 * 0.7 = 0.675.
+// 1. Without remote frames the microphone passes through unchanged and the
+//    remote channel is silence, not a copy of the microphone.
 outputs = []
 processor = new Registered()
-processor.port.onmessage({ data: { pcm: new Int16Array(800).fill(8192).buffer } })
-processor.process([[mic]])
-if (Math.abs(outputs[0][0] - (0.5 + 0.25 * REMOTE_GAIN)) > 1e-3) throw new Error('mix mismatch: ' + outputs[0][0])
-console.log('mix ok: ' + outputs[0][0])
+processor.process([[micFrame(0.5)]])
+if (Math.abs(outputs[0].mic[0] - 0.5) > 1e-6) throw new Error('mic mismatch: ' + outputs[0].mic[0])
+if (outputs[0].remote.some(value => value !== 0)) throw new Error('mic leaked into the remote channel')
+console.log('mic-only raw passthrough ok')
 
-// 3. Once the remote queue drains the microphone still flows.
-for (let i = 0; i < 10; i++) processor.process([[mic]])
-if (Math.abs(outputs[outputs.length - 1][0] - 0.5) > 1e-6) throw new Error('drain mismatch')
-console.log('drain ok')
-
-// 4. A backlog longer than the prebuffer bound drops the oldest frames and keeps
-//    mixing what is left.
+// The real page upsamples the 16 kHz sidecar to the AudioContext rate and posts
+// Float32 frames. The worklet must accept that path too, not only raw PCM16.
 outputs = []
 processor = new Registered()
-for (let i = 0; i < 60; i++) processor.port.onmessage({ data: { pcm: new Int16Array(320).fill(16384).buffer } })
-processor.process([[mic]])
-if (Math.abs(outputs[0][0] - (0.5 + 0.5 * REMOTE_GAIN)) > 1e-3)
-  throw new Error('overflow changed the mix: ' + outputs[0][0])
-if (processor.remoteCount > 16000 + 320) throw new Error('overflow did not bound the queue: ' + processor.remoteCount)
-console.log('overflow ok: ' + outputs[0][0])
+processor.port.onmessage({ data: { pcmFloat: new Float32Array(800).fill(0.3) } })
+processor.process([[micFrame(0.5)]])
+if (Math.abs(outputs[0].remote[0] - 0.3) > 1e-6) throw new Error('float remote path mismatch: ' + outputs[0].remote[0])
+console.log('Float32 remote path ok')
 
-// 5. A loud sum is bent, not clipped: a hard clamp would add distortion.
+// 2. A 50 ms prebuffer keeps the remote channel silent, then starts it at the
+//    same worklet instant as the microphone. No sum, no limiter: 8192/32768.
 outputs = []
 processor = new Registered()
-processor.port.onmessage({ data: { pcm: new Int16Array(800).fill(32767).buffer } })
-processor.process([[new Float32Array(128).fill(0.9)]])
-const limited = outputs[0][0]
-if (!(limited < 1 && limited > 0.98)) throw new Error('limiter mismatch: ' + limited)
-console.log('limiter ok: ' + limited.toFixed(4))
+processor.port.onmessage({ data: { pcm: pcmChunk(320, 8192) } })
+processor.process([[micFrame(0.5)]])
+if (outputs[0].remote.some(value => value !== 0)) throw new Error('prebuffer should still be silent')
+processor.port.onmessage({ data: { pcm: pcmChunk(480, 8192) } })
+processor.process([[micFrame(0.5)]])
+const started = outputs[outputs.length - 1]
+if (started.mic[0] !== 0.5) throw new Error('mic was altered: ' + started.mic[0])
+if (Math.abs(started.remote[0] - 0.25) > 1e-6) throw new Error('remote did not start: ' + started.remote[0])
+console.log('shared-timeline prebuffer and raw remote ok')
 
-// 6. The limiter is transparent in the usual range.
+// 3. Once the queue drains the microphone still flows and remote is zero.
+for (let i = 0; i < 10; i++) processor.process([[micFrame(0.5)]])
+const drained = outputs[outputs.length - 1]
+if (drained.mic[0] !== 0.5 || drained.remote.some(value => value !== 0)) throw new Error('drain mismatch')
+console.log('drain pads remote with silence ok')
+
+// 4. Overflow drops the oldest queued audio down to the prebuffer, then keeps
+//    accepting live audio. It must never enter a permanent "gap owed" state.
 outputs = []
 processor = new Registered()
-processor.process([[new Float32Array(128).fill(0.8)]])
-if (Math.abs(outputs[0][0] - 0.8) > 1e-6) throw new Error('limiter is not transparent below 0.9: ' + outputs[0][0])
-console.log('limiter transparency ok')
+for (let i = 0; i < 50; i++) processor.port.onmessage({ data: { pcm: pcmChunk(320, 16384) } })
+processor.port.onmessage({ data: { pcm: pcmChunk(320, 8192) } })
+const dropped = outputs.filter(item => item.type === 'dropped').reduce((sum, item) => sum + item.samples, 0)
+if (dropped !== 15520) throw new Error('dropped sample count mismatch: ' + dropped)
+const remaining = () => processor.remoteCount - processor.remoteOffset
+if (remaining() !== 800) throw new Error('overflow should resync to the prebuffer: ' + remaining())
+// After dropping the first 48.5 chunks, output starts in the preserved tail
+// (0.5), and the newly accepted value (0.25) arrives after the remaining 480.
+processor.process([[micFrame(0)]])
+if (outputs[outputs.length - 1].remote[0] !== 0.5) throw new Error('preserved tail mismatch')
+let sawNew = false
+let accumulated = 128
+for (let i = 0; i < 124; i++) {
+  processor.process([[micFrame(0)]])
+  const frame = outputs[outputs.length - 1]
+  if (frame.remote.includes(0.25)) sawNew = true
+  accumulated += 128
+  if (accumulated >= 320) {
+    accumulated -= 320
+    processor.port.onmessage({ data: { pcm: pcmChunk(320, 16384) } })
+  }
+}
+const droppedAfter = outputs.filter(item => item.type === 'dropped').reduce((sum, item) => sum + item.samples, 0)
+if (droppedAfter !== 15520) throw new Error('steady arrivals after recovery overflowed again: ' + droppedAfter)
+if (!sawNew) throw new Error('new audio never came out after overflow')
+if (remaining() <= 0 || remaining() > 800) throw new Error('queue did not continue consuming after recovery')
+console.log('overflow sheds oldest backlog then keeps accepting live remote audio ok')
 
-console.log('remote mixer: all checks passed')
+// 5. Loud microphone and remote values remain separate full-scale channels; the
+//    old soft limiter / 0.7 attenuation lived in the mixer and must not return.
+outputs = []
+processor = new Registered()
+processor.port.onmessage({ data: { pcm: pcmChunk(800, 32767) } })
+processor.process([[micFrame(0.9)]])
+const loud = outputs[0]
+if (Math.abs(loud.mic[0] - 0.9) > 1e-6) throw new Error('microphone was limited')
+if (loud.remote[0] < 0.9998) throw new Error('remote was attenuated or limited: ' + loud.remote[0])
+console.log('unmixed, unlimited full-range channels ok')
+
+console.log('remote tracks: all checks passed')

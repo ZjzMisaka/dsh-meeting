@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { CJK_WORD, CJK_WORD_SOURCE } from '../../lib/cjk.js'
 import { isMeaningfulText } from './text-filter.js'
+import { normalizeSource } from './tracks.js'
 
 /** Whisper separates CJK words with spaces; the reader wants them closed up. */
 const CJK_SPACING = new RegExp(`(?<=[${CJK_WORD_SOURCE}])\\s+(?=[${CJK_WORD_SOURCE}])`, 'g')
@@ -152,9 +153,13 @@ function normalizeCjk(text) {
 export function assignRefined(captions, segments) {
   const buckets = new Map()
   for (const segment of segments) {
+    const source = normalizeSource(segment.source)
     let target = null
     let best = 0
     for (const caption of captions) {
+      // A refined line must come from the same recording it is attached to.
+      // Legacy flows have no source on either side (null === null).
+      if (normalizeSource(caption.source) !== source) continue
       const overlap = Math.min(segment.t1, caption.t1) - Math.max(segment.t0, caption.t0)
       if (overlap > best) {
         best = overlap

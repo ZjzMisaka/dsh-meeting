@@ -37,7 +37,9 @@ export const recordingRoutes = [
         }
         const captions = ctx.store.readCaptions(dir)
         if (captions.length === 0) return sendJson(req, res, 400, { error: 'no-meeting' })
-        if (!existsSync(meetingAudioFile(dir))) return sendJson(req, res, 400, { error: 'no-audio' })
+        const sources = ctx.store.trackIds(dir)
+        const missingTrack = sources.some(source => !meetingAudioFile(dir, source))
+        if (!existsSync(meetingAudioFile(dir)) || missingTrack) return sendJson(req, res, 400, { error: 'no-audio' })
         if (!whisperAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'whisper-missing' })
         void ctx.capture.runWhisperRefine(dir, captions)
         return sendJson(req, res, 202, { started: true })
@@ -56,7 +58,9 @@ export const recordingRoutes = [
         if (!diarizationAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'diarization-model-missing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
-        if (!existsSync(meetingAudioFile(dir))) return sendJson(req, res, 400, { error: 'no-audio' })
+        const sources = ctx.store.trackIds(dir)
+        const missingTrack = sources.some(source => !meetingAudioFile(dir, source))
+        if (!existsSync(meetingAudioFile(dir)) || missingTrack) return sendJson(req, res, 400, { error: 'no-audio' })
         void ctx.diarization.start(dir)
         return sendJson(req, res, 202, { started: true })
       })
@@ -86,7 +90,9 @@ export const recordingRoutes = [
         // A re-cut lives in its original's recut/ child; asking to re-cut either
         // version regenerates that one child from the original recording.
         const dir = basename(target) === 'recut' ? dirname(target) : target
-        if (!existsSync(join(dir, ctx.files.audio))) return sendJson(req, res, 400, { error: 'no-audio' })
+        const missingTrack = ctx.store.trackIds(dir).some(source => !meetingAudioFile(dir, source))
+        if (!existsSync(join(dir, ctx.files.audio)) || missingTrack)
+          return sendJson(req, res, 400, { error: 'no-audio' })
         if (!segmentationAvailable(ctx.models)) return sendJson(req, res, 200, { available: false, reason: 'no-model' })
         // The package loads once at start-up, so a model that arrived afterwards
         // cannot be served until the engine restarts; a package that failed to

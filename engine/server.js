@@ -16,6 +16,7 @@ import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 import { segmentationAvailable } from './lib/recut.js'
 import { loadOrt, ortInstalled } from './lib/ort-runtime.js'
 import { pcm16ToFloat } from './capture.js'
+import { parseTrackQuery } from './lib/tracks.js'
 import { allowedOrigin, corsHeadersFor, flattenRoutes, matchPattern, sendJson } from './http.js'
 import { createRuntime } from './runtime.js'
 import { killStaleSidecars } from './sidecars.js'
@@ -166,9 +167,11 @@ const wss = new WebSocketServer({
 wss.on('connection', (socket, req) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
   if (runtime.token && url.searchParams.get('token') !== runtime.token) return socket.close(1008, 'bad token')
+  const trackInfo = parseTrackQuery(url.searchParams.has('tracks') ? url.searchParams.get('tracks') : null)
+  if (!trackInfo.ok) return socket.close(1008, 'bad tracks')
   runtime.sockets.add(socket)
   socket.on('close', () => runtime.sockets.delete(socket))
-  socket.on('message', (data, isBinary) => onIngestFrame(socket, data, isBinary))
+  socket.on('message', (data, isBinary) => onIngestFrame(socket, data, isBinary, trackInfo))
 })
 
 /**
@@ -181,7 +184,7 @@ wss.on('connection', (socket, req) => {
  * @param {Buffer} data
  * @param {boolean} isBinary
  */
-function onIngestFrame(socket, data, isBinary) {
+function onIngestFrame(socket, data, isBinary, trackInfo = { legacy: true, tracks: [] }) {
   const { state } = runtime
   if (!isBinary) {
     try {
@@ -191,7 +194,7 @@ function onIngestFrame(socket, data, isBinary) {
       if (message.type === 'stats') {
         state.clientStats = message
         console.log(
-          `[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused ?? ''} rate=${message.rate ?? '?'} peak=${Number(message.peak ?? 0).toFixed(2)} mic=${JSON.stringify(message.mic ?? '')}`,
+          `[engine] client stats sent=${Number(message.sent).toFixed(1)}s dropped=${Number(message.dropped).toFixed(1)}s reconnects=${message.reconnects} queue=${Number(message.queued).toFixed(1)}s state=${message.state} hidden=${message.hidden} focused=${message.focused ?? ''} rate=${message.rate ?? '?'} peak=${Number(message.peak ?? 0).toFixed(2)} remotePeak=${Number(message.remotePeak ?? 0).toFixed(2)} remoteDropped=${Number(message.remoteDropped ?? 0)} mic=${JSON.stringify(message.mic ?? '')}`,
         )
       }
     } catch {
@@ -208,6 +211,14 @@ function onIngestFrame(socket, data, isBinary) {
       state.modelError = error.message
       runtime.broadcast({ type: 'error', error: error.message })
     }
+    return
+  }
+  if (!trackInfo.legacy) {
+    if (!state.firstChunkLogged) {
+      state.firstChunkLogged = true
+      console.log(`[engine] first tracked audio chunk ${data.length} bytes (${trackInfo.tracks.join('+')})`)
+    }
+    runtime.capture.ingestTracks(trackInfo.tracks, data)
     return
   }
   const samples = pcm16ToFloat(data)

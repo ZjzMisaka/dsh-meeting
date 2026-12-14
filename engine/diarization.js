@@ -2,17 +2,25 @@
  * Speakers: the diarization worker, the saved speaker report, and the manual
  * edits (rename, merge, assign) that have to keep that report in step.
  *
- * The report schema, the revision counter and the broadcast live together here
- * so an automatic pass and a manual merge cannot drift apart.
+ * A tracked meeting runs separation once per source track. Speaker numbers are
+ * local to their source (`mic:1`, `remote:1`), and the report keeps each track's
+ * quality and groups; a weak result on one side never invalidates the other.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { hostModulesDir } from './lib/deps.js'
 import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
-import { MEETING_FILES, meetingAudioFile, readMeetingCaptions, writeFinalTranscript } from './meeting-files.js'
+import { normalizeSource, parseSpeakerKey, speakerKey, TRACK_IDS } from './lib/tracks.js'
+import {
+  MEETING_FILES,
+  meetingAudioFile,
+  meetingTrackIds,
+  readMeetingCaptions,
+  writeFinalTranscript,
+} from './meeting-files.js'
 
-/** Names the user gave to diarized speakers, keyed by speaker number. */
+/** Names the user gave to diarized speakers, keyed by canonical speaker key. */
 export function loadSpeakerNames(dir) {
   try {
     return JSON.parse(readFileSync(join(dir, MEETING_FILES.speakerNames), 'utf8'))
@@ -25,27 +33,49 @@ export function saveSpeakerNames(dir, names) {
   writeFileSync(join(dir, MEETING_FILES.speakerNames), JSON.stringify(names, null, 2))
 }
 
+/** The canonical key of a caption's speaker, or null when it has none. */
+export function captionSpeakerKey(caption) {
+  if (caption.speaker == null) return null
+  return speakerKey(normalizeSource(caption.source), caption.speaker)
+}
+
+/** Apply saved names to both tracked and legacy captions. */
 export function applySpeakerNames(dir, captions) {
   const names = loadSpeakerNames(dir)
   for (const caption of captions) {
-    const name = names[String(caption.speaker)]
+    const key = captionSpeakerKey(caption)
+    const name = key == null ? null : names[key]
     if (name) caption.speakerName = name
+    else delete caption.speakerName
   }
 }
 
-/** Speech seconds per speaker, for the speaker panel and the saved report. */
+/** Speech seconds per speaker, grouped by source as well as local number. */
 export function speakerGroups(captions) {
   const totals = new Map()
   for (const caption of captions) {
     if (caption.speaker == null) continue
-    const bucket = totals.get(caption.speaker) ?? { speaker: caption.speaker, captions: 0, seconds: 0 }
+    const source = normalizeSource(caption.source)
+    const key = speakerKey(source, caption.speaker)
+    const bucket = totals.get(key) ?? {
+      speaker: caption.speaker,
+      ...(source ? { source } : {}),
+      captions: 0,
+      seconds: 0,
+    }
     bucket.captions += 1
     bucket.seconds += Math.max(0, (caption.t1 ?? 0) - (caption.t0 ?? 0))
-    totals.set(caption.speaker, bucket)
+    totals.set(key, bucket)
   }
+  const rank = source => (source === 'mic' ? 0 : source === 'remote' ? 1 : 2)
   return [...totals.values()]
-    .sort((a, b) => a.speaker - b.speaker)
+    .sort((a, b) => rank(a.source) - rank(b.source) || a.speaker - b.speaker)
     .map(item => ({ ...item, seconds: Number(item.seconds.toFixed(1)) }))
+}
+
+function expectedFor(settings, source) {
+  const raw = source === 'mic' ? settings.micExpectedSpeakers : settings.remoteExpectedSpeakers
+  return Math.max(0, Math.min(20, Math.trunc(Number(raw) || 0)))
 }
 
 /**
@@ -62,43 +92,85 @@ export function createDiarization(runtime) {
   /**
    * Write one meeting's speaker report and tell the page about it.
    *
+   * Legacy meetings have a single top-level quality. Tracked meetings carry a
+   * `tracks` map; their top-level quality is null.
+   *
    * @param {string} dir
-   * @param {{quality?: object|null, groups: Array<object>, manual?: boolean}} report
-   * @returns {{count: number, groups: Array<object>}}
+   * @param {{quality?: object|null, groups: Array<object>, tracks?: object|null, manual?: boolean}} report
    */
-  service.saveReport = (dir, { quality = null, groups, manual = false }) => {
+  service.saveReport = (dir, { quality = null, groups, tracks = null, manual = false }) => {
     const { state } = runtime
     const count = groups.length
-    const document = { version: 2, count, quality, groups, generatedAt: new Date().toISOString() }
+    const document = {
+      version: tracks ? 3 : 2,
+      count,
+      quality: tracks ? null : quality,
+      groups,
+      ...(tracks ? { tracks } : {}),
+      generatedAt: new Date().toISOString(),
+    }
     if (manual) document.manual = true
     writeFileSync(join(dir, MEETING_FILES.speakers), JSON.stringify(document, null, 2))
     if (dir === state.dir) {
       state.speakerCount = count
-      state.speakerQuality = quality
+      state.speakerQuality = tracks ? null : quality
+      state.speakerTracks = tracks ?? null
     }
     state.diarizationRev = (state.diarizationRev ?? 0) + 1
-    runtime.broadcast({ type: 'speakers', dir, count, quality, rev: state.diarizationRev })
+    runtime.broadcast({
+      type: 'speakers',
+      dir,
+      count,
+      quality: tracks ? null : quality,
+      ...(tracks ? { tracks } : {}),
+      rev: state.diarizationRev,
+    })
     return { count, groups }
   }
 
-  /** Persist the labels of a finished diarization pass and refresh the saved transcript. */
+  /** Persist the labels of a finished legacy single-track pass. */
   service.saveResult = (dir, captions, quality, groups) => {
     writeFinalTranscript(dir, captions)
     applySpeakerNames(dir, captions)
     service.saveReport(dir, { quality, groups })
   }
 
-  /** Run the embedding + clustering pass on a worker so /state keeps answering. */
-  service.runWorker = (dir, captions) => {
-    const { state, settings } = runtime
+  /**
+   * Save after a manual rename/assign/merge. Tracked reports keep every track's
+   * quality and rebuild only the groups from the captions that remain.
+   */
+  service.saveEdited = (dir, captions) => {
+    const saved = runtime.store.readSpeakerReport(dir)
+    const groups = speakerGroups(captions)
+    const tracked =
+      saved?.tracks || Object.keys(saved?.tracks ?? {}).length > 0 || captions.some(c => normalizeSource(c.source))
+    if (!tracked) return service.saveReport(dir, { groups, quality: saved?.quality ?? null, manual: true })
+    const tracks = {}
+    for (const source of TRACK_IDS) {
+      const own = groups.filter(group => group.source === source)
+      const previous = saved?.tracks?.[source]
+      if (!previous && own.length === 0) continue
+      tracks[source] = {
+        count: own.length,
+        quality: previous?.quality ?? null,
+        ...(previous?.skipped ? { skipped: previous.skipped } : {}),
+        groups: own,
+      }
+    }
+    return service.saveReport(dir, { groups, tracks, manual: true })
+  }
+
+  /** Run the embedding + clustering pass for one track on a worker. */
+  service.runWorker = (dir, captions, options, onProgress = () => {}) => {
+    const { settings } = runtime
     return new Promise((resolve, reject) => {
       const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
         workerData: {
           models: runtime.models,
-          wavPath: meetingAudioFile(dir),
+          wavPath: options.wavPath,
           captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
           maxSpeakers: DIARIZE_DEFAULTS.maxSpeakers,
-          forceSpeakers: Number(settings.expectedSpeakers ?? 0),
+          forceSpeakers: options.forceSpeakers ?? Number(settings.expectedSpeakers ?? 0),
           minShare: DIARIZE_DEFAULTS.minShare,
           hostModules: hostModulesDir(),
         },
@@ -106,14 +178,7 @@ export function createDiarization(runtime) {
       const cleanup = () => worker.terminate()
       worker.on('message', message => {
         if (message.type === 'progress') {
-          state.diarizeProgress = { done: message.done, total: message.total }
-          runtime.broadcast({
-            type: 'status',
-            status: state.status,
-            dir,
-            diarizing: true,
-            progress: state.diarizeProgress,
-          })
+          onProgress(message.done, message.total)
           return
         }
         if (message.type === 'done') {
@@ -134,30 +199,205 @@ export function createDiarization(runtime) {
   }
 
   /**
-   * Manual speaker separation: embed every caption, cluster them, and either store
-   * the labels or refuse to store a result the quality report calls unreliable.
+   * A tracked meeting: segment each source independently, with its own expected
+   * count, embedding space and quality verdict.
+   */
+  service.startTracked = async (dir, captions, sources) => {
+    const { state, settings } = runtime
+    const started = Date.now()
+    const tracks = {}
+    const assignments = new Map()
+    const totalCaptions = Math.max(1, captions.length)
+    let completedCaptions = 0
+
+    for (const source of sources) {
+      const own = captions.filter(caption => normalizeSource(caption.source) === source)
+      const wavPath = meetingAudioFile(dir, source)
+      if (own.length === 0) {
+        tracks[source] = {
+          count: 0,
+          quality: null,
+          groups: [],
+          skipped: 'no-speech',
+        }
+        completedCaptions += own.length
+        continue
+      }
+      // Throw before any label is mutated. The outer handler then leaves the
+      // previous report and transcript untouched instead of silently erasing
+      // a source's labels because its recording disappeared.
+      if (!wavPath) throw new Error(`missing source recording: ${source}`)
+      const expected = expectedFor(settings, source)
+      if (expected === 1) {
+        // One active speaker is a choice, not a clustering question. Every line
+        // on this source belongs to its single group.
+        for (const caption of own) assignments.set(caption.id, { speaker: 1, confidence: 1 })
+        const groups = speakerGroups(own.map(caption => ({ ...caption, speaker: 1 })))
+        tracks[source] = {
+          count: groups.length,
+          quality: {
+            silhouette: 0,
+            maxShare: 1,
+            lowConfidence: false,
+            speakers: 1,
+            units: own.length,
+            forced: true,
+          },
+          groups,
+        }
+        completedCaptions += own.length
+        state.diarizeProgress = { done: Math.min(totalCaptions, completedCaptions), total: totalCaptions, source }
+        runtime.broadcast({
+          type: 'status',
+          status: state.status,
+          dir,
+          diarizing: true,
+          progress: state.diarizeProgress,
+        })
+        continue
+      }
+
+      const result = await service.runWorker(
+        dir,
+        own,
+        { wavPath, forceSpeakers: expected > 1 ? expected : 0 },
+        (done, total) => {
+          const fraction = total > 0 ? Math.min(1, done / total) : 0
+          state.diarizeProgress = {
+            done: Math.min(totalCaptions, completedCaptions + Math.round(fraction * own.length)),
+            total: totalCaptions,
+            source,
+          }
+          runtime.broadcast({
+            type: 'status',
+            status: state.status,
+            dir,
+            diarizing: true,
+            progress: state.diarizeProgress,
+          })
+        },
+      )
+      completedCaptions += own.length
+      const forced = expected > 1
+      if (result.quality.lowConfidence && !forced) {
+        tracks[source] = {
+          count: 0,
+          quality: { ...result.quality, rejected: true },
+          groups: [],
+        }
+        console.log(`[engine] ${source} diarization rejected: ${JSON.stringify(result.quality)}`)
+        continue
+      }
+      for (const item of result.assignments) {
+        if (item.speaker == null) assignments.set(item.id, null)
+        else assignments.set(item.id, { speaker: item.speaker, confidence: item.confidence })
+      }
+      const preview = own.map(caption => {
+        const chosen = assignments.get(caption.id)
+        return chosen ? { ...caption, speaker: chosen.speaker } : { ...caption, speaker: null }
+      })
+      const groups = speakerGroups(preview)
+      tracks[source] = {
+        count: groups.length,
+        quality: result.quality,
+        groups,
+      }
+    }
+
+    // Nothing was mutated before every track had answered. A rejected track
+    // loses old labels too, so a stale accepted result cannot masquerade as new.
+    for (const caption of captions) {
+      if (!sources.includes(normalizeSource(caption.source))) continue
+      delete caption.speaker
+      delete caption.speakerConfidence
+      delete caption.speakerName
+      const chosen = assignments.get(caption.id)
+      if (!chosen) {
+        if (normalizeSource(caption.source) && assignments.has(caption.id)) caption.speakerConfidence = 0
+        continue
+      }
+      caption.speaker = chosen.speaker
+      caption.speakerConfidence = Number(chosen.confidence.toFixed(2))
+    }
+    applySpeakerNames(dir, captions)
+    const groups = speakerGroups(captions)
+    // Recompute groups after applying assignments; preview groups above were
+    // only for per-track counts and have already been saved in each row.
+    for (const source of sources) {
+      if (tracks[source]) tracks[source].groups = groups.filter(group => group.source === source)
+    }
+    writeFinalTranscript(dir, captions)
+    service.saveReport(dir, { groups, tracks })
+    // A saved meeting's notice is still scoped by diarizeDir in the page. The
+    // report above only updates live state when the target is the live one.
+    if (dir !== state.dir) state.speakerTracks = tracks
+    const rejected = sources.filter(source => tracks[source]?.quality?.rejected)
+    console.log(
+      `[engine] diarized ${sources.join('+')}: ${groups.length} speakers across ${captions.length} captions` +
+        (rejected.length ? ` (rejected: ${rejected.join(', ')})` : '') +
+        ` in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+    )
+    return { ok: true, groups, tracks, ...(rejected.length ? { rejected } : {}) }
+  }
+
+  /**
+   * Manual speaker separation: embed every caption, cluster them per source,
+   * and either store the labels or refuse a track the quality report calls weak.
    */
   service.start = async dir => {
-    const { state, settings } = runtime
+    const { state } = runtime
     if (state.diarizing) return { error: 'busy' }
     if (!diarizationAvailable(runtime.models)) return { error: 'models-missing' }
     const captions = service.captionsFor(dir)
     if (!captions.length) return { error: 'no-captions' }
-    if (!existsSync(meetingAudioFile(dir))) return { error: 'no-audio' }
+    const sources = meetingTrackIds(dir)
+    if (sources.length > 0) {
+      const missing = sources.filter(source => !meetingAudioFile(dir, source))
+      if (missing.length > 0) return { error: 'missing-track', sources: missing }
+    } else if (!existsSync(meetingAudioFile(dir))) {
+      return { error: 'no-audio' }
+    }
     const started = Date.now()
     state.diarizing = true
-    // Which meeting the result belongs to: the page scopes its notice with it.
     state.diarizeDir = dir
-    // Every attempt gets its own revision, rejected ones included.
     state.diarizeRev = (state.diarizeRev ?? 0) + 1
     state.speakerQuality = null
+    state.speakerTracks = null
     state.diarizeProgress = { done: 0, total: captions.length }
     runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress: state.diarizeProgress })
     try {
-      const result = await service.runWorker(dir, captions)
-      const forced = Number(settings.expectedSpeakers ?? 0) > 1
+      if (sources.length > 0) return await service.startTracked(dir, captions, sources)
+
+      // Legacy meetings have one mixed stream. Their count comes from the old
+      // field when explicitly set, otherwise from the visible microphone count;
+      // new tracked meetings never fall back across sources.
+      const legacyExpected =
+        Number(runtime.settings.micExpectedSpeakers ?? 0) || Number(runtime.settings.expectedSpeakers ?? 0)
+      if (legacyExpected === 1) {
+        // `1` is a direct answer, not a clustering hint. The old worker path
+        // treated only >1 as forced and silently auto-split this case.
+        for (const caption of captions) {
+          caption.speaker = 1
+          caption.speakerConfidence = 1
+        }
+        const groups = speakerGroups(captions)
+        const quality = {
+          silhouette: 0,
+          maxShare: 1,
+          lowConfidence: false,
+          speakers: groups.length,
+          units: captions.length,
+          forced: true,
+        }
+        service.saveResult(dir, captions, quality, groups)
+        return { ok: true, quality, groups }
+      }
+      const result = await service.runWorker(dir, captions, {
+        wavPath: meetingAudioFile(dir),
+        forceSpeakers: legacyExpected,
+      })
+      const forced = legacyExpected > 1
       if (result.quality.lowConfidence && !forced) {
-        // Better to show nothing than to show a confident-looking wrong split.
         state.speakerQuality = { ...result.quality, rejected: true }
         console.log(`[engine] diarization rejected: ${JSON.stringify(result.quality)}`)
         runtime.broadcast({ type: 'diarization', dir, rejected: true, quality: state.speakerQuality })
@@ -169,7 +409,6 @@ export function createDiarization(runtime) {
         if (!assignment) continue
         if (assignment.speaker == null) {
           delete caption.speaker
-          // 0 means "we could not tell"; the page shows a faint “unknown” chip for it.
           caption.speakerConfidence = 0
         } else {
           caption.speaker = assignment.speaker
@@ -210,33 +449,42 @@ export function createDiarization(runtime) {
     if (dir === state.dir) {
       state.speakerCount = 0
       state.speakerQuality = null
+      state.speakerTracks = null
     }
     state.diarizationRev = (state.diarizationRev ?? 0) + 1
     runtime.broadcast({ type: 'speakers', dir, count: 0, quality: null, rev: state.diarizationRev })
   }
 
-  /** Renumber 1..N in speaking order and carry the saved names along. */
+  /** Renumber 1..N per source in speaking order and carry saved names along. */
   service.renumber = (dir, captions) => {
-    const order = []
+    const order = new Map()
     for (const caption of captions) {
       if (caption.speaker == null) continue
-      if (!order.includes(caption.speaker)) order.push(caption.speaker)
+      const source = normalizeSource(caption.source)
+      const list = order.get(source) ?? []
+      if (!list.includes(caption.speaker)) list.push(caption.speaker)
+      order.set(source, list)
     }
-    const mapping = new Map(order.map((speaker, index) => [speaker, index + 1]))
+    const mapping = new Map()
+    for (const [source, list] of order) {
+      list.forEach((speaker, index) => mapping.set(speakerKey(source, speaker), index + 1))
+    }
     for (const caption of captions) {
       if (caption.speaker == null) continue
-      caption.speaker = mapping.get(caption.speaker)
+      const source = normalizeSource(caption.source)
+      caption.speaker = mapping.get(speakerKey(source, caption.speaker))
     }
     const names = loadSpeakerNames(dir)
     const next = {}
-    for (const [speaker, name] of Object.entries(names)) {
-      const mapped = mapping.get(Number(speaker))
-      if (mapped) next[String(mapped)] = name
+    for (const [oldKey, name] of Object.entries(names)) {
+      const { source, speaker } = parseSpeakerKey(oldKey)
+      const mapped = mapping.get(speakerKey(source, speaker))
+      if (mapped) next[speakerKey(source, mapped)] = name
     }
     saveSpeakerNames(dir, next)
     for (const caption of captions) {
-      const name = next[String(caption.speaker)]
-      if (name) caption.speakerName = name
+      const key = captionSpeakerKey(caption)
+      if (key != null && next[key]) caption.speakerName = next[key]
       else delete caption.speakerName
     }
     return mapping

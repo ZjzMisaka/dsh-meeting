@@ -8,6 +8,7 @@
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
+import { normalizeSource, TRACK_FILES, TRACK_IDS, TRACKS_FILE } from './lib/tracks.js'
 
 /**
  * The on-disk contract of one meeting directory, and the only place these names
@@ -16,6 +17,7 @@ import { basename, dirname, join, relative, sep, resolve as resolvePath } from '
  */
 export const MEETING_FILES = {
   audio: 'audio.wav',
+  tracks: TRACKS_FILE,
   transcript: 'transcript.jsonl',
   finalTranscript: 'transcript.final.jsonl',
   whisperTranscript: 'transcript.whisper.jsonl',
@@ -72,10 +74,12 @@ export function writeFinalTranscript(dir, captions) {
   const lines = captions.map(caption =>
     JSON.stringify({
       id: caption.id,
+      seq: caption.seq,
       t0: caption.t0,
       t1: caption.t1,
       text: caption.text,
       lang: caption.lang,
+      ...(normalizeSource(caption.source) ? { source: normalizeSource(caption.source) } : {}),
       speaker: caption.speaker ?? null,
       speakerConfidence: caption.speakerConfidence ?? null,
       refined: caption.refined,
@@ -99,11 +103,84 @@ export function meetingIdOf(root, dir) {
   return MEETING_PATH.test(id) ? id : null
 }
 
-/** The recording a meeting reads: a re-cut reuses its original's audio.wav. */
-export function meetingAudioFile(dir) {
+/**
+ * The recording a meeting reads: a re-cut reuses its original's recordings.
+ *
+ * With `source`, return that source track instead of the mixed compatibility
+ * `audio.wav`. Legacy meetings have no source tracks and therefore no match.
+ *
+ * @param {string} dir
+ * @param {'mic'|'remote'|null} [source]
+ */
+export function meetingAudioFile(dir, source = null) {
+  if (source != null) {
+    const id = normalizeSource(source)
+    if (!id) return null
+    const file = join(meetingSourceDir(dir), TRACK_FILES[id])
+    return existsSync(file) ? file : null
+  }
   const own = join(dir, MEETING_FILES.audio)
   if (existsSync(own)) return own
   return basename(dir) === 'recut' ? join(dirname(dir), MEETING_FILES.audio) : own
+}
+
+/** The directory holding the source recording and its manifest (a re-cut uses its parent). */
+export function meetingSourceDir(dir) {
+  if (existsSync(join(dir, TRACKS_FILE))) return dir
+  if (basename(dir) === 'recut' && existsSync(join(dirname(dir), TRACKS_FILE))) return dirname(dir)
+  return dir
+}
+
+/**
+ * The source-track manifest of a meeting.
+ *
+ * Older meetings return null. The file is read from the original for a re-cut,
+ * because the child carries only the new transcript and reuses the recording.
+ *
+ * @param {string} dir
+ * @returns {{version:number, sampleRate:number, tracks:Array<{source:string, samples:number, droppedSamples?:number}>}|null}
+ */
+export function readTrackManifest(dir) {
+  try {
+    const parsed = JSON.parse(readFileSync(join(meetingSourceDir(dir), TRACKS_FILE), 'utf8'))
+    if (!parsed || !Array.isArray(parsed.tracks)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+/** Source ids recorded for a meeting, in channel order; [] means the legacy mixed format. */
+export function meetingTrackIds(dir) {
+  const manifest = readTrackManifest(dir)
+  if (!manifest) return []
+  const present = new Set(manifest.tracks.map(track => normalizeSource(track?.source)))
+  return TRACK_IDS.filter(id => present.has(id))
+}
+
+/**
+ * Existing per-source recording files with their saved sample counts.
+ *
+ * @param {string} dir
+ * @returns {Array<{source:string, file:string, path:string, samples:number}>}
+ */
+export function meetingTracks(dir) {
+  const manifest = readTrackManifest(dir)
+  if (!manifest) return []
+  const base = meetingSourceDir(dir)
+  const out = []
+  for (const source of meetingTrackIds(dir)) {
+    const path = join(base, TRACK_FILES[source])
+    if (!existsSync(path)) continue
+    const row = manifest.tracks.find(track => track?.source === source)
+    out.push({
+      source,
+      file: TRACK_FILES[source],
+      path,
+      samples: Number(row?.samples ?? 0) || 0,
+    })
+  }
+  return out
 }
 
 /** Every meeting-shaped directory name under ROOT, unsorted. */
@@ -161,6 +238,7 @@ export function meetingSummary(root, id) {
     title,
     refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),
     diarization: existsSync(join(dir, MEETING_FILES.speakers)),
+    tracks: meetingTrackIds(dir),
     // A re-cut is addressed as its own meeting (id `<original>/recut`) and keeps
     // its own transcript, speakers, translations and minutes.
     recutOf: meta.recutOf ?? null,

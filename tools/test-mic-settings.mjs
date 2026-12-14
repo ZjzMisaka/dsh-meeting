@@ -40,4 +40,22 @@ assert.equal(junk.micDeviceId, '', 'junk in settings.json falls back to the defa
 
 assert.equal(normalizeMicDeviceId('x'.repeat(300)).length, 256, 'a huge device id is truncated')
 
+// Pre-track settings had one expected count. It migrates once into the visible
+// microphone count; editing that count retires the old hidden hint so "auto"
+// can really mean zero again.
+writeFileSync(path, JSON.stringify({ expectedSpeakers: 3 }))
+const migrated = loadSettings(path)
+assert.equal(migrated.micExpectedSpeakers, 3, 'old count becomes the microphone count')
+assert.equal(migrated.expectedSpeakers, 0, 'the old count does not remain a hidden override')
+assert.equal(migrated.remoteExpectedSpeakers, 0)
+const scoped = { ...DEFAULT_SETTINGS, expectedSpeakers: 4 }
+applySettingsPatch(scoped, { micExpectedSpeakers: 2 })
+assert.equal(scoped.micExpectedSpeakers, 2)
+assert.equal(scoped.expectedSpeakers, 0, 'editing the microphone count retires the legacy hint')
+const existing = loadSettings(path)
+assert.equal(existing.micExpectedSpeakers, 3, 'an already migrated file is stable on reload')
+applySettingsPatch(scoped, { micExpectedSpeakers: 99, remoteExpectedSpeakers: -3 })
+assert.equal(scoped.micExpectedSpeakers, 20, 'each per-source count is clamped to the diarizer limit')
+assert.equal(scoped.remoteExpectedSpeakers, 0)
+
 console.log('mic settings: all checks passed')

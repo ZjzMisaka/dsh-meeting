@@ -17,7 +17,8 @@ import {
   transcribeSegments,
 } from './lib/recut.js'
 import { readWav } from './lib/wav.js'
-import { MEETING_FILES, meetingIdOf } from './meeting-files.js'
+import { captionId } from './lib/caption.js'
+import { MEETING_FILES, meetingIdOf, meetingTracks } from './meeting-files.js'
 import { lockedMeetingLanguage } from './settings-store.js'
 
 /**
@@ -134,25 +135,76 @@ export function createRecut(runtime) {
       })
     }
     const started = Date.now()
+    let regionCount = 0
+    let pointCount = 0
     try {
-      const { samples } = readWav(join(dir, MEETING_FILES.audio))
-      const regions = speechRegions(runtime.models, samples)
-      report('recut-segmenting', 0.04)
-      const points = await findChangePoints({
-        models: runtime.models,
-        dataRoot: runtime.dataRoot,
-        samples,
-        onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
-      })
-      const segments = buildSegments(regions, points)
-      const captions = await transcribeSegments({
-        models: runtime.models,
-        samples,
-        segments,
-        language,
-        pinLanguage,
-        onProgress: fraction => report('recut-transcribing', 0.5 + fraction * 0.48),
-      })
+      const sourceTracks = meetingTracks(dir)
+      let captions = []
+      if (sourceTracks.length > 0) {
+        // Re-cut every source on its own timeline. Mixing here would undo the
+        // tracking at exactly the stage that is meant to improve recognition.
+        const share = 1 / sourceTracks.length
+        for (const [index, track] of sourceTracks.entries()) {
+          const base = index * share
+          const { samples } = readWav(track.path)
+          const regions = speechRegions(runtime.models, samples)
+          regionCount += regions.length
+          // A source with no speech (often a silent remote track) needs no
+          // segmentation scan or recognition at all.
+          if (regions.length === 0) {
+            report('recut-segmenting', base + share * 0.5)
+            report('recut-transcribing', base + share * 0.98)
+            continue
+          }
+          report('recut-segmenting', base + share * 0.04)
+          const points = await findChangePoints({
+            models: runtime.models,
+            dataRoot: runtime.dataRoot,
+            samples,
+            onProgress: fraction => report('recut-segmenting', base + share * (0.04 + fraction * 0.46)),
+          })
+          pointCount += points.length
+          const segments = buildSegments(regions, points)
+          const own = await transcribeSegments({
+            models: runtime.models,
+            samples,
+            segments,
+            language,
+            pinLanguage,
+            onProgress: fraction => report('recut-transcribing', base + share * (0.5 + fraction * 0.48)),
+          })
+          for (const caption of own) caption.source = track.source
+          captions.push(...own)
+        }
+        const rank = source => (source === 'mic' ? 0 : 1)
+        captions.sort((a, b) => a.t0 - b.t0 || rank(a.source) - rank(b.source) || a.t1 - b.t1)
+        captions = captions.map((caption, index) => ({
+          ...caption,
+          seq: index + 1,
+          id: captionId(index + 1),
+        }))
+      } else {
+        const { samples } = readWav(join(dir, MEETING_FILES.audio))
+        const regions = speechRegions(runtime.models, samples)
+        regionCount = regions.length
+        report('recut-segmenting', 0.04)
+        const points = await findChangePoints({
+          models: runtime.models,
+          dataRoot: runtime.dataRoot,
+          samples,
+          onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
+        })
+        pointCount = points.length
+        const segments = buildSegments(regions, points)
+        captions = await transcribeSegments({
+          models: runtime.models,
+          samples,
+          segments,
+          language,
+          pinLanguage,
+          onProgress: fraction => report('recut-transcribing', 0.5 + fraction * 0.48),
+        })
+      }
       if (captions.length === 0) throw new Error('the re-cut produced no captions')
 
       rmSync(tmpDir, { recursive: true, force: true })
@@ -170,6 +222,7 @@ export function createRecut(runtime) {
             language,
             note: `Re-cut of ${sourceId}: segmentation redone over the whole recording, then transcribed again.`,
             recutOf: sourceId,
+            ...(sourceTracks.length > 0 ? { tracks: sourceTracks.map(track => track.source) } : {}),
           },
           null,
           2,
@@ -181,7 +234,7 @@ export function createRecut(runtime) {
 
       const seconds = Math.round((Date.now() - started) / 1000)
       console.log(
-        `[engine] re-cut ${sourceId} -> ${outId}: ${regions.length} regions, ${points.length} change points, ${captions.length} captions, ${seconds}s`,
+        `[engine] re-cut ${sourceId} -> ${outId}: ${regionCount} regions, ${pointCount} change points, ${captions.length} captions, ${seconds}s`,
       )
       return { id: outId, captions: captions.length, seconds }
     } catch (error) {

@@ -30,6 +30,7 @@ function buildStateView(ctx) {
     diarizeRev: state.diarizeRev ?? 0,
     diarizeProgress: state.diarizeProgress ?? null,
     speakerQuality: state.speakerQuality,
+    speakerTracks: state.speakerTracks ?? null,
     diarizationRev: state.diarizationRev ?? 0,
     recutting: state.recutting,
     recutProgress: state.recutProgress ?? null,
@@ -48,6 +49,8 @@ function buildStateView(ctx) {
     minutesLanguage: settings.minutesLanguage ?? 'auto',
     minutesEffort: settings.minutesEffort ?? 'auto',
     expectedSpeakers: Number(settings.expectedSpeakers ?? 0),
+    micExpectedSpeakers: Number(settings.micExpectedSpeakers ?? 0),
+    remoteExpectedSpeakers: Number(settings.remoteExpectedSpeakers ?? 0),
     minutesRequest: state.minutesRequest ?? 0,
     minutesGenerating: state.minutesGenerating === true,
     minutesError: state.minutesError ?? null,
@@ -63,6 +66,7 @@ function buildStateView(ctx) {
     retranslate: ctx.translate.retranslateView(),
     remoteMeeting: settings.remoteMeeting === true,
     remoteAudioPort: state.remoteAudioPort ?? null,
+    tracks: state.tracks ?? [],
     // The recorder reads its capture constraints from here, so a change reaches the
     // microphone at the start of the next meeting rather than mid-recording.
     micProcessing: settings.micProcessing ?? 'clean',

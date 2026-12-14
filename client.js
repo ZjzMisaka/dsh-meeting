@@ -67,6 +67,13 @@ window.__ModuleLoader__.load({
         speakerPlaceholder: '输入姓名',
         expectedSpeakers: '预计人数',
         expectedHint: '0 为自动估计；填了就按这个人数分',
+        micExpectedSpeakers: '麦克风预计人数',
+        remoteExpectedSpeakers: '远程预计人数',
+        speakerTrackHint: '两条轨分别分组，只计实际讲话的人；0 为自动估计，填了就按这个人数分。',
+        micSpeaker: '麦克风发言人 {n}',
+        remoteSpeaker: '远程发言人 {n}',
+        sourceMic: '麦克风',
+        sourceRemote: '远程',
         autoLanguage: '自动（会议主导语言）',
         minutesModel: '纪要模型',
         minutesEffort: '纪要思考',
@@ -111,6 +118,7 @@ window.__ModuleLoader__.load({
         diarizeDeleteConfirm: '确认删除区分结果？',
         diarizingProgress: '区分中 {n}%',
         diarizeRejected: '区分可信度低，已忽略结果。可调整「预计人数」后重试。',
+        diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。可调整预计人数后重试。',
         diarizeFailed: '区分失败，请重试',
         diarizeNoModel: '未安装说话人模型',
         speakerUnknown: '未确定',
@@ -153,8 +161,9 @@ window.__ModuleLoader__.load({
         translateTargets: '翻译目标',
         behavior: '行为',
         remoteMeetingLabel: '远程会议（采集电脑内部声音）',
-        remoteMeetingHint: '开启后把系统输出混入会议；建议戴耳机，下一场会议生效。',
-        remoteMeetingOn: '远程会议 · 系统声音',
+        remoteMeetingHint:
+          '开启后电脑输出单独记为远程轨，与麦克风分别识别、分别区分说话人；建议戴耳机。下一场会议生效。',
+        remoteMeetingOn: '远程会议 · 双轨',
         audioMic: '麦克风',
         audioSystem: '系统声音',
         micDeviceLabel: '输入设备',
@@ -276,6 +285,14 @@ window.__ModuleLoader__.load({
         speakerPlaceholder: 'Name',
         expectedSpeakers: 'Expected speakers',
         expectedHint: '0 = automatic; a value is used as the exact count',
+        micExpectedSpeakers: 'Microphone expected speakers',
+        remoteExpectedSpeakers: 'Remote expected speakers',
+        speakerTrackHint:
+          'The two tracks are grouped separately, counting only people who actually speak. 0 = automatic; a value is used as the exact count.',
+        micSpeaker: 'Microphone speaker {n}',
+        remoteSpeaker: 'Remote speaker {n}',
+        sourceMic: 'Microphone',
+        sourceRemote: 'Remote',
         autoLanguage: 'Auto (meeting language)',
         minutesModel: 'Minutes model',
         minutesEffort: 'Minutes reasoning',
@@ -322,6 +339,8 @@ window.__ModuleLoader__.load({
         diarizingProgress: 'Separating {n}%',
         diarizeRejected:
           'The split was not trustworthy, so nothing was stored. Adjust "Expected speakers" and try again.',
+        diarizeRejectedTrack:
+          'The {track} split was not trustworthy, so that track’s labels were not stored. Adjust its expected count and try again.',
         diarizeFailed: 'Speaker separation failed; try again',
         diarizeNoModel: 'Speaker model is not installed',
         speakerUnknown: 'Unknown',
@@ -365,8 +384,8 @@ window.__ModuleLoader__.load({
         behavior: 'Behavior',
         remoteMeetingLabel: 'Remote meeting (capture system audio)',
         remoteMeetingHint:
-          'Mix the computer output into the meeting; headphones recommended. Applies to the next meeting.',
-        remoteMeetingOn: 'Remote meeting · system audio',
+          'The computer output is recorded as a separate remote track, transcribed and separated independently from the microphone; headphones recommended. Applies to the next meeting.',
+        remoteMeetingOn: 'Remote meeting · two tracks',
         audioMic: 'Microphone',
         audioSystem: 'System audio',
         micDeviceLabel: 'Input device',
@@ -491,6 +510,14 @@ window.__ModuleLoader__.load({
         speakerPlaceholder: '名前',
         expectedSpeakers: '想定人数',
         expectedHint: '0 は自動。値を入れるとその人数で分けます',
+        micExpectedSpeakers: 'マイクの想定人数',
+        remoteExpectedSpeakers: 'リモートの想定人数',
+        speakerTrackHint:
+          '2 本のトラックを別々に分けます。数えるのは実際に話した人だけです。0 は自動、値を入れるとその人数で分けます。',
+        micSpeaker: 'マイク話者 {n}',
+        remoteSpeaker: 'リモート話者 {n}',
+        sourceMic: 'マイク',
+        sourceRemote: 'リモート',
         autoLanguage: '自動（会議の言語）',
         minutesModel: '議事録モデル',
         minutesEffort: '議事録の思考',
@@ -536,6 +563,8 @@ window.__ModuleLoader__.load({
         diarizeDeleteConfirm: '話者の区別を削除しますか？',
         diarizingProgress: '分離中 {n}%',
         diarizeRejected: '分離の信頼度が低いため保存しませんでした。「想定人数」を調整して再試行してください。',
+        diarizeRejectedTrack:
+          '{track}トラックの分離の信頼度が低いため、その結果を保存しませんでした。想定人数を調整して再試行してください。',
         diarizeFailed: '話者分離に失敗しました。再試行してください',
         diarizeNoModel: '話者モデルが未導入です',
         speakerUnknown: '未定',
@@ -578,8 +607,9 @@ window.__ModuleLoader__.load({
         translateTargets: '翻訳先',
         behavior: '動作',
         remoteMeetingLabel: 'リモート会議（システム音声を取得）',
-        remoteMeetingHint: 'PC の出力音声を会議に混ぜます。ヘッドホン推奨。次回の会議から有効です。',
-        remoteMeetingOn: 'リモート会議 · システム音声',
+        remoteMeetingHint:
+          'PC の出力音声をリモート用トラックとして別に録音し、マイクとは別々に文字起こし・話者分離します。ヘッドホン推奨。次回の会議から有効です。',
+        remoteMeetingOn: 'リモート会議 · 2 トラック',
         audioMic: 'マイク',
         audioSystem: 'システム音声',
         micDeviceLabel: '入力デバイス',
@@ -721,6 +751,35 @@ window.__ModuleLoader__.load({
 
     /** Minutes files carry `<a id="…"></a>` anchors next to their headings. */
     const stripAnchors = text => String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+
+    /** A caption's capture source: `mic` / `remote`, or null on legacy meetings. */
+    const sourceOfCaption = caption =>
+      caption && (caption.source === 'mic' || caption.source === 'remote') ? caption.source : null
+    /** Speaker numbers are local to a source, so UI keys always carry the source. */
+    const speakerKeyOf = caption => {
+      if (!caption || caption.speaker == null) return null
+      const source = sourceOfCaption(caption)
+      return `${source ? `${source}:` : ''}${caption.speaker}`
+    }
+    const parseSpeakerRef = key => {
+      const text = String(key)
+      const at = text.indexOf(':')
+      if (at < 0) return { source: null, speaker: Number(text) }
+      const source = text.slice(0, at)
+      return {
+        source: source === 'mic' || source === 'remote' ? source : null,
+        speaker: Number(text.slice(at + 1)),
+      }
+    }
+    const autoSpeakerLabel = (t, source, n) =>
+      source === 'mic' ? t('micSpeaker', { n }) : source === 'remote' ? t('remoteSpeaker', { n }) : t('speaker', { n })
+    const captionSpeakerLabel = (t, caption) =>
+      caption.speakerName || autoSpeakerLabel(t, sourceOfCaption(caption), caption.speaker)
+    const speakerRefLabel = (t, key, name) => {
+      if (name) return name
+      const parsed = parseSpeakerRef(key)
+      return autoSpeakerLabel(t, parsed.source, parsed.speaker)
+    }
 
     /** GET a JSON resource; null when the engine refuses or does not answer. */
     const getJson = async path => {
@@ -1227,6 +1286,10 @@ window.__ModuleLoader__.load({
         const queue = []
         let queued = 0
         let carry = new Int16Array(0)
+        // The AudioWorklet path always sends named source tracks. The old
+        // ScriptProcessor fallback keeps the legacy single-stream contract.
+        let tracked = false
+        let channels = 1
         let sentSamples = 0
         let droppedSamples = 0
         let reconnects = 0
@@ -1236,6 +1299,10 @@ window.__ModuleLoader__.load({
         let micLabel = ''
         /** The loudest sample since the last stats frame: proves the level is healthy. */
         let peak = 0
+        let remotePeak = 0
+        /** Remote chunks the worklet discarded because its bounded queue was full. */
+        let remoteDropped = 0
+        let lastDropStatsAt = 0
         // Set by startFallback: the audio element and the document own listeners
         // that the disposer below has to remove again.
         let detachAudio = null
@@ -1246,6 +1313,9 @@ window.__ModuleLoader__.load({
 
         const MAX_QUEUED = 16000 * 20
         const FLUSH_SAMPLES = 640
+        /** Queues hold interleaved Int16 values, so the frame budget scales with channel count. */
+        const maxQueuedValues = () => MAX_QUEUED * channels
+        const flushValues = () => FLUSH_SAMPLES * channels
 
         const flush = () => {
           if (!socket || socket.readyState !== 1) return
@@ -1254,27 +1324,67 @@ window.__ModuleLoader__.load({
             queued -= chunk.length
             try {
               socket.send(chunk.buffer)
-              sentSamples += chunk.length
+              sentSamples += chunk.length / channels
             } catch {
               return
             }
           }
         }
 
+        /** Send the same counters the five-second timer reports, sooner after a loss. */
+        const sendStats = () => {
+          if (!socket || socket.readyState !== 1 || !audio) return
+          const payload = {
+            type: 'stats',
+            sent: sentSamples / 16000,
+            dropped: droppedSamples / 16000,
+            reconnects,
+            queued: queued / channels / 16000,
+            state: audio.state,
+            hidden: document.hidden,
+            focused: document.hasFocus(),
+            // What the capture actually costs, so a silent quality problem is
+            // visible in the engine log instead of only in the WAV: the device and
+            // the graph rate, plus the loudest sample since the last frame.
+            mic: micLabel,
+            rate: audio.sampleRate,
+            peak,
+            remotePeak,
+            remoteDropped,
+          }
+          peak = 0
+          remotePeak = 0
+          try {
+            socket.send(JSON.stringify(payload))
+          } catch {}
+        }
+
+        /** Remote loss is rare; tell the engine promptly without flooding on one stall. */
+        const reportDrop = () => {
+          const now = Date.now()
+          if (now - lastDropStatsAt < 500) return
+          lastDropStatsAt = now
+          sendStats()
+        }
+
         const enqueue = pcm => {
           queue.push(pcm)
           queued += pcm.length
-          while (queued > MAX_QUEUED && queue.length > 1) {
+          let lost = false
+          while (queued > maxQueuedValues() && queue.length > 1) {
             const dropped = queue.shift()
             queued -= dropped.length
-            droppedSamples += dropped.length
+            droppedSamples += dropped.length / channels
+            lost = true
           }
           flush()
+          if (lost) reportDrop()
         }
 
         const connect = () => {
           if (disposed) return
-          const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`)
+          const trackQuery = tracked ? `?tracks=${channels === 2 ? 'mic,remote' : 'mic'}` : ''
+          const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ingest${trackQuery}`)
           socket = ws
           ws.onopen = () => flush()
           ws.onerror = () => {
@@ -1302,45 +1412,73 @@ window.__ModuleLoader__.load({
             audio.removeEventListener('statechange', resumeAudio)
           }
           resumeAudio()
-          connect()
           const source = audio.createMediaStreamSource(stream)
+          // A source-aware capture always runs through AudioWorklet: it owns the
+          // shared timeline for the microphone and the computer output. The old
+          // ScriptProcessor path stays as a microphone-only compatibility fallback.
+          tracked = Boolean(audio.audioWorklet)
+          channels = tracked && remotePort ? 2 : 1
+          connect()
           // At 16 kHz the graph already gives us the rate the engine wants; any other
-          // rate is filtered down rather than sampled point by point.
-          const resampler = audio.sampleRate === 16000 ? null : createResampler(audio.sampleRate)
+          // rate is filtered down on each channel with its own filter history.
+          const micResampler = audio.sampleRate === 16000 ? null : createResampler(audio.sampleRate)
+          const remoteResampler = audio.sampleRate === 16000 ? null : createResampler(audio.sampleRate)
+          // The sidecar always emits 16 kHz. When the graph runs at another rate,
+          // expand the remote stream before the worklet so one queued sample still
+          // lasts 1/16000 s; the output is resampled back down with the mic below.
+          const remoteUpsampler = audio.sampleRate === 16000 ? null : createResampler(16000, audio.sampleRate)
 
-          const push = float32 => {
+          /** Convert one channel to PCM16 and update its visible capture stats. */
+          const toPcm = (float32, resampler, which) => {
             const float = resampler ? resampler.push(float32) : float32
-            if (float.length === 0) return
+            if (!float || float.length === 0) return new Int16Array(0)
             const pcm = new Int16Array(float.length)
+            let loudest = 0
             for (let i = 0; i < float.length; i++) {
               const value = Math.max(-1, Math.min(1, float[i] || 0))
               pcm[i] = Math.round(value * 32767)
               const level = value < 0 ? -value : value
-              if (level > peak) peak = level
+              if (level > loudest) loudest = level
+            }
+            if (which === 'remote') {
+              if (loudest > remotePeak) remotePeak = loudest
+            } else if (loudest > peak) {
+              peak = loudest
+            }
+            return pcm
+          }
+
+          /** Queue interleaved PCM so each flush is a whole number of frames. */
+          const pushFrame = (micPcm, remotePcm) => {
+            const frames = Math.max(micPcm ? micPcm.length : 0, remotePcm ? remotePcm.length : 0)
+            if (frames === 0) return
+            let pcm
+            if (channels === 1) {
+              pcm = micPcm && micPcm.length === frames ? micPcm : new Int16Array(frames)
+            } else {
+              pcm = new Int16Array(frames * channels)
+              for (let i = 0; i < frames; i++) {
+                pcm[i * channels] = micPcm && i < micPcm.length ? micPcm[i] : 0
+                pcm[i * channels + 1] = remotePcm && i < remotePcm.length ? remotePcm[i] : 0
+              }
             }
             const merged = new Int16Array(carry.length + pcm.length)
             merged.set(carry)
             merged.set(pcm, carry.length)
             let offset = 0
-            while (merged.length - offset >= FLUSH_SAMPLES) {
-              enqueue(merged.slice(offset, offset + FLUSH_SAMPLES))
-              offset += FLUSH_SAMPLES
+            while (merged.length - offset >= flushValues()) {
+              enqueue(merged.slice(offset, offset + flushValues()))
+              offset += flushValues()
             }
             carry = merged.slice(offset)
           }
 
           if (audio.audioWorklet) {
             const code = `
-              // Linear below 0.9 full scale and asymptotic above it: a hard clamp adds
-              // broadband distortion exactly when the microphone and the system audio
-              // are both loud, which is when recognition can least afford it.
-              function softLimit(value) {
-                const magnitude = value < 0 ? -value : value
-                if (magnitude <= 0.9) return value
-                const limited = 0.9 + 0.1 * Math.tanh((magnitude - 0.9) / 0.1)
-                return value < 0 ? -limited : limited
-              }
-
+              // Two raw source channels on one AudioContext clock. The microphone
+              // passes through untouched; the remote queue is held briefly and then
+              // consumed at exactly the microphone's sample rate. No sum or limiter
+              // happens here: only the compatibility mix is derived in the engine.
               class CaptureProcessor extends AudioWorkletProcessor {
                 constructor() {
                   super()
@@ -1348,20 +1486,59 @@ window.__ModuleLoader__.load({
                   this.remoteOffset = 0
                   this.remoteCount = 0
                   this.mixing = false
+                  this.maxRemote = 16000
+                  this.prebuffer = 800
                   this.port.onmessage = event => {
-                    const data = event.data && event.data.pcm
-                    if (!data) return
-                    const pcm = new Int16Array(data)
-                    const float = new Float32Array(pcm.length)
-                    for (let i = 0; i < pcm.length; i++) float[i] = pcm[i] / 32768
+                    const incoming = event.data
+                    if (!incoming) return
+                    let float
+                    if (incoming.pcmFloat) {
+                      float = incoming.pcmFloat instanceof Float32Array
+                        ? incoming.pcmFloat
+                        : new Float32Array(incoming.pcmFloat)
+                    } else if (incoming.pcm) {
+                      const pcm = new Int16Array(incoming.pcm)
+                      float = new Float32Array(pcm.length)
+                      for (let i = 0; i < pcm.length; i++) float[i] = pcm[i] / 32768
+                    } else {
+                      return
+                    }
+                    const queued = this.remoteCount - this.remoteOffset
+                    // Recovery beats keeping a stale backlog. If one slow batch
+                    // overflows the real-time queue, discard the oldest queued
+                    // audio down to the prebuffer, then append the new chunk. This
+                    // keeps accepting live audio; a gap accumulator would instead
+                    // never catch up with a steady producer. Lost samples are
+                    // reported, and the remote track may shift by that amount.
+                    if (queued + float.length > this.maxRemote) {
+                      // Keep the queue near the prebuffer after adding the new
+                      // chunk, so an overflow also sheds its accumulated latency.
+                      const target = Math.max(0, Math.min(this.prebuffer - float.length, this.maxRemote - float.length))
+                      const dropped = this.dropOldest(queued - target)
+                      if (dropped > 0) this.port.postMessage({ type: 'dropped', samples: dropped })
+                    }
                     this.remote.push(float)
                     this.remoteCount += float.length
-                    while (this.remoteCount > 16000) {
-                      const dropped = this.remote.shift()
-                      this.remoteCount -= dropped.length
+                  }
+                }
+                dropOldest(count) {
+                  let dropped = 0
+                  while (count > 0 && this.remote.length > 0) {
+                    const front = this.remote[0]
+                    const available = front.length - this.remoteOffset
+                    if (available <= count) {
+                      this.remote.shift()
                       this.remoteOffset = 0
+                      this.remoteCount -= front.length
+                      count -= available
+                      dropped += available
+                    } else {
+                      this.remoteOffset += count
+                      dropped += count
+                      count = 0
                     }
                   }
+                  return dropped
                 }
                 takeRemote() {
                   while (this.remote.length > 0) {
@@ -1376,16 +1553,14 @@ window.__ModuleLoader__.load({
                 process(inputs) {
                   const channel = inputs[0] && inputs[0][0]
                   if (!channel || channel.length === 0) return true
-                  const out = new Float32Array(channel.length)
-                  if (!this.mixing && this.remoteCount >= 800) this.mixing = true
-                  for (let i = 0; i < channel.length; i++) {
-                    // The system audio is usually mastered louder than a microphone
-                    // track, so it comes in 3 dB down and leaves the sum some headroom.
-                    let value = channel[i]
-                    if (this.mixing) value += this.takeRemote() * 0.7
-                    out[i] = softLimit(value)
+                  const mic = new Float32Array(channel.length)
+                  mic.set(channel)
+                  const remote = new Float32Array(channel.length)
+                  if (!this.mixing && this.remoteCount - this.remoteOffset >= this.prebuffer) this.mixing = true
+                  if (this.mixing) {
+                    for (let i = 0; i < remote.length; i++) remote[i] = this.takeRemote()
                   }
-                  this.port.postMessage(out, [out.buffer])
+                  this.port.postMessage({ mic, remote }, [mic.buffer, remote.buffer])
                   return true
                 }
               }
@@ -1399,14 +1574,28 @@ window.__ModuleLoader__.load({
               numberOfOutputs: 1,
               outputChannelCount: [1],
             })
-            node.port.onmessage = event => push(event.data)
+            node.port.onmessage = event => {
+              const message = event.data
+              if (!message) return
+              if (message.type === 'dropped') {
+                remoteDropped += Math.round(((Number(message.samples) || 0) * 16000) / audio.sampleRate)
+                reportDrop()
+                return
+              }
+              if (!message.mic) return
+              pushFrame(
+                toPcm(message.mic, micResampler, 'mic'),
+                channels === 2 && message.remote ? toPcm(message.remote, remoteResampler, 'remote') : null,
+              )
+            }
           } else {
             node = audio.createScriptProcessor(4096, 1, 1)
-            node.onaudioprocess = event => push(event.inputBuffer.getChannelData(0))
+            node.onaudioprocess = event =>
+              pushFrame(toPcm(event.inputBuffer.getChannelData(0), micResampler, 'mic'), null)
           }
 
-          // Mix the system-audio socket into the same worklet stream, so the
-          // engine receives one PCM track whether the meeting is local or remote.
+          // Feed the worklet the raw computer-output samples. It places them on
+          // the microphone's timeline; the engine stores both independently.
           if (remotePort) {
             const connectRemote = () => {
               if (disposed) return
@@ -1422,7 +1611,11 @@ window.__ModuleLoader__.load({
               ws.onmessage = event => {
                 if (!node || !event.data || !event.data.byteLength) return
                 try {
-                  node.port.postMessage({ pcm: event.data }, [event.data])
+                  const pcm = new Int16Array(event.data)
+                  let float = new Float32Array(pcm.length)
+                  for (let i = 0; i < pcm.length; i++) float[i] = pcm[i] / 32768
+                  if (remoteUpsampler) float = remoteUpsampler.push(float)
+                  if (float.length > 0) node.port.postMessage({ pcmFloat: float }, [float.buffer])
                 } catch {}
               }
               ws.onerror = () => {
@@ -1438,29 +1631,7 @@ window.__ModuleLoader__.load({
             connectRemote()
           }
 
-          statsTimer = setInterval(() => {
-            if (!socket || socket.readyState !== 1) return
-            const payload = {
-              type: 'stats',
-              sent: sentSamples / 16000,
-              dropped: droppedSamples / 16000,
-              reconnects,
-              queued: queued / 16000,
-              state: audio.state,
-              hidden: document.hidden,
-              focused: document.hasFocus(),
-              // What the capture actually costs, so a silent quality problem is
-              // visible in the engine log instead of only in the WAV: the device and
-              // the graph rate, plus the loudest sample since the last frame.
-              mic: micLabel,
-              rate: audio.sampleRate,
-              peak,
-            }
-            peak = 0
-            try {
-              socket.send(JSON.stringify(payload))
-            } catch {}
-          }, 5000)
+          statsTimer = setInterval(sendStats, 5000)
 
           gain = audio.createGain()
           gain.gain.value = 0
@@ -2114,9 +2285,7 @@ window.__ModuleLoader__.load({
                     opacity: caption.speaker == null ? 0.55 : 0.85,
                   },
                 },
-                caption.speaker == null
-                  ? t('speakerUnknown')
-                  : caption.speakerName || t('speaker', { n: caption.speaker }),
+                caption.speaker == null ? t('speakerUnknown') : captionSpeakerLabel(t, caption),
               )
           : null,
         h(
@@ -2333,7 +2502,11 @@ window.__ModuleLoader__.load({
     /** The speaker popover: rename, reassign this caption, or merge speakers. */
     function SpeakerMenu({ t, menu, speakerIds, lookupSpeakerName, onClose, onAssign, onMerge, onRename }) {
       if (!menu) return null
-      const current = menu.speaker
+      const current = menu.key
+      // A person may not be merged across capture sources: those are separate
+      // speaker namespaces, even when their local numbers happen to match.
+      const menuSpeakerIds = speakerIds.filter(id => parseSpeakerRef(id).source === menu.source)
+      const labelFor = id => speakerRefLabel(t, id, lookupSpeakerName(id))
       const close = onClose
       const menuRow = (label, children) =>
         h(
@@ -2344,8 +2517,12 @@ window.__ModuleLoader__.load({
           h('span', { style: { fontSize: 11, color: '#9aa4b2' } }, label),
           ...children,
         )
-      const chips = speakerIds.map(id =>
-        smallButton(id === current ? `[${id}]` : String(id), () => onAssign(menu.id, id), domKey('assign', id)),
+      const chips = menuSpeakerIds.map(id =>
+        smallButton(
+          id === current ? `[${labelFor(id)}]` : labelFor(id),
+          () => onAssign(menu.id, parseSpeakerRef(id).speaker, menu.source),
+          domKey('assign', id),
+        ),
       )
       return h(
         React.Fragment,
@@ -2375,7 +2552,7 @@ window.__ModuleLoader__.load({
             h(
               'span',
               { style: { fontSize: 12, fontWeight: 600 } },
-              current == null ? t('speakerUnknown') : lookupSpeakerName(current) || t('speaker', { n: current }),
+              current == null ? t('speakerUnknown') : labelFor(current),
             ),
             h('span', { style: { flex: 1 } }),
             h(
@@ -2407,15 +2584,17 @@ window.__ModuleLoader__.load({
             : null,
           menuRow(t('speakerAssign'), [
             ...chips,
-            smallButton(t('speakerNew'), () => onAssign(menu.id, 'new'), 'new'),
-            current != null ? smallButton(t('speakerClear'), () => onAssign(menu.id, 'none'), 'clear') : null,
+            smallButton(t('speakerNew'), () => onAssign(menu.id, 'new', menu.source), 'new'),
+            current != null
+              ? smallButton(t('speakerClear'), () => onAssign(menu.id, 'none', menu.source), 'clear')
+              : null,
           ]),
-          current != null && speakerIds.filter(id => id !== current).length > 0
+          current != null && menuSpeakerIds.filter(id => id !== current).length > 0
             ? menuRow(
-                t('speakerMerge', { name: lookupSpeakerName(current) || t('speaker', { n: current }) }),
-                speakerIds
+                t('speakerMerge', { name: labelFor(current) }),
+                menuSpeakerIds
                   .filter(id => id !== current)
-                  .map(id => smallButton(t('speaker', { n: id }), () => onMerge(current, id), domKey('merge', id))),
+                  .map(id => smallButton(labelFor(id), () => onMerge(current, id, menu.source), domKey('merge', id))),
               )
             : null,
         ),
@@ -3356,10 +3535,28 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
-          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('expectedSpeakers')),
-          numberInput(settings.expectedSpeakers ?? 0, 1, 0, 20, value => void onPatch({ expectedSpeakers: value })),
-          h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('expectedHint')),
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('micExpectedSpeakers')),
+          numberInput(
+            settings.micExpectedSpeakers ?? 0,
+            1,
+            0,
+            20,
+            value => void onPatch({ micExpectedSpeakers: value }),
+          ),
         ),
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h('span', { style: { fontSize: 12, color: '#9aa4b2', width: 150 } }, t('remoteExpectedSpeakers')),
+          numberInput(
+            settings.remoteExpectedSpeakers ?? 0,
+            1,
+            0,
+            20,
+            value => void onPatch({ remoteExpectedSpeakers: value }),
+          ),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5 } }, t('speakerTrackHint')),
         section(t('tabSpeakers')),
         speakerIds.length === 0
           ? h('span', { style: { fontSize: 12, opacity: 0.6 } }, t('speakerEmpty'))
@@ -3376,36 +3573,38 @@ window.__ModuleLoader__.load({
                     fontSize: 12.5,
                   },
                 },
-                h('span', { style: { minWidth: 96 } }, lookupSpeakerName(speaker) || t('speaker', { n: speaker })),
+                h('span', { style: { minWidth: 120 } }, speakerRefLabel(t, speaker, lookupSpeakerName(speaker))),
                 h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                 h('span', { style: { flex: 1 } }),
-                speakerIds.length > 1
+                speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length > 1
                   ? h(
                       'select',
                       {
                         value: '',
                         onChange: event => {
-                          const target = Number(event.target.value)
-                          if (target > 0) void onMergeSpeaker(speaker, target)
+                          if (event.target.value) void onMergeSpeaker(speaker, event.target.value)
                         },
                         style: { ...selectStyle, height: 24, fontSize: 11 },
                       },
                       h(
                         'option',
                         { value: '', style: { background: '#1e222c' } },
-                        t('speakerMerge', { name: lookupSpeakerName(speaker) || speaker }),
+                        t('speakerMerge', { name: speakerRefLabel(t, speaker, lookupSpeakerName(speaker)) }),
                       ),
                       speakerIds
-                        .filter(other => other !== speaker)
+                        .filter(
+                          other =>
+                            other !== speaker && parseSpeakerRef(other).source === parseSpeakerRef(speaker).source,
+                        )
                         .map(other =>
                           h(
                             'option',
                             {
                               key: other,
-                              value: String(other),
+                              value: other,
                               style: { background: '#1e222c' },
                             },
-                            t('speaker', { n: other }),
+                            speakerRefLabel(t, other, lookupSpeakerName(other)),
                           ),
                         ),
                     )
@@ -3822,6 +4021,7 @@ window.__ModuleLoader__.load({
         await postAction('/speakers/rename', {
           id: viewing ? viewing.id : undefined,
           speaker: target.speaker,
+          source: target.source,
           name: target.value,
         })
         setRenaming(null)
@@ -3840,7 +4040,8 @@ window.__ModuleLoader__.load({
         const height = 200
         setSpeakerMenu({
           id: caption.id,
-          speaker: caption.speaker ?? null,
+          key: speakerKeyOf(caption),
+          source: sourceOfCaption(caption),
           x: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - width - 8)),
           y: Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 800) - height - 8)),
         })
@@ -3885,22 +4086,38 @@ window.__ModuleLoader__.load({
         if (viewing) void loadMeeting(viewing.id)
       }
 
-      const assignSpeaker = async (captionId, speaker) => {
+      const assignSpeaker = async (captionId, speaker, source = null) => {
         setSpeakerMenu(null)
-        await postAction('/speakers/assign', { ...(viewing ? { id: viewing.id } : {}), captionId, speaker })
+        await postAction('/speakers/assign', {
+          ...(viewing ? { id: viewing.id } : {}),
+          captionId,
+          speaker,
+          source,
+        })
         if (viewing) void loadMeeting(viewing.id)
       }
 
-      const mergeSpeaker = async (from, to) => {
+      const mergeSpeaker = async (from, to, sourceHint = null) => {
         setSpeakerMenu(null)
-        await postAction('/speakers/merge', { ...(viewing ? { id: viewing.id } : {}), from, to })
+        const left = typeof from === 'string' ? parseSpeakerRef(from) : { source: sourceHint, speaker: Number(from) }
+        const right = typeof to === 'string' ? parseSpeakerRef(to) : { source: left.source, speaker: Number(to) }
+        // A manual merge must stay inside one source: the canonical IDs are
+        // namespaced and crossing them would combine unrelated rows.
+        if (left.source !== right.source) return
+        await postAction('/speakers/merge', {
+          ...(viewing ? { id: viewing.id } : {}),
+          from: left.speaker,
+          to: right.speaker,
+          source: left.source,
+        })
         if (viewing) void loadMeeting(viewing.id)
       }
 
       /** Start editing a speaker name from the menu. */
-      const startRename = (captionId, speaker, value) => {
+      const startRename = (captionId, key, value) => {
         setSpeakerMenu(null)
-        setRenaming({ id: captionId, speaker, value })
+        const { source, speaker } = parseSpeakerRef(key)
+        setRenaming({ id: captionId, speaker, source, value })
       }
 
       return {
@@ -4143,7 +4360,8 @@ window.__ModuleLoader__.load({
           stopPlayback()
           const url =
             `http://127.0.0.1:${PORT}/meetings/${encodeURIComponent(id)}/clip` +
-            `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}`
+            `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}` +
+            (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '')
           const audio = new Audio(url)
           audioRef.current = audio
           audio.onended = () => {
@@ -4318,11 +4536,19 @@ window.__ModuleLoader__.load({
         book.viewing ? book.viewing.recutOf || book.viewing.recutId : currentSummary && currentSummary.recutId,
       )
       // Stable across an idle poll, so a memoised caption row can skip the render.
-      const speakerIds = React.useMemo(
-        () =>
-          [...new Set(captions.map(caption => caption.speaker).filter(value => value != null))].sort((a, b) => a - b),
-        [captions],
-      )
+      const speakerIds = React.useMemo(() => {
+        const ids = new Set()
+        for (const caption of captions) {
+          const key = speakerKeyOf(caption)
+          if (key) ids.add(key)
+        }
+        const rank = source => (source === 'mic' ? 0 : source === 'remote' ? 1 : 0)
+        return [...ids].sort((a, b) => {
+          const left = parseSpeakerRef(a)
+          const right = parseSpeakerRef(b)
+          return rank(left.source) - rank(right.source) || left.speaker - right.speaker
+        })
+      }, [captions])
       /**
        * One scan per render instead of one per caption row: the first name given
        * to a speaker, and how many captions that speaker owns.
@@ -4330,10 +4556,11 @@ window.__ModuleLoader__.load({
       const speakerIndex = new Map()
       for (const caption of captions) {
         if (caption.speaker == null) continue
-        const entry = speakerIndex.get(caption.speaker) ?? { name: '', count: 0 }
+        const key = speakerKeyOf(caption)
+        const entry = speakerIndex.get(key) ?? { name: '', count: 0 }
         entry.count += 1
         if (!entry.name && caption.speakerName) entry.name = caption.speakerName
-        speakerIndex.set(caption.speaker, entry)
+        speakerIndex.set(key, entry)
       }
       const lookupSpeakerName = speaker => speakerIndex.get(speaker)?.name ?? ''
       const speakerCountText = speaker => t('segments', { n: speakerIndex.get(speaker)?.count ?? 0 })
@@ -4490,6 +4717,18 @@ window.__ModuleLoader__.load({
           text: t('diarizeRejected'),
           signature: `rejected:${state.diarizeRev ?? 0}:${diarizeId || ''}:${JSON.stringify(state.speakerQuality)}`,
         })
+      }
+      if (!state.diarizing && state.speakerTracks && (!diarizeId || diarizeId === onScreenId)) {
+        for (const source of ['mic', 'remote']) {
+          const quality = state.speakerTracks[source]?.quality
+          if (!quality || !quality.rejected) continue
+          entries.push({
+            key: `rejected-${source}`,
+            tone: 'warning',
+            text: t('diarizeRejectedTrack', { track: t(source === 'mic' ? 'sourceMic' : 'sourceRemote') }),
+            signature: `rejected:${source}:${state.diarizeRev ?? 0}:${diarizeId || ''}:${JSON.stringify(quality)}`,
+          })
+        }
       }
       if (state.recutting) {
         const percent = (state.recutProgress && state.recutProgress.percent) || 0
