@@ -74,6 +74,17 @@ for (const language of languages) {
   const keys = Object.keys(dictionaries[language]).sort().join(',')
   if (keys !== reference) throw new Error(`${language} keys differ from zh`)
 }
+// The two automatic speaker labels should look like a matched pair. Equal
+// character counts keep the speaker chips aligned; the number is appended to
+// both, so compare the prefixes before the shared {n} placeholder.
+for (const language of languages) {
+  const prefix = key => dictionaries[language][key].replace(/ \{n\}$/, '')
+  const mic = [...prefix('micSpeaker')]
+  const remote = [...prefix('remoteSpeaker')]
+  if (mic.length !== remote.length) {
+    throw new Error(`${language} speaker labels differ in length: ${mic.length} vs ${remote.length}`)
+  }
+}
 
 // Every literal t('key') must exist; a typo otherwise renders the raw key.
 const used = new Set([...code.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map(match => match[1]))

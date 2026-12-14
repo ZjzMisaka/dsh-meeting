@@ -77,7 +77,13 @@ assert.equal(formatMinuteTime(65.9), '01:05')
 assert.equal(formatMinuteTime(3725.2), '62:05')
 assert.equal(minuteSpeakerKey(captions[0]), 'mic:1')
 assert.equal(minuteSpeakerLabel(captions[0]), 'Alice')
-assert.equal(minuteSpeakerLabel(captions[2]), '远程发言人2')
+assert.equal(minuteSpeakerLabel(captions[2]), '远程端发言人2')
+assert.equal(minuteSpeakerLabel({ source: 'mic', speaker: 2 }), '麦克风发言人2')
+assert.equal(
+  [...minuteSpeakerLabel({ source: 'mic', speaker: 2 })].length,
+  [...minuteSpeakerLabel({ source: 'remote', speaker: 2 })].length,
+  'microphone and remote speaker labels have the same character count',
+)
 
 const digest = transcriptDigest(captions)
 assert.equal(transcriptDigest(captions.map(caption => ({ ...caption, translations: { zh: 'ignored' } }))), digest)
@@ -178,7 +184,7 @@ assert.match(
   built.markdown,
   /\| Task \| Owner \| Due \| Evidence \|\n\| --- \| --- \| --- \| --- \|\n\| Prepare the release notes\. \| Bob \| Monday \| \[01:05 · Bob\]\(#s0002\) \|/,
 )
-assert.match(built.markdown, /## Open questions\n\n- The launch may be delayed\. \[02:00 · 远程发言人2\]\(#s0003\)/)
+assert.match(built.markdown, /## Open questions\n\n- The launch may be delayed\. \[02:00 · 远程端发言人2\]\(#s0003\)/)
 assert.ok(!built.markdown.includes('Needs review'))
 
 // A wrong id and a wrong quote are repaired only when the verifier supplies a

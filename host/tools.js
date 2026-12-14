@@ -90,7 +90,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
     defineTool({
       name: 'meeting_transcript',
       description:
-        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程发言人N: text (or a user-assigned name). The two source prefixes are separate speaker groups. To write minutes, read this transcript and pass a structured draft to meeting_write_minutes; that tool verifies every citation and writes minutes.md. Do not write minutes.md directly with a generic file tool if you want it marked verified. Do not paste the transcript into minutes.md.',
+        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程端发言人N: text (or a user-assigned name). The two source prefixes are separate speaker groups. To write minutes, read this transcript and pass a structured draft to meeting_write_minutes; that tool verifies every citation and writes minutes.md. Do not write minutes.md directly with a generic file tool if you want it marked verified. Do not paste the transcript into minutes.md.',
       parameters: {
         limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
         id: {

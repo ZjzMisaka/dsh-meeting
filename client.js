@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
         remoteExpectedSpeakers: '远程预计人数',
         speakerTrackHint: '两条轨分别分组，只计实际讲话的人；0 为自动估计，填了就按这个人数分。',
         micSpeaker: '麦克风发言人 {n}',
-        remoteSpeaker: '远程发言人 {n}',
+        remoteSpeaker: '远程端发言人 {n}',
         sourceMic: '麦克风',
         sourceRemote: '远程',
         autoLanguage: '自动（会议主导语言）',
@@ -306,7 +306,7 @@ window.__ModuleLoader__.load({
         speakerTrackHint:
           'The two tracks are grouped separately, counting only people who actually speak. 0 = automatic; a value is used as the exact count.',
         micSpeaker: 'Microphone speaker {n}',
-        remoteSpeaker: 'Remote speaker {n}',
+        remoteSpeaker: 'Remote-end speaker {n}',
         sourceMic: 'Microphone',
         sourceRemote: 'Remote',
         autoLanguage: 'Auto (meeting language)',
@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
         remoteExpectedSpeakers: 'リモートの想定人数',
         speakerTrackHint:
           '2 本のトラックを別々に分けます。数えるのは実際に話した人だけです。0 は自動、値を入れるとその人数で分けます。',
-        micSpeaker: 'マイク話者 {n}',
+        micSpeaker: 'マイク側話者 {n}',
         remoteSpeaker: 'リモート話者 {n}',
         sourceMic: 'マイク',
         sourceRemote: 'リモート',

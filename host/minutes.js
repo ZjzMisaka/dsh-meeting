@@ -58,7 +58,7 @@ const atomicWrite = (path, text) => {
 const minutesDraftPrompt = ({ lines, lengthMinutes, languageName, extraPrompt }) =>
   [
     'You write structured meeting minutes from a transcript.',
-    'Transcript lines look like: [s0001 00:12] 麦克风发言人1: text or [s0002 00:15] 远程发言人1: text.',
+    'Transcript lines look like: [s0001 00:12] 麦克风发言人1: text or [s0002 00:15] 远程端发言人1: text.',
     `The meeting lasted about ${lengthMinutes} minutes.`,
     `Write the minutes content in ${languageName}.`,
     'Reply with ONLY one JSON object, with no Markdown fence or commentary, in exactly this shape:',
