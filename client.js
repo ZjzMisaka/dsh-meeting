@@ -91,6 +91,7 @@ window.__ModuleLoader__.load({
         viewingHistory: '正在查看历史会议',
         backToCurrent: '返回当前',
         badgeMinutes: '纪要',
+        badgeMinutesRecut: '精切版有纪要',
         badgeRefined: '精修',
         badgeSpeaker: '分离',
         diarizeNow: '区分说话人',
@@ -299,6 +300,7 @@ window.__ModuleLoader__.load({
         viewingHistory: 'Viewing a saved meeting',
         backToCurrent: 'Back to current',
         badgeMinutes: 'minutes',
+        badgeMinutesRecut: 'the re-cut has minutes',
         badgeRefined: 'refined',
         badgeSpeaker: 'speakers',
         diarizeNow: 'Separate speakers',
@@ -513,6 +515,7 @@ window.__ModuleLoader__.load({
         viewingHistory: '保存済みの会議を表示中',
         backToCurrent: '現在に戻る',
         badgeMinutes: '議事録',
+        badgeMinutesRecut: '再分割版に議事録があります',
         badgeRefined: '精修',
         badgeSpeaker: '話者',
         diarizeNow: '話者を分ける',
@@ -2295,10 +2298,15 @@ window.__ModuleLoader__.load({
             h(
               'span',
               { style: { display: 'flex', gap: 6, fontSize: 11, opacity: 0.75 } },
-              item.minutes
+              item.minutes || item.recutMinutes
                 ? h(
                     'span',
-                    { style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' } },
+                    {
+                      // When only the re-cut has minutes, say where they live so the
+                      // badge does not promise minutes on the original's tab.
+                      title: !item.minutes && item.recutMinutes ? t('badgeMinutesRecut') : undefined,
+                      style: { padding: '0 6px', borderRadius: 8, background: 'rgba(127,127,127,.18)' },
+                    },
                     t('badgeMinutes'),
                   )
                 : null,

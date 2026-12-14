@@ -155,6 +155,8 @@ export function meetingSummary(root, id) {
     durationSeconds: meta.durationSeconds ?? null,
     captions: readJsonl(join(dir, MEETING_FILES.transcript)).length,
     minutes: hasMinutes,
+    // The re-cut's own minutes: the history badge lights for either version.
+    recutMinutes: recutHasMinutes,
     // The minutes' own heading, shown after the timestamp in the history list.
     title,
     refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),

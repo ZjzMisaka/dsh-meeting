@@ -112,6 +112,11 @@ try {
     recutOnly?.title === 'Re-cut title',
     `title=${recutOnly?.title}`,
   )
+  check(
+    'a re-cut-only minutes meeting reports recutMinutes, not minutes',
+    recutOnly?.minutes === false && recutOnly?.recutMinutes === true,
+    `minutes=${recutOnly?.minutes} recutMinutes=${recutOnly?.recutMinutes}`,
+  )
   check('history does not list the re-cut as a meeting', !listed.some(meeting => meeting.id.includes('/recut')))
   const recutDetail = await request(`/meetings/${encodeURIComponent(`${originalId}/recut`)}`)
   check('the composite re-cut id opens as a meeting', recutDetail.status === 200, `status=${recutDetail.status}`)

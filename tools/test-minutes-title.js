@@ -52,6 +52,19 @@ try {
   // A stray minutes.md in an unusable child is not a meeting the list can open.
   assert.equal(summary('20260101-000006', undefined, '# Orphan recut\n', false).title, null)
 
+  const originalOnly = summary('20260101-000011', '# Original title\n')
+  assert.equal(originalOnly.minutes, true)
+  assert.equal(originalOnly.recutMinutes, false)
+  const recutOnly = summary('20260101-000012', undefined, '# Recut only\n')
+  assert.equal(recutOnly.minutes, false)
+  assert.equal(recutOnly.recutMinutes, true)
+  const bothMinutes = summary('20260101-000013', '# Original title\n', '# Recut title\n')
+  assert.equal(bothMinutes.minutes, true)
+  assert.equal(bothMinutes.recutMinutes, true)
+  const noMinutes = summary('20260101-000014', undefined, undefined)
+  assert.equal(noMinutes.minutes, false)
+  assert.equal(noMinutes.recutMinutes, false)
+
   console.log('minutes title: all assertions passed')
 } finally {
   rmSync(root, { recursive: true, force: true })

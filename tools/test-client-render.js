@@ -127,6 +127,7 @@ const meetingList = [
     durationSeconds: 9,
     captions: 3,
     minutes: false,
+    recutMinutes: true,
     title: 'Weekly progress sync',
     refined: false,
     diarization: false,
@@ -360,6 +361,7 @@ try {
     textOf(tree).includes('Weekly progress sync'),
     'the history row shows the minutes title after the timestamp',
   )
+  assert.ok(textOf(tree).includes('badgeMinutes'), 'the minutes badge lights when only the re-cut has minutes')
 
   // The settings dialog opens on the models tab and the translate tab shows the
   // retranslation settings.
