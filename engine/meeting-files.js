@@ -142,6 +142,13 @@ export function meetingSummary(root, id) {
   // have one; the page uses this id to offer "open re-cut" without a second scan.
   const recutId = MEETING_ID.test(id) && existsSync(join(dir, 'recut', MEETING_FILES.transcript)) ? `${id}/recut` : null
   const hasMinutes = existsSync(join(dir, MEETING_FILES.minutes))
+  // Only the original is listed, but its re-cut is the same conversation: when the
+  // original has no heading, the re-cut's minutes still name the row. A missing
+  // or title-less minutes file falls through to the child.
+  const recutMinutesDir = recutId ? join(dir, 'recut') : null
+  const recutHasMinutes = recutMinutesDir ? existsSync(join(recutMinutesDir, MEETING_FILES.minutes)) : false
+  const title =
+    (hasMinutes ? readMinutesTitle(dir) : null) ?? (recutHasMinutes ? readMinutesTitle(recutMinutesDir) : null)
   return {
     id,
     startedAt: meta.startedAt ?? id,
@@ -149,7 +156,7 @@ export function meetingSummary(root, id) {
     captions: readJsonl(join(dir, MEETING_FILES.transcript)).length,
     minutes: hasMinutes,
     // The minutes' own heading, shown after the timestamp in the history list.
-    title: hasMinutes ? readMinutesTitle(dir) : null,
+    title,
     refined: existsSync(join(dir, MEETING_FILES.whisperTranscript)),
     diarization: existsSync(join(dir, MEETING_FILES.speakers)),
     // A re-cut is addressed as its own meeting (id `<original>/recut`) and keeps
