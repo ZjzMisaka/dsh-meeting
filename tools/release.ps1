@@ -178,7 +178,13 @@ for ($i = 1; $i -le 3; $i++) {
 #     is only added here after the native half is ready for publishing.
 $macDir = Join-Path $root 'sidecar\macos'
 $macManifestPath = Join-Path $macDir 'macos-manifest.json'
-if (-not $SkipBump -or $MacRunId) {
+$macManifestVersion = ''
+if (Test-Path $macManifestPath) {
+  try { $macManifestVersion = [string]((Get-Content $macManifestPath -Raw | ConvertFrom-Json).version) } catch {}
+}
+# A resume before the macOS build finished still has the previous version in
+# the manifest; in that case run the workflow rather than refusing to continue.
+if (-not $SkipBump -or $MacRunId -or $macManifestVersion -ne $Version) {
   $runId = $MacRunId
   if (-not $runId) {
     Info 'triggering the macOS sidecar build'
