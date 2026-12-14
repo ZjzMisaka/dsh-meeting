@@ -367,7 +367,9 @@ $registryUrl = "https://registry.npmjs.org/$([uri]::EscapeDataString($pkgName).T
 $published = $false
 $existingShasum = $null
 try {
-  $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+  # A cache-busting query keeps a stale cached response from hiding the version
+  # that was just published (and the freshly created tarball URL).
+  $metaParams = @{ Uri = "$registryUrl?verify=$([guid]::NewGuid().ToString('N'))"; UseBasicParsing = $true; TimeoutSec = 30 }
   if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
   $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
   if ($meta.versions.PSObject.Properties.Name -contains $Version) {
@@ -442,11 +444,13 @@ if (-not $published) {
 # the artifacts, not by the publish command's exit code, and give the
 # registry time to settle before calling it a failure.
 $registryOk = $false
-# npm's tarball CDN answers 404 to HEAD even after the tarball is downloadable;
-# verify with a normal GET (the package tarball is about 1 MB).
+# npm's tarball CDN answers 404 to HEAD even after the tarball is downloadable,
+# and proxies can cache that 404 for the bare URL; verify with a normal GET and
+# a fresh cache-busting query (the package tarball is about 1 MB).
 for ($i = 1; $i -le 30; $i++) {
   try {
-    $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+    $nonce = [guid]::NewGuid().ToString('N')
+    $metaParams = @{ Uri = "$registryUrl?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
     if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
     $meta = (Invoke-WebRequest @metaParams).Content | ConvertFrom-Json
     $latest = [string]$meta.'dist-tags'.latest
@@ -459,7 +463,7 @@ for ($i = 1; $i -le 30; $i++) {
       }
     } else {
       $tarballUrl = $meta.versions.$Version.dist.tarball
-      $tarballParams = @{ Uri = $tarballUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+      $tarballParams = @{ Uri = "$tarballUrl?verify=$nonce"; UseBasicParsing = $true; TimeoutSec = 30 }
       if ($ProxyUrl) { $tarballParams.Proxy = $ProxyUrl }
       $tarball = Invoke-WebRequest @tarballParams
       if ($tarball.StatusCode -eq 200) {
