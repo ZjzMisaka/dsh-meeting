@@ -21,11 +21,13 @@ param(
   [string]$Notes,
   [switch]$DryRun,
   [switch]$SkipBump,
-  # Public releases now require signed + notarized macOS sidecars. Pass
-  # -AllowAdHocMac to explicitly publish ad-hoc/not-notarized builds anyway
-  # (development or pre-release use; users need extra Gatekeeper steps).
+  # Ad-hoc macOS sidecars are the default publication path (no paid Apple
+  # Developer account needed). -AllowAdHocMac / -AllowUnsignedMac are accepted
+  # for compatibility and keep that default; pass -RequireSignedMac to refuse
+  # anything that is not both signed and notarized.
+  [Alias('AllowUnsignedMac')]
   [switch]$AllowAdHocMac,
-  # Kept for callers that already pass it; signed+notarized is the default.
+  # Require a Developer ID signature and a notarization ticket.
   [switch]$RequireSignedMac,
   [string]$MacRunId,
   [string]$Node,
@@ -46,10 +48,10 @@ function Get-BinarySha256([string]$path) {
 
 function Assert-MacManifest([object]$manifest, [string]$stage) {
   if (-not $manifest.signed -or -not $manifest.notarized) {
-    if (-not $AllowAdHocMac) {
-      throw "macOS sidecars in $stage are not signed and notarized. Configure the macOS signing/notary secrets and rebuild, or pass -AllowAdHocMac to publish them anyway."
+    if ($RequireSignedMac) {
+      throw "macOS sidecars in $stage are not both signed and notarized; -RequireSignedMac refuses to publish them."
     }
-    Info "warning: $stage macOS sidecars are ad-hoc or not notarized; -AllowAdHocMac was passed"
+    Info "warning: $stage macOS sidecars are ad-hoc or not notarized; publishing as ad-hoc (use -RequireSignedMac to refuse)"
   }
   $hashes = $manifest.sha256
   if (-not $hashes) { throw "macOS sidecars in $stage have no binary hashes; rebuild them with the macOS workflow." }
