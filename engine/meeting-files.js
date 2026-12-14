@@ -8,6 +8,7 @@
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
+import { MINUTES_AUDIT_VERSION, textDigest, transcriptDigest } from '../lib/minutes-verify.js'
 import { normalizeSource, TRACK_FILES, TRACK_IDS, TRACKS_FILE } from './lib/tracks.js'
 
 /**
@@ -26,6 +27,7 @@ export const MEETING_FILES = {
   speakers: 'speakers.json',
   speakerNames: 'speaker-names.json',
   minutes: 'minutes.md',
+  minutesAudit: 'minutes.audit.json',
 }
 
 /** A top-level meeting id is a timestamp; a re-cut is the `recut/` child of one. */
@@ -288,6 +290,43 @@ export function readMinutesTitle(dir) {
     return title || null
   }
   return null
+}
+
+/**
+ * The structured verification record beside a minutes file. It is only usable
+ * while it describes the current Markdown and evidence revision; an interrupted
+ * two-file write, a refined caption or a renamed speaker therefore turns it
+ * into an unverified (stale) record instead of a false green check.
+ *
+ * @param {string} dir
+ * @param {{minutes?:string|null, captions?:Array<object>}} [current]
+ * @returns {object|null}
+ */
+export function readMinutesAudit(dir, current = {}) {
+  // An audit without its minutes file is an orphan, not a verified document.
+  if (Object.hasOwn(current, 'minutes') && current.minutes == null) return null
+  let audit
+  try {
+    audit = JSON.parse(readFileSync(join(dir, MEETING_FILES.minutesAudit), 'utf8'))
+  } catch {
+    return null
+  }
+  if (
+    !audit ||
+    audit.schema !== MINUTES_AUDIT_VERSION ||
+    !['verified', 'partial', 'review'].includes(audit.status) ||
+    !Array.isArray(audit.claims) ||
+    typeof audit.minutesDigest !== 'string' ||
+    typeof audit.transcriptDigest !== 'string'
+  ) {
+    return null
+  }
+  const staleReasons = []
+  if (current.minutes != null && textDigest(current.minutes) !== audit.minutesDigest)
+    staleReasons.push('minutes-changed')
+  if (Array.isArray(current.captions) && transcriptDigest(current.captions) !== audit.transcriptDigest)
+    staleReasons.push('transcript-changed')
+  return { ...audit, stale: staleReasons.length > 0, staleReasons }
 }
 
 /** The saved speaker report (quality + per-speaker totals), when there is one. */

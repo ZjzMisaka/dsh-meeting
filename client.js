@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
         engineDown: '会议引擎未启动。刷新页面或检查插件日志。',
         minutesEmpty: '纪要生成中，或尚未生成。也可在对话里让 DSH 写。',
         minutesHint:
-          '用 meeting_transcript 读一下刚才的会议，写一份 minutes.md 到会议目录，每条结论带 [00:12:34](#s0012) 锚点。',
+          '用 meeting_transcript 读取转写，再用 meeting_write_minutes 提交带原文引用的候选条目；通过核实后写入 minutes.md。',
         autoMinutes: '自动纪要',
         translateModel: '翻译模型',
         translateEffort: '翻译思考',
@@ -60,6 +60,14 @@ window.__ModuleLoader__.load({
         minutesGenerating: '生成中…',
         minutesFailed: '生成纪要失败，请稍后重试',
         minutesTimeout: '生成超时，请稍后重试（长会议需要更久）',
+        minutesVerified: '引用已核实 · {n} 条',
+        minutesPartial: '部分待确认：{n} 条已核实，{pending} 条未纳入纪要',
+        minutesReview: '未通过核实：{n} 条待人工确认，详见下方',
+        minutesUnverified: '未校验：没有可用的校验记录',
+        minutesStale: '校验已过期：转写或说话人在这份纪要生成后发生了变更',
+        minutesRepaired: '自动修复引用 {n} 处',
+        minutesPendingList: '查看 {n} 条待核实内容',
+        minutesReviewDetail: '证据不足，需要人工确认',
         renameSpeaker: '修改姓名',
         nameBook: '名字簿',
         nameBookEmpty: '还没有保存的名字',
@@ -260,7 +268,7 @@ window.__ModuleLoader__.load({
         engineDown: 'Engine is not running. Reload the page or check the plugin log.',
         minutesEmpty: 'Minutes are being generated, or not generated yet. You can also ask DSH in the chat.',
         minutesHint:
-          'Use meeting_transcript to read the meeting, then write minutes.md next to it, linking every bullet like [00:12:34](#s0012).',
+          'Use meeting_transcript to read the meeting, then submit cited claims to meeting_write_minutes. The tool writes minutes.md only after verification.',
         autoMinutes: 'Auto minutes',
         translateModel: 'Translate model',
         translateEffort: 'Translation reasoning',
@@ -278,6 +286,14 @@ window.__ModuleLoader__.load({
         minutesGenerating: 'Generating…',
         minutesFailed: 'Could not generate minutes; try again later.',
         minutesTimeout: 'Generation timed out; try again later (long meetings take longer).',
+        minutesVerified: 'Citations verified · {n} items',
+        minutesPartial: 'Some need review: {n} verified, {pending} excluded from the minutes',
+        minutesReview: 'Not verified: {n} items need manual review; see below',
+        minutesUnverified: 'Not verified: this minutes file has no usable verification record',
+        minutesStale: 'Verification is stale: the transcript or a speaker changed after these minutes were generated',
+        minutesRepaired: 'Citations repaired automatically: {n}',
+        minutesPendingList: 'Show {n} items needing review',
+        minutesReviewDetail: 'Insufficient evidence; needs manual review',
         renameSpeaker: 'Rename',
         nameBook: 'Name book',
         nameBookEmpty: 'No saved names yet',
@@ -485,7 +501,7 @@ window.__ModuleLoader__.load({
         engineDown: 'エンジンが起動していません。ページを再読み込みするか、プラグインのログを確認してください。',
         minutesEmpty: '議事録は生成中か、まだありません。チャットで DSH に依頼することもできます。',
         minutesHint:
-          'meeting_transcript で会議を読み、minutes.md を会議ディレクトリに書き、各項目を [00:12:34](#s0012) でリンクしてください。',
+          'meeting_transcript で会議を読み、原文引用付きの項目を meeting_write_minutes に渡してください。検証後に minutes.md へ書き込まれます。',
         autoMinutes: '自動議事録',
         translateModel: '翻訳モデル',
         translateEffort: '翻訳の思考',
@@ -503,6 +519,14 @@ window.__ModuleLoader__.load({
         minutesGenerating: '生成中…',
         minutesFailed: '議事録の生成に失敗しました。後でもう一度お試しください。',
         minutesTimeout: '生成がタイムアウトしました。後でもう一度お試しください（長い会議ほど時間がかかります）。',
+        minutesVerified: '引用を検証済み · {n} 件',
+        minutesPartial: '一部確認待ち：{n} 件を検証済み、{pending} 件は議事録から除外',
+        minutesReview: '検証未完了：{n} 件の手動確認が必要です（下を参照）',
+        minutesUnverified: '未検証：利用できる検証記録がありません',
+        minutesStale: '検証が古くなっています：議事録の生成後に文字起こしまたは話者が変更されました',
+        minutesRepaired: '引用を自動修正：{n} 件',
+        minutesPendingList: '確認待ちの {n} 件を表示',
+        minutesReviewDetail: '根拠が不足しているため手動確認が必要です',
         renameSpeaker: '名前を変更',
         nameBook: '名前帳',
         nameBookEmpty: '保存された名前はまだありません',
@@ -2352,8 +2376,71 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /** Verification state and the claims excluded from the main minutes. */
+    function MinutesAuditNotice({ t, audit }) {
+      const counts = (audit && audit.counts) || {}
+      const stale = Boolean(audit && audit.stale)
+      const status = audit && !stale ? audit.status : 'unverified'
+      const text =
+        status === 'verified'
+          ? t('minutesVerified', { n: counts.verified ?? 0 })
+          : status === 'partial'
+            ? t('minutesPartial', { n: counts.verified ?? 0, pending: counts.pending ?? 0 })
+            : status === 'review'
+              ? t('minutesReview', { n: counts.pending ?? 0 })
+              : stale
+                ? t('minutesStale')
+                : t('minutesUnverified')
+      const verified = status === 'verified'
+      const pending =
+        audit && !stale && Array.isArray(audit.claims)
+          ? audit.claims.filter(claim => claim && claim.status !== 'verified')
+          : []
+      return h(
+        'div',
+        {
+          role: 'status',
+          style: {
+            margin: '0 0 12px',
+            padding: '8px 10px',
+            borderRadius: 8,
+            background: verified ? 'rgba(22,163,74,.10)' : 'rgba(245,158,11,.13)',
+            border: `1px solid ${verified ? 'rgba(22,163,74,.28)' : 'rgba(217,119,6,.30)'}`,
+            fontSize: 12,
+            lineHeight: 1.6,
+          },
+        },
+        h('div', { style: { fontWeight: 600, color: verified ? '#15803d' : '#b45309' } }, text),
+        (counts.repaired ?? 0) > 0 && !stale
+          ? h('div', { style: { opacity: 0.8 } }, t('minutesRepaired', { n: counts.repaired }))
+          : null,
+        pending.length > 0
+          ? h(
+              'details',
+              { style: { marginTop: 4 } },
+              h(
+                'summary',
+                { style: { cursor: 'pointer', color: '#b45309' } },
+                t('minutesPendingList', { n: pending.length }),
+              ),
+              h(
+                'ul',
+                { style: { margin: '6px 0 0', paddingLeft: 18 } },
+                pending.map((claim, index) =>
+                  h(
+                    'li',
+                    { key: claim.id || index, style: { marginBottom: 4 } },
+                    `${claim.text || ''} — ${(claim.verdict && claim.verdict.reason) || t('minutesReviewDetail')}`,
+                  ),
+                ),
+              ),
+            )
+          : null,
+      )
+    }
+
     /** The minutes of the meeting on screen, rendered from markdown. */
-    function MinutesPane({ t, minutes, viewing, onJump }) {
+    function MinutesPane({ t, minutes, audit, viewing, onJump }) {
       const source = viewing ? viewing.minutes : minutes
       if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
       if (!source.trim()) {
@@ -2377,7 +2464,7 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-      return renderMarkdown(source, onJump)
+      return h('div', null, h(MinutesAuditNotice, { t, audit }), renderMarkdown(source, onJump))
     }
 
     /** Saved meetings: the list only; batch actions live in the meeting row. */
@@ -3773,6 +3860,7 @@ window.__ModuleLoader__.load({
               id,
               captions: value.captions ?? [],
               minutes: value.minutes ?? '',
+              audit: value.audit ?? null,
               // A re-cut knows the original it came from; an original knows the
               // re-cut inside its directory, if one exists.
               recutOf: (value.meeting && value.meeting.recutOf) || null,
@@ -3866,6 +3954,7 @@ window.__ModuleLoader__.load({
      */
     function useMinutes(t, tab, state, viewing, loadMeeting, notices) {
       const [minutes, setMinutes] = React.useState(null)
+      const [audit, setAudit] = React.useState(null)
       const pushNotice = notices.push
       const clearNotice = notices.clear
       /**
@@ -3879,6 +3968,7 @@ window.__ModuleLoader__.load({
         const value = await getJson('/minutes')
         const text = (value && value.minutes) || ''
         setMinutes(text)
+        setAudit((value && value.audit) || null)
         return text
       }, [])
 
@@ -3993,7 +4083,7 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id)
       }, [tab, loadMinutes])
 
-      return { minutes, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
+      return { minutes, audit, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
     }
 
     /** Speaker names, the speaker menu, and every way of rewriting a speaker. */
@@ -5098,7 +5188,13 @@ window.__ModuleLoader__.load({
                 onToggleRefined: view.toggleRefined,
               })
             : tab === 'minutes'
-              ? h(MinutesPane, { t, minutes: minutes.minutes, viewing: book.viewing, onJump: view.jump })
+              ? h(MinutesPane, {
+                  t,
+                  minutes: minutes.minutes,
+                  audit: book.viewing ? book.viewing.audit : minutes.audit,
+                  viewing: book.viewing,
+                  onJump: view.jump,
+                })
               : h(HistoryPane, {
                   t,
                   history: book.history,

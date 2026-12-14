@@ -28,7 +28,7 @@ const logging = createLogging({ logDir: join(ROOT, 'logs') })
 
 /**
  * Wire the meeting bundle into DSH: start and supervise the engine process, run the
- * live-translation, retranslation and minutes loops, and register the three
+ * live-translation, retranslation and minutes loops, and register the
  * `meeting_*` tools.
  *
  * Every timer, socket and child process is owned by a `ctx.effect` disposer, and a
@@ -152,6 +152,7 @@ export function apply(ctx) {
     ctx,
     client: context.client,
     meetings: paths.meetings,
+    minutes,
     logThrottled: logging.logThrottled,
   })
 }

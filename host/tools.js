@@ -1,14 +1,59 @@
 /**
- * The three `meeting_*` tools the agent can call: status, transcript, control.
+ * The `meeting_*` tools the agent can call: status, transcript, control and the
+ * validated minutes writer.
  */
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { join } from 'node:path'
 import { formatCaption } from './minutes.js'
 
+const evidenceSchema = {
+  type: 'array',
+  required: true,
+  description: 'Transcript evidence for the whole claim. Use only ids from this meeting.',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      id: { type: 'string', required: true, description: 'Caption id, for example s0001.' },
+      quote: {
+        type: 'string',
+        required: true,
+        description: 'Exact contiguous text copied from that caption; never paraphrase or invent it.',
+      },
+    },
+  },
+}
+
+const claimProperties = {
+  text: { type: 'string', required: true, description: 'One self-contained assertion in one sentence.' },
+  speaker: {
+    type: 'string',
+    description: 'Omit unless the whole claim belongs to one speaker. Canonical key such as remote:1 or mic:1.',
+  },
+  evidence: evidenceSchema,
+}
+
+const claimSchema = { type: 'object', additionalProperties: false, properties: claimProperties }
+
+const actionSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    task: { type: 'string', required: true, description: 'One action item.' },
+    owner: { type: 'string', required: true, description: 'Owner from the transcript, or — when not stated.' },
+    due: { type: 'string', required: true, description: 'Due date from the transcript, or — when not stated.' },
+    speaker: {
+      type: 'string',
+      description: 'Optional canonical speaker key when the whole item belongs to one speaker.',
+    },
+    evidence: evidenceSchema,
+  },
+}
+
 /**
- * @param {{ctx: *, client: *, meetings: string, logThrottled: (key: string, message: string) => void}} options
+ * @param {{ctx: *, client: *, meetings: string, minutes: *, logThrottled: (key: string, message: string) => void}} options
  */
-export function registerTools({ ctx, client, meetings, logThrottled }) {
+export function registerTools({ ctx, client, meetings, minutes, logThrottled }) {
   ctx.tools.register(
     defineTool({
       name: 'meeting_status',
@@ -45,7 +90,7 @@ export function registerTools({ ctx, client, meetings, logThrottled }) {
     defineTool({
       name: 'meeting_transcript',
       description:
-        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程发言人N: text (or a user-assigned name). The two source prefixes are separate speaker groups. Use it to write meeting minutes: create them next to the meeting directory as minutes.md with a short brief paragraph, then summary, decisions, action items and open questions, and link every bullet to its segment like [00:12:34](#s0012). Do not paste the transcript into minutes.md.',
+        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程发言人N: text (or a user-assigned name). The two source prefixes are separate speaker groups. To write minutes, read this transcript and pass a structured draft to meeting_write_minutes; that tool verifies every citation and writes minutes.md. Do not write minutes.md directly with a generic file tool if you want it marked verified. Do not paste the transcript into minutes.md.',
       parameters: {
         limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
         id: {
@@ -91,6 +136,74 @@ export function registerTools({ ctx, client, meetings, logThrottled }) {
         if (targetId) result.dir = join(meetings, targetId)
         else if (state.dir) result.dir = state.dir
         return result
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'meeting_write_minutes',
+      description:
+        'Verify and write structured meeting minutes for a meeting. Supply candidate claims with transcript ids and exact quotes. The tool deterministically checks that ids, quotes, times and speakers are real, then uses an independent model call to check that the cited words actually support every material part of each claim. It replaces bad citations only with validated evidence from the transcript, drops unsupported claims from the main minutes into a review section, and writes minutes.md plus minutes.audit.json. Use meeting_transcript first. Never use this tool to self-certify raw Markdown.',
+      parameters: {
+        id: {
+          type: 'string',
+          description: 'Meeting id (YYYYMMDD-HHMMSS, or <id>/recut for a re-cut). Omit for the current meeting.',
+        },
+        draft: {
+          type: 'object',
+          required: true,
+          additionalProperties: false,
+          description:
+            'Structured draft. Shape: { title, brief: { paragraph: Claim[], topics: Claim[] }, summary: Claim[], decisions: Claim[], actions: { task, owner, due, speaker?, evidence: Evidence[] }[], openQuestions: Claim[] }. Claim = { text, speaker?, evidence: { id, quote }[] }. Evidence.id is a caption id such as s0001; quote is an exact contiguous substring of that caption. speaker is optional and only for a claim wholly attributed to one canonical key (mic:1, remote:1). Use — for an unstated owner or due date.',
+          properties: {
+            title: { type: 'string', required: true, description: 'Short title.' },
+            brief: {
+              type: 'object',
+              required: true,
+              additionalProperties: false,
+              properties: {
+                paragraph: { type: 'array', required: true, items: claimSchema },
+                topics: { type: 'array', required: true, items: claimSchema },
+              },
+            },
+            summary: { type: 'array', required: true, items: claimSchema },
+            decisions: { type: 'array', required: true, items: claimSchema },
+            actions: { type: 'array', required: true, items: actionSchema },
+            openQuestions: { type: 'array', required: true, items: claimSchema },
+          },
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', required: true, description: 'verified, partial or review.' },
+            verified: { type: 'number', required: true },
+            pending: { type: 'number', required: true },
+            repaired: { type: 'number', required: true },
+            dir: { type: 'string', required: true },
+            message: { type: 'string', required: true },
+          },
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message }],
+      },
+      async execute(args) {
+        const written = await minutes.writeDraft({ id: args.id, draft: args.draft })
+        const { verified, pending, repaired } = written.counts
+        const message =
+          pending === 0
+            ? `Minutes verified and written: ${verified} claims, ${repaired} repaired. ${written.dir}`
+            : `Minutes written with review required: ${verified} verified, ${pending} excluded from the main minutes, ${repaired} repaired. Details are in minutes.audit.json in ${written.dir}`
+        return {
+          status: written.status,
+          verified,
+          pending,
+          repaired,
+          dir: written.dir,
+          message,
+        }
       },
     }),
   )

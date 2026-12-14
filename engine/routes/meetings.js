@@ -11,7 +11,7 @@ import { join, sep } from 'node:path'
 import { readWavClip } from '../lib/wav.js'
 import { normalizeSource } from '../lib/tracks.js'
 import { corsHeadersFor, decodeSegment, readJsonBody, sendJson } from '../http.js'
-import { meetingAudioFile } from '../meeting-files.js'
+import { meetingAudioFile, readMinutesAudit } from '../meeting-files.js'
 
 const MEETINGS_PREFIX = '/meetings/'
 const CLIP_SUFFIX = '/clip'
@@ -89,11 +89,13 @@ export const meetingRoutes = [
       const captions = ctx.store.readCaptions(dir)
       ctx.diarization.applyNames(dir, captions)
       ctx.translate.applyTo(dir, captions)
+      const audit = readMinutesAudit(dir, { minutes, captions })
       const report = ctx.store.readSpeakerReport(dir)
       return sendJson(req, res, 200, {
         meeting: ctx.store.summary(id),
         captions,
         minutes,
+        audit,
         speakers: report
           ? {
               version: report.version ?? 2,

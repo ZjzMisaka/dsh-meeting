@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 import { CAPABILITY_TTL_MS } from '../engine/capability-cache.js'
+import { textDigest, transcriptDigest } from '../lib/minutes-verify.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = 41999
@@ -81,7 +82,19 @@ try {
   const caption = text => JSON.stringify({ id: 's0001', seq: 1, t0: 0, t1: 1, text, lang: 'en' }) + '\n'
   writeFileSync(join(originalDir, 'transcript.jsonl'), caption('original'))
   writeFileSync(join(originalDir, 'meta.json'), JSON.stringify({ startedAt: '2026-01-01T00:00:00.000Z' }))
-  writeFileSync(join(originalDir, 'minutes.md'), '# Weekly sync\n\n## Summary\n- one item\n')
+  const originalMinutes = '# Weekly sync\n\n## Summary\n- one item\n'
+  const originalCaptions = [JSON.parse(caption('original').trim())]
+  writeFileSync(join(originalDir, 'minutes.md'), originalMinutes)
+  writeFileSync(
+    join(originalDir, 'minutes.audit.json'),
+    JSON.stringify({
+      schema: 1,
+      status: 'verified',
+      claims: [],
+      minutesDigest: textDigest(originalMinutes),
+      transcriptDigest: transcriptDigest(originalCaptions),
+    }),
+  )
   // A meeting whose only minutes belong to its re-cut still needs a history title.
   const recutOnlyId = '20260102-000000'
   const recutOnlyDir = join(sandbox, recutOnlyId)
@@ -124,6 +137,17 @@ try {
     `minutes=${recutOnly?.minutes} recutMinutes=${recutOnly?.recutMinutes}`,
   )
   check('history does not list the re-cut as a meeting', !listed.some(meeting => meeting.id.includes('/recut')))
+  const originalDetail = JSON.parse((await request(`/meetings/${originalId}`)).body)
+  check(
+    'the meeting detail carries a current verification record',
+    originalDetail.audit?.status === 'verified' && originalDetail.audit.stale === false,
+  )
+  writeFileSync(join(originalDir, 'minutes.md'), `${originalMinutes}\nedited`)
+  const staleDetail = JSON.parse((await request(`/meetings/${originalId}`)).body)
+  check(
+    'editing minutes without its audit makes the verification stale',
+    staleDetail.audit?.stale === true && staleDetail.audit.staleReasons.includes('minutes-changed'),
+  )
   const recutDetail = await request(`/meetings/${encodeURIComponent(`${originalId}/recut`)}`)
   check('the composite re-cut id opens as a meeting', recutDetail.status === 200, `status=${recutDetail.status}`)
   check('the re-cut detail reads its own transcript', JSON.parse(recutDetail.body).captions?.[0]?.text === 're-cut')

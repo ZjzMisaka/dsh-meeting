@@ -73,9 +73,37 @@ const client = {
   },
 }
 const llm = {
-  streamText: async prompt => {
+  askJson: async (prompt, _model, options) => {
     prompts.push(prompt)
-    return 'MINUTES TEXT'
+    if (options.label === 'minutes-verify') {
+      return {
+        verdicts: [
+          {
+            claimId: 'c001',
+            status: 'supported',
+            reason: 'The first caption says this.',
+            supporting: [{ id: 's0001', quote: 'RECUT ONE' }],
+          },
+          {
+            claimId: 'c002',
+            status: 'supported',
+            reason: 'The second caption says this.',
+            supporting: [{ id: 's0002', quote: 'RECUT TWO' }],
+          },
+        ],
+      }
+    }
+    return {
+      title: 'Recut minutes',
+      brief: { paragraph: [], topics: [] },
+      summary: [
+        { text: 'RECUT ONE', evidence: [{ id: 's0001', quote: 'RECUT ONE' }] },
+        { text: 'RECUT TWO', evidence: [{ id: 's0002', quote: 'RECUT TWO' }] },
+      ],
+      decisions: [],
+      actions: [],
+      openQuestions: [],
+    }
   },
 }
 const service = createMinutes({
@@ -91,12 +119,24 @@ let failure = null
 try {
   service.start()
   assert.ok(await waitFor(() => existsSync(join(recutDir, 'minutes.md')), 10000), 'the re-cut minutes file is written')
-  assert.equal(readFileSync(join(recutDir, 'minutes.md'), 'utf8').trim(), 'MINUTES TEXT')
+  const written = readFileSync(join(recutDir, 'minutes.md'), 'utf8')
+  assert.match(written, /# Recut minutes/)
+  assert.match(written, /- RECUT ONE \[00:00\]\(#s0001\)/)
+  assert.ok(existsSync(join(recutDir, 'minutes.audit.json')), 'the audit is written beside the minutes')
+  const audit = JSON.parse(readFileSync(join(recutDir, 'minutes.audit.json'), 'utf8'))
+  assert.equal(audit.status, 'verified')
+  assert.equal(audit.writer, 'automatic')
+  assert.equal(audit.meetingId, recutId)
+  assert.deepEqual(audit.counts, { total: 2, verified: 2, pending: 0, repaired: 0 })
   assert.ok(!existsSync(join(originalDir, 'minutes.md')), 'the original minutes file is untouched')
   assert.ok(detailIds.includes(recutId), `the host read the re-cut transcript (${detailIds.join(', ')})`)
   assert.ok(
     prompts.some(prompt => prompt.includes('RECUT ONE')),
     'the prompt uses the re-cut transcript',
+  )
+  assert.ok(
+    prompts.some(prompt => prompt.includes('independent fact checker') && prompt.includes('RECUT TWO')),
+    'a separate verifier call reads the same re-cut transcript',
   )
 
   // The engine can restart without the host: its request counter starts over at

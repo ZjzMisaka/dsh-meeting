@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJsonBody, sendJson } from '../http.js'
+import { readMinutesAudit } from '../meeting-files.js'
 
 export const minuteRoutes = [
   {
@@ -14,14 +15,29 @@ export const minuteRoutes = [
     pattern: '/minutes',
     handler: (ctx, req, res) => {
       let minutes = null
+      let audit = null
       if (ctx.state.dir) {
         try {
           minutes = readFileSync(join(ctx.state.dir, ctx.files.minutes), 'utf8')
         } catch {
           minutes = null
         }
+        if (minutes != null) {
+          // Verification is against the full saved transcript, not the bounded
+          // live caption window. Speaker names must be applied exactly as the
+          // detail view applies them because the digest includes them.
+          try {
+            const captions = ctx.store.readCaptions(ctx.state.dir)
+            ctx.diarization.applyNames(ctx.state.dir, captions)
+            audit = readMinutesAudit(ctx.state.dir, { minutes, captions })
+          } catch {
+            // A record that cannot be checked against the current transcript
+            // must not turn into a green check on the page.
+            audit = null
+          }
+        }
       }
-      return sendJson(req, res, 200, { dir: ctx.state.dir, minutes })
+      return sendJson(req, res, 200, { dir: ctx.state.dir, minutes, audit })
     },
   },
   {

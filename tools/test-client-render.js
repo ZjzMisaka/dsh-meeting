@@ -136,9 +136,29 @@ const meetingList = [
   },
 ]
 const recutCaptions = [{ id: 'r0001', seq: 1, t0: 0, t1: 5, text: 'Re-cut first line', lang: 'en', translations: {} }]
+const recutAudit = {
+  schema: 1,
+  status: 'partial',
+  stale: false,
+  counts: { total: 2, verified: 1, pending: 1, repaired: 1 },
+  claims: [
+    { id: 'c001', status: 'verified', text: 'Verified item' },
+    {
+      id: 'c002',
+      status: 'pending',
+      text: 'Pending budget claim',
+      verdict: { status: 'partial', reason: 'reasonPending' },
+    },
+  ],
+}
 const detailFor = id =>
   id === recutId
-    ? { meeting: { id, recutOf: originalId, recutId: null }, captions: recutCaptions, minutes: '' }
+    ? {
+        meeting: { id, recutOf: originalId, recutId: null },
+        captions: recutCaptions,
+        minutes: '# Recut minutes\n\n- Verified item [00:00](#r0001)\n',
+        audit: recutAudit,
+      }
     : id === originalId
       ? { meeting: { id, recutOf: null, recutId }, captions: engineState.captions, minutes: '' }
       : null
@@ -334,6 +354,11 @@ try {
   tree = render()
   await settle()
   tree = render()
+  const recutMinutesText = textOf(tree)
+  assert.ok(recutMinutesText.includes('minutesPartial'), 'the verification summary distinguishes verified and pending')
+  assert.ok(recutMinutesText.includes('minutesRepaired'), 'the page reports automatic citation repairs')
+  assert.ok(recutMinutesText.includes('Pending budget claim'), 'pending claims are available below the summary')
+  assert.ok(recutMinutesText.includes('reasonPending'), 'a pending claim shows the verifier reason')
   click(tree, 'generateMinutes')
   await new Promise(resolve => setTimeout(resolve, 30))
   const minutesRequest = fetchBodies.find(call => call.path === '/minutes/generate')

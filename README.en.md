@@ -20,7 +20,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Caption playback | Press ▶ at the start of a line to hear that caption; press it again to stop. Only the needed audio span is read |
 | Transcript search | Search the transcript from the box above it; matches are highlighted with a 3/17 counter, Enter / Shift+Enter jump between them, Esc clears |
 | Refinement | Optional Whisper pass per same-language run so mixed Chinese/Japanese keeps each language; tracked meetings refine each source separately and only attach text to the same source |
-| Automatic minutes | A brief (a paragraph, plus a short topic outline for long meetings), then summary, decisions, action items and open questions; every bullet links back to its line (the transcript stays on its own tab) |
+| Automatic minutes | A brief (a paragraph, plus a short topic outline for long meetings), then summary, decisions, action items and open questions. Structured candidate claims are checked against real caption ids and exact transcript quotes, then separately checked for semantic support. Only verified claims enter the main minutes with links back to their lines; the transcript stays on its own tab |
 | Reading page | A “Meeting” entry in the left sidebar, with Transcript and Minutes tabs; the original text comes first and refinement opens on demand |
 | i18n | The UI follows the DSH language (Chinese / English / Japanese) |
 | History | Lists saved meetings by time, with the minutes title after the timestamp when the original or its re-cut has minutes (a title-less original falls back to the re-cut's, and the minutes badge lights when either version has minutes; a re-cut lives in its `recut/` child and is not listed separately; open it from **Open re-cut**), reopens their transcript and minutes, and deletes several at once |
@@ -162,8 +162,10 @@ meetings/<timestamp>/
   translations.json      { "s0001": { "zh": "…", "ja": "…" } }
   meta.json              start time, duration, caption count
   minutes.md             brief + summary/decisions/actions/open questions, with #sNNNN anchors
+  minutes.audit.json     structured claims, verification results, exact evidence, repairs, transcript and content digests
   recut/                 the re-cut: its own transcript.jsonl / meta.json (recutOf points back) /
-                         speakers.json / translations.json / minutes.md; recordings and tracks.json are reused from the parent
+                         speakers.json / translations.json / minutes.md / minutes.audit.json;
+                         recordings and tracks.json are reused from the parent
 ```
 
 Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings, `speakers.json` is the cross-meeting name book (names only, no voiceprints), and `ort/` is the ONNX Runtime the re-cut loads. To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
