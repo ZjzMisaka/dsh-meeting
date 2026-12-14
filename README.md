@@ -91,6 +91,8 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 - Windows 与 macOS 各用自己的原生侧车：Windows 沿用 WPF 的 `.exe`；macOS 使用 `sidecar/macos/` 下的 `MeetingOverlay.app`（AppKit 浮窗）与 `SystemAudio.app`（Core Audio 系统声音），协议与 Windows 版本相同。
 - 第一次开启「远程会议」时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝或未授权时该功能不可用；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开。麦克风权限由 DSH 桌面端申请。
 - macOS 上 Whisper 精修暂未提供，设置里不会显示它的下载项；「生成精切」只在 Apple Silicon 上可用（`onnxruntime-node` 没有 darwin/x64 构建）。其余实时字幕、翻译、说话人分离、纪要可用。
+- 没有付费 Apple Developer 账号时，发布包里的 macOS 侧车是 **ad-hoc 签名**（`codesign --sign -`）。npm/pnpm 安装通常不会给文件打 quarantine，插件可能直接运行；若 macOS 仍提示无法验证开发者或阻止打开，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起；更早版本可右键 `.app` → 打开），或对 `sidecar/macos/MeetingOverlay.app` 与 `sidecar/macos/SystemAudio.app` 执行 `xattr -dr com.apple.quarantine <路径>` 后重试。
+- ad-hoc 签名随构建变化：升级插件后麦克风/系统音频权限可能需要重新授权；也无法公证，不会显示已验证开发者。
 
 ## 使用
 
@@ -242,7 +244,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 
 脚本使用系统自带的 .NET Framework 编译器（无需 SDK），默认把两个 `.exe` 写到 `sidecar\`；`-Only overlay` 只编译浮窗，`-OutDir <目录>` 换个输出目录。`/codepage:65001` 由脚本固定传入：`Overlay.cs` 是没有 BOM 的 UTF-8，少了它里面的「中」「日」「｜」会编译成乱码。
 
-macOS 的两个侧车只能在装有 Xcode 命令行工具的 Mac 上构建。产物是 universal（arm64 + x86_64）的 `.app`，签名方式由环境变量 `MACOS_SIGN_IDENTITY` 决定：不设时做 ad-hoc 签名（仅供本机测试），设置后使用 Developer ID 签名：
+macOS 的两个侧车只能在装有 Xcode 命令行工具的 Mac 上构建。产物是 universal（arm64 + x86_64）的 `.app`，签名方式由环境变量 `MACOS_SIGN_IDENTITY` 决定：不设时做 ad-hoc 签名（无需付费账号；用户可能需手动放行），设置后使用 Developer ID 签名：
 
 ```bash
 bash scripts/build-macos-sidecars.sh
@@ -264,7 +266,7 @@ pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
 ```
 
 - `release.ps1`：重新编译 Windows 侧车 → 更新 `package.json` → 提交并推送 → 触发 GitHub Actions 的 `macos-sidecars` 工作流（在 `macos-15` runner 上编译、签名、公证两个 `.app`）→ 等待并下载 artifact，解包提交 `sidecar/macos/` → `pnpm pack`（修正 tarball 中 macOS 二进制的可执行位）→ 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
-- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包，脚本默认拒绝发布；本地测试可显式加 `-AllowUnsignedMac`。
+- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包，`release.ps1` 默认接受并发布（会打印提示）；需要强制要求正式签名时加 `-RequireSignedMac`。
 - 在 GitHub 仓库的 Settings → Secrets and variables → Actions 中配置（名称固定）：`MACOS_SIGN_IDENTITY`（如 `Developer ID Application: Name (TEAMID)`）、`MACOS_CERT_P12`（导出的 .p12 的 base64，含证书与私钥）、`MACOS_CERT_PASSWORD`、`MACOS_KEYCHAIN_PASSWORD`（临时钥匙串的任意密码）、`MACOS_NOTARY_KEY_P8`（App Store Connect API 的 .p8，原文或 base64）、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID`。工作流定义在 `.github/workflows/macos-sidecars.yml`，签名/公证都只在 macOS runner 上做，凭据不要放进仓库。
 - `tools/fix-pack-modes.mjs`：Windows 上的 `pnpm pack` 会把所有 tar 条目写成 0644（Windows 文件系统没有可执行位），本脚本在打包后把 macOS `.app` 内的目录与 `Contents/MacOS/*` 改成 0755；`release.ps1` 发布的是修正后的 tarball。`tools/test-pack-modes.mjs` 覆盖这一点。
 - `publish-awesome.ps1`：只在要改商店条目时用一次。条目指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。

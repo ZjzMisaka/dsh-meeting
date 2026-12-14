@@ -90,6 +90,8 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 - macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。
 - Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めて「リモート会議」を有効にすると、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否した場合は「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効に戻してください。
 - macOS では Whisper 精修はまだ提供しません（設定のダウンロード行も表示されません）。再分割は `onnxruntime-node` に darwin/x64 版がないため Apple Silicon のみです。
+- 有料の Apple Developer アカウントがない場合、配布される macOS サイドカーは **ad-hoc 署名**（`codesign --sign -`）です。npm/pnpm でのインストールには通常 quarantine 属性が付かないためそのまま動くことがあります。macOS が開発元を確認できないと警告・ブロックした場合は「システム設定 → プライバシーとセキュリティ → このまま開く」（macOS 15 以降。それ以前は `.app` を右クリック → 開く）を選ぶか、`sidecar/macos/MeetingOverlay.app` と `sidecar/macos/SystemAudio.app` に `xattr -dr com.apple.quarantine <パス>` を実行してから再試行してください。
+- ad-hoc 署名はビルドごとに変わるため、プラグイン更新後はマイク／システム音声の許可を再取得する必要があります。公証もできません。
 
 ## 使い方
 
@@ -256,7 +258,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "今回の変更"
 ```
 
-- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15` ランナーが universal な 2 つの `.app` をビルド・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリだけを作り、スクリプトは `-AllowUnsignedMac` を付けない限り公開を拒否します。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
+- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15` ランナーが universal な 2 つの `.app` をビルド・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリを作り、スクリプトは既定でそのまま公開します（通知を表示）。正式署名を必須にするときは `-RequireSignedMac` を付けてください。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
 - `publish-awesome.ps1`：ストアのエントリ自体を変えるときだけ使います。エントリは `releases/latest/download/dsh-meeting-plugin.tgz`（バージョンを含まないアセット名）を指しているため、以降のリリースは自動で反映され、tarball の PR は不要です。
 
 Node（既定では DSH ランタイムの node）・pnpm・ログイン済みの `gh`、および環境変数 `NPM_TOKEN`（npm の publish token）が必要です。

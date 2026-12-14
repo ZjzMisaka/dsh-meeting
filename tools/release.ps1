@@ -21,7 +21,9 @@ param(
   [string]$Notes,
   [switch]$DryRun,
   [switch]$SkipBump,
-  [switch]$AllowUnsignedMac,
+  # Releases ship ad-hoc macOS sidecars by default (no paid Apple Developer
+  # account needed). Pass this to refuse an unsigned build instead.
+  [switch]$RequireSignedMac,
   [string]$MacRunId,
   [string]$Node,
   [string]$Pnpm,
@@ -223,8 +225,11 @@ if (-not $SkipBump -or $MacRunId) {
   if ($LASTEXITCODE -ne 0) { throw 'could not extract the macOS sidecar artifact.' }
   $manifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
   if ([string]$manifest.version -ne $Version) { throw "macOS sidecars are for version $($manifest.version), not $Version." }
-  if (-not $manifest.signed -and -not $AllowUnsignedMac) {
-    throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or pass -AllowUnsignedMac for a local/test release.'
+  if ($RequireSignedMac -and -not $manifest.signed) {
+    throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or drop -RequireSignedMac to publish them anyway.'
+  }
+  if (-not $manifest.signed) {
+    Info 'macOS sidecars are ad-hoc signed (no Developer ID); users may need to approve them in Gatekeeper and re-grant audio permissions after upgrades'
   }
   if ($manifest.signed -and -not $manifest.notarized) { Info 'warning: macOS sidecars are signed but not notarized' }
 
@@ -260,8 +265,8 @@ $macManifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
 if ([string]$macManifest.version -ne $Version) {
   throw "macOS sidecars are for version $($macManifest.version), not $Version; run the workflow for this version first."
 }
-if (-not $macManifest.signed -and -not $AllowUnsignedMac) {
-  throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or pass -AllowUnsignedMac for a local/test release.'
+if ($RequireSignedMac -and -not $macManifest.signed) {
+  throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or drop -RequireSignedMac to publish them anyway.'
 }
 foreach ($relative in @(
     'sidecar\macos\MeetingOverlay.app\Contents\MacOS\MeetingOverlay',
