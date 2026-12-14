@@ -166,7 +166,22 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
     } catch (error) {
       log(`minutes verification failed for ${dir}: ${error.message}`)
     }
-    const outcome = applyVerification(prepared, verdicts, captions, { unavailable: verdicts == null })
+    if (verdicts == null) {
+      // A verifier outage is not a verdict on the draft. Writing the all-pending
+      // draft here used to replace an already verified minutes file with an
+      // unverified one, and the automatic path then marked the meeting done.
+      // Leave every file untouched and let the caller retry / report failure.
+      const error = new Error('the independent verification model was unavailable; no minutes were written')
+      error.code = 'verification-unavailable'
+      throw error
+    }
+    const outcome = applyVerification(prepared, verdicts, captions)
+    const eligibleOutcomes = outcome.claims.filter((_, index) => prepared.claims[index]?.eligible)
+    if (eligibleOutcomes.length > 0 && eligibleOutcomes.every(claim => claim.verdict?.status === 'invalid')) {
+      // A syntactically valid reply with no usable verdicts is an outage too;
+      // writing every claim as pending would still clobber verified minutes.
+      throw new Error('the verification model returned no usable verdicts; no minutes were written')
+    }
     const built = buildMinutes(
       { ...outcome, title: prepared.title, language },
       { meetingId: meetingIdFor(dir), writer, captions },
@@ -206,6 +221,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
   const writeDraft = async ({ id, draft }) => {
     if (minutesBusy) throw new Error('minutes are already being generated; try again when it finishes')
     minutesBusy = true
+    let generating = false
     try {
       let meetingId = id == null ? '' : String(id)
       if (!meetingId) {
@@ -224,6 +240,11 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
       const captions = Array.isArray(detail?.captions) ? detail.captions : []
       if (captions.length === 0) throw new Error('the meeting has no captions')
       const settings = await client.getJson('/settings')
+      // The page reads this flag to disable "Generate minutes". A tool write is
+      // just as much a generation as a button click, so publish it for the whole
+      // verification wait and clear it below even when verification fails.
+      await client.api('/minutes/generating', { generating: true })
+      generating = true
       const built = await verifiedMinutes({ dir, captions, draft, settings, writer: 'agent' })
       if (!built) throw new Error('the draft contains no claims')
       writeVerified(dir, built)
@@ -231,6 +252,13 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
       log(`minutes written for ${dir} by agent: ${verified} verified, ${pending} needs review, ${repaired} repaired`)
       return { id: meetingId, dir, audit: built.audit, status: built.audit.status, counts: built.audit.counts }
     } finally {
+      if (generating) {
+        try {
+          await client.api('/minutes/generating', { generating: false })
+        } catch (error) {
+          logThrottled('minutes-generating-clear', `could not clear minutes generating: ${error.message}`)
+        }
+      }
       minutesBusy = false
     }
   }

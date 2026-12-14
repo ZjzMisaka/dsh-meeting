@@ -140,6 +140,11 @@ export function createCapture(runtime) {
     appendFileSync(join(dir, MEETING_FILES.transcript), '')
     // Spawn before the status broadcast so the first /state for this meeting
     // already carries remoteAudioPort for the page to connect to.
+    if (process.platform === 'darwin' && runtime.state.remoteAudio?.status === 'failed') {
+      // A previous helper may still be exiting after a reported failure. Start a
+      // fresh one for this meeting rather than reusing the failed process.
+      runtime.sidecars.ensureSystemAudio(false)
+    }
     runtime.sidecars.ensureSystemAudio(settings.remoteMeeting === true)
     runtime.broadcast({ type: 'status', status: 'recording', dir })
     runtime.sidecars.ensureOverlay(true)
@@ -207,7 +212,10 @@ export function createCapture(runtime) {
     runtime.broadcast({ type: 'status', status: 'idle', dir: state.dir })
     console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
     runtime.sidecars.ensureOverlay(false)
-    runtime.sidecars.ensureSystemAudio(false)
+    // On macOS the helper stays warm while the setting is enabled, so the next
+    // meeting starts on two tracks immediately. Windows still starts/stops its
+    // helper with the recording.
+    if (process.platform !== 'darwin') runtime.sidecars.ensureSystemAudio(false)
     if (state.captions.length > 0) {
       // The finalize pass starts 50 ms from now; claiming the refine flag here
       // closes the window in which a manual /refine could race its writer.

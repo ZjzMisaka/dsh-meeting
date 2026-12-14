@@ -2,7 +2,7 @@
  * Host half of the meeting bundle: resolves the paths, wires the modules under
  * `host/` together and hands them to DSH. There is no business logic here.
  */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,6 +52,18 @@ export function apply(ctx) {
       /* not a usable macOS toolchain: leave the optional helper off */
     }
     if (!macOSAtLeast(version)) systemAudio = ''
+    // A binary built before the loopback/token handshake would still listen on
+    // every interface. The manifest written by the macOS workflow marks the
+    // safe protocol; keep an older committed app bundle disabled until it is
+    // rebuilt rather than launching it with this engine.
+    if (systemAudio) {
+      try {
+        const manifest = JSON.parse(readFileSync(join(ROOT, 'sidecar', 'macos', 'macos-manifest.json'), 'utf8'))
+        if (Number(manifest.protocol) < 2) systemAudio = ''
+      } catch {
+        systemAudio = ''
+      }
+    }
   }
   const paths = {
     root: ROOT,

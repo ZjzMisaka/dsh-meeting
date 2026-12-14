@@ -78,6 +78,11 @@ function createState() {
     minutesGenerating: false,
     minutesError: null,
     remoteAudioPort: null,
+    // Per-launch secret the browser must present to the system-audio helper.
+    // Never persisted; rotated every time the helper is started.
+    remoteAudioToken: null,
+    // off | unavailable | starting | ready | failed (+ optional reason)
+    remoteAudio: { status: 'off' },
     translateRetry: 0,
     translateProgress: null,
     backfillUntil: null,

@@ -29,6 +29,7 @@ import { minuteRoutes } from './routes/minutes.js'
 import { settingsRoutes } from './routes/settings.js'
 import { modelRoutes } from './routes/models.js'
 import { recordingRoutes } from './routes/recording.js'
+import { systemAudioRoutes } from './routes/system-audio.js'
 import { migrateMinutes } from './recut-job.js'
 
 const args = parseArgs(process.argv.slice(2))
@@ -110,6 +111,7 @@ const routeTable = flattenRoutes([
   settingsRoutes,
   modelRoutes,
   recordingRoutes,
+  systemAudioRoutes,
 ])
 
 /**
@@ -241,6 +243,12 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(
     `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, data=${DATA_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
   )
+  // macOS keeps the helper warm while the setting is on (it is opt-in there).
+  // Then a meeting starts on two tracks without waiting for a cold helper or a
+  // first-use permission prompt. Windows keeps its on-demand start at record time.
+  if (process.platform === 'darwin' && runtime.settings.remoteMeeting === true) {
+    runtime.sidecars.ensureSystemAudio(true)
+  }
 })
 
 process.on('SIGTERM', shutdown)

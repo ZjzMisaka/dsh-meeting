@@ -136,16 +136,22 @@ export function settingsPath(dataRoot) {
  * Read settings.json, falling back to the defaults when there is none.
  *
  * @param {string} path
+ * @param {string} [platform] the host OS; macOS keeps remote capture opt-in
  * @returns {Record<string, unknown>}
  */
-export function loadSettings(path) {
+export function loadSettings(path, platform = process.platform) {
   let stored
   try {
     stored = JSON.parse(readFileSync(path, 'utf8'))
   } catch {
     stored = {}
   }
-  const merged = { ...DEFAULT_SETTINGS, ...stored }
+  // Remote capture is a young platform-bound path. Keep it off on a fresh macOS
+  // install until it has been validated on real hardware; an explicit choice in
+  // settings.json (true or false) is always kept. Windows keeps its existing
+  // default.
+  const defaults = platform === 'darwin' ? { ...DEFAULT_SETTINGS, remoteMeeting: false } : DEFAULT_SETTINGS
+  const merged = { ...defaults, ...stored }
   const hasTrackedCounts =
     Object.prototype.hasOwnProperty.call(stored, 'micExpectedSpeakers') ||
     Object.prototype.hasOwnProperty.call(stored, 'remoteExpectedSpeakers')

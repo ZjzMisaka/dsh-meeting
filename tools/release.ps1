@@ -21,8 +21,11 @@ param(
   [string]$Notes,
   [switch]$DryRun,
   [switch]$SkipBump,
-  # Releases ship ad-hoc macOS sidecars by default (no paid Apple Developer
-  # account needed). Pass this to refuse an unsigned build instead.
+  # Public releases now require signed + notarized macOS sidecars. Pass
+  # -AllowAdHocMac to explicitly publish ad-hoc/not-notarized builds anyway
+  # (development or pre-release use; users need extra Gatekeeper steps).
+  [switch]$AllowAdHocMac,
+  # Kept for callers that already pass it; signed+notarized is the default.
   [switch]$RequireSignedMac,
   [string]$MacRunId,
   [string]$Node,
@@ -36,6 +39,55 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
 function Info($message) { Write-Host "[release] $message" }
+
+function Get-BinarySha256([string]$path) {
+  return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+}
+
+function Assert-MacManifest([object]$manifest, [string]$stage) {
+  if (-not $manifest.signed -or -not $manifest.notarized) {
+    if (-not $AllowAdHocMac) {
+      throw "macOS sidecars in $stage are not signed and notarized. Configure the macOS signing/notary secrets and rebuild, or pass -AllowAdHocMac to publish them anyway."
+    }
+    Info "warning: $stage macOS sidecars are ad-hoc or not notarized; -AllowAdHocMac was passed"
+  }
+  $hashes = $manifest.sha256
+  if (-not $hashes) { throw "macOS sidecars in $stage have no binary hashes; rebuild them with the macOS workflow." }
+  foreach ($bundle in @('MeetingOverlay.app', 'SystemAudio.app')) {
+    $binaryName = $bundle.Substring(0, $bundle.Length - 4)
+    $binary = Join-Path $root "sidecar\macos\$bundle\Contents\MacOS\$binaryName"
+    if (-not (Test-Path -LiteralPath $binary)) { throw "macOS sidecar binary is missing: $binary" }
+    $hashProperty = $hashes.PSObject.Properties[$bundle]
+    $want = if ($hashProperty) { [string]$hashProperty.Value } else { '' }
+    if (-not $want) { throw "macOS manifest in $stage has no hash for $bundle." }
+    $got = Get-BinarySha256 $binary
+    if ($got -ne $want.ToLowerInvariant()) {
+      throw "macOS sidecar $bundle in $stage does not match the manifest hash; the artifact was modified or is stale."
+    }
+  }
+}
+
+function Assert-MacSourceCommit([object]$manifest, [string]$stage) {
+  $commit = [string]$manifest.commit
+  if (-not $commit) { throw "macOS manifest in $stage has no source commit." }
+  & git cat-file -e "$commit^{commit}" 2>$null
+  if ($LASTEXITCODE -ne 0) { throw "macOS manifest commit $commit in $stage is not in this repository." }
+  & git merge-base --is-ancestor $commit HEAD
+  if ($LASTEXITCODE -ne 0) { throw "macOS sidecars in $stage were built from $commit, which is not an ancestor of HEAD." }
+  $sources = @(
+    'sidecar/macos/MeetingOverlay/MeetingOverlay.swift',
+    'sidecar/macos/SystemAudio/SystemAudio.swift',
+    'sidecar/macos/MeetingOverlay/Info.plist',
+    'sidecar/macos/SystemAudio/Info.plist',
+    'scripts/build-macos-sidecars.sh',
+    '.github/workflows/macos-sidecars.yml'
+  )
+  $changed = @(& git diff --name-only $commit HEAD -- @sources)
+  if ($LASTEXITCODE -ne 0) { throw "could not compare macOS sidecar sources against manifest commit $commit." }
+  if ($changed.Count -gt 0) {
+    throw "macOS sidecar sources changed since build commit $commit ($stage): $($changed -join ', '). Rebuild the macOS sidecars."
+  }
+}
 
 function Resolve-Tool($name, $candidate, $fallback) {
   if ($candidate -and (Test-Path $candidate)) { return $candidate }
@@ -184,9 +236,11 @@ if (Test-Path $macManifestPath) {
 }
 # A resume before the macOS build finished still has the previous version in
 # the manifest; in that case run the workflow rather than refusing to continue.
+$expectedMacSourceCommit = ''
 if (-not $SkipBump -or $MacRunId -or $macManifestVersion -ne $Version) {
   $runId = $MacRunId
   if (-not $runId) {
+    $expectedMacSourceCommit = (& git rev-parse HEAD).Trim()
     Info 'triggering the macOS sidecar build'
     & $Gh workflow run macos-sidecars.yml --ref main -f "version=$Version"
     if ($LASTEXITCODE -ne 0) { throw 'could not trigger macos-sidecars.yml; is the workflow on main?' }
@@ -242,13 +296,11 @@ if (-not $SkipBump -or $MacRunId -or $macManifestVersion -ne $Version) {
   }
   $manifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
   if ([string]$manifest.version -ne $Version) { throw "macOS sidecars are for version $($manifest.version), not $Version." }
-  if ($RequireSignedMac -and -not $manifest.signed) {
-    throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or drop -RequireSignedMac to publish them anyway.'
+  if ($expectedMacSourceCommit -and ([string]$manifest.commit -ne $expectedMacSourceCommit)) {
+    throw "macOS artifact manifest names commit $($manifest.commit), expected $expectedMacSourceCommit."
   }
-  if (-not $manifest.signed) {
-    Info 'macOS sidecars are ad-hoc signed (no Developer ID); users may need to approve them in Gatekeeper and re-grant audio permissions after upgrades'
-  }
-  if ($manifest.signed -and -not $manifest.notarized) { Info 'warning: macOS sidecars are signed but not notarized' }
+  Assert-MacSourceCommit $manifest 'downloaded artifact'
+  Assert-MacManifest $manifest 'downloaded artifact'
 
   # Windows has no executable bit. Mark the inner binaries executable in git so a
   # source checkout on macOS gets +x; tools/fix-pack-modes.mjs does the same for
@@ -282,9 +334,8 @@ $macManifest = Get-Content $macManifestPath -Raw | ConvertFrom-Json
 if ([string]$macManifest.version -ne $Version) {
   throw "macOS sidecars are for version $($macManifest.version), not $Version; run the workflow for this version first."
 }
-if ($RequireSignedMac -and -not $macManifest.signed) {
-  throw 'macOS sidecars are ad-hoc signed; configure the macOS secrets in GitHub, or drop -RequireSignedMac to publish them anyway.'
-}
+Assert-MacSourceCommit $macManifest 'release'
+Assert-MacManifest $macManifest 'release'
 foreach ($relative in @(
     'sidecar\macos\MeetingOverlay.app\Contents\MacOS\MeetingOverlay',
     'sidecar\macos\SystemAudio.app\Contents\MacOS\SystemAudio'

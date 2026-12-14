@@ -11,7 +11,7 @@
 | 能力 | 说明 |
 |---|---|
 | 录音 | 麦克风轨与可选的电脑音频轨分别存为 16 kHz 单声道 WAV，共用同一采集时间轴；另写一份兼容用的混音 |
-| 远程会议 | 默认开启，可在设置里关闭：把电脑输出单独记为远程轨，与麦克风轨分别识别、分别区分说话人 |
+| 远程会议 | Windows 默认开启（macOS 新装默认关闭，可在设置→音频手动开启）：把电脑输出单独记为远程轨，与麦克风轨分别识别、分别区分说话人；系统声音未就绪时本场仅录麦克风并提示 |
 | 实时字幕 | Silero VAD 分段 + SenseVoice-Small，中文 / 日语 / 英语 / 粤语 / 韩语，CPU 上延迟约 0.8–1.5 秒 |
 | 浮窗字幕 | 独立窗口，透明、置顶、点击穿透；滚动显示最近三句，可同时显示多条译文 |
 | 多语翻译 | 每条字幕一次模型调用，中 / 日 / EN 可多选，译文按语言分行标注；自动补翻译只在会议刚结束的 30 分钟内进行，之后用转写页的 **重新翻译** 整场重做（可换成思考模型），失败条目可重试 |
@@ -87,11 +87,11 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ### macOS
 
-- macOS 12 及以上可运行麦克风会议与浮窗；「远程会议」的系统声音采集需要 macOS 14.2 及以上（使用 Core Audio tap，系统要求授予「音频录制」权限）。
+- macOS 12 及以上可运行麦克风会议与浮窗；「远程会议」的系统声音采集需要 macOS 14.2 及以上（使用 Core Audio tap，系统要求授予「音频录制」权限）。macOS 新装默认关闭「远程会议」，需要在设置→音频手动开启；系统声音助手的端口只绑定 `127.0.0.1`，并校验本次启动的随机 token、Origin、Host 与路径（Windows 与 macOS 相同）。
 - Windows 与 macOS 各用自己的原生侧车：Windows 沿用 WPF 的 `.exe`；macOS 使用 `sidecar/macos/` 下的 `MeetingOverlay.app`（AppKit 浮窗）与 `SystemAudio.app`（Core Audio 系统声音），协议与 Windows 版本相同。
-- 第一次录制远程轨时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝或未授权时该功能不可用；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开。麦克风权限由 DSH 桌面端申请。
+- 第一次录制远程轨时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝、未授权或 tap 创建失败时，设置会显示失败原因和重试按钮，工具栏会提示本场仅使用麦克风（不会把全零的远程轨当作正常采集）；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开后点重试。麦克风权限由 DSH 桌面端申请。
 - macOS 上 Whisper 精修暂未提供，设置里不会显示它的下载项；「生成精切」只在 Apple Silicon 上可用（`onnxruntime-node` 没有 darwin/x64 构建）。其余实时字幕、翻译、说话人分离、纪要可用。
-- 没有付费 Apple Developer 账号时，发布包里的 macOS 侧车是 **ad-hoc 签名**（`codesign --sign -`）。npm/pnpm 安装通常不会给文件打 quarantine，插件可能直接运行；若 macOS 仍提示无法验证开发者或阻止打开，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起；更早版本可右键 `.app` → 打开），或对 `sidecar/macos/MeetingOverlay.app` 与 `sidecar/macos/SystemAudio.app` 执行 `xattr -dr com.apple.quarantine <路径>` 后重试。
+- 没有付费 Apple Developer 账号时，工作流产出的 macOS 侧车是 **ad-hoc 签名**（`codesign --sign -`）；`release.ps1` 默认拒绝发布这类包（除非显式加 `-AllowAdHocMac`）。已发布的 ad-hoc 包在 npm/pnpm 安装后通常没有 quarantine 属性，插件可能直接运行；若 macOS 仍提示无法验证开发者或阻止打开，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起；更早版本可右键 `.app` → 打开），或对 `sidecar/macos/MeetingOverlay.app` 与 `sidecar/macos/SystemAudio.app` 执行 `xattr -dr com.apple.quarantine <路径>` 后重试。
 - ad-hoc 签名随构建变化：升级插件后麦克风/系统音频权限可能需要重新授权；也无法公证，不会显示已验证开发者。
 
 ## 使用
@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `retranslateModel` | `auto` | 重新翻译使用的模型，可与实时翻译不同 |
 | `retranslateEffort` | `auto` | 重新翻译的思考档位：`auto` / `off` / `low` / `high` / `max`；默认跟随模型 |
 | `retranslateBudget` | `8000` | 单次重新翻译请求的预估输出 token 上限（500–32000）；越大一次翻的行越多，回复被截断时会自动拆小重试 |
-| `remoteMeeting` | `true` | 远程会议：把电脑输出单独记为远程轨，与麦克风分别识别和分离；需要 sidecar，建议戴耳机，下一场会议生效 |
+| `remoteMeeting` | Windows `true`；macOS 新装 `false` | 远程会议：把电脑输出单独记为远程轨，与麦克风分别识别和分离；需要 sidecar，建议戴耳机，下一场会议生效；macOS 需在设置里手动开启 |
 | `micProcessing` | `clean` | 麦克风处理：`clean` 只关闭降噪；`raw` 不做处理；`call` 全部开启 |
 | `micDeviceId` | 空 | 输入设备 ID；空为系统默认。在「设置 → 音频」里选择 |
 | `autoMinutes` | `true` | 会后自动生成纪要 |
@@ -174,7 +174,7 @@ meetings/<时间戳>/
 ## 精度与限制
 
 - **原文为准**：界面始终显示 SenseVoice 的原文，Whisper 结果作为可展开的参考；纪要与工具输出同样基于原文。
-- **核实的是转写，不是现实**：程序会确定性检查片段、原文引用、时间和规范说话人；内容是否被支持由一次独立的模型核实判断，仍可能出错。没有核实记录或转写/说话人后来改动的纪要显示为未校验或已过期。标记为已核实的也只是相对于当次转写快照成立；重要决定、负责人和期限仍建议点回原文确认。会话里的 `meeting_write_minutes` 写入才带核实记录，直接手写 `minutes.md` 会被当作未校验。
+- **核实的是转写，不是现实**：程序会确定性检查片段、原文引用、时间和规范说话人；内容是否被支持由一次独立的模型核实判断，仍可能出错。没有核实记录或转写/说话人/Whisper 精修后来改动的纪要显示为未校验或已过期。标记为已核实的也只是相对于当次转写快照成立；重要决定、负责人和期限仍建议点回原文确认。会话里的 `meeting_write_minutes` 写入才带核实记录，直接手写 `minutes.md` 会被当作未校验。核实模型不可用时不会写出全待核实稿覆盖已有纪要：自动流程退避重试，工具调用直接报错，原文件保持不变。
 - **幻觉过滤**：静音段上 Whisper 可能"背"出广告或频道口播，这类文本以及长度异常的行会被丢弃。
 - **麦克风与远程轨**：麦克风处理方式与输入设备在「设置 → 音频」里选：`clean`（默认）只关闭降噪，保留回声消除与自动增益；`raw` 关闭全部处理；`call` 全部开启。开启「远程会议」后，电脑默认输出设备上的全部声音（不只是会议软件）进入远程轨。两轨在同一个 AudioWorklet 时钟上对齐，远端暂未到达时以静音占位。远端缓冲上限为 1 秒；一次超过上限的卡顿会丢弃最旧的远端缓冲并追回实时，避免从此静音，代价是丢失一段远端音频、远端可能相对麦克风前移，丢弃帧数记入 `tracks.json`。正常情况下麦克风处理、设备延迟和约 50 ms 预缓冲仍可能带来数十毫秒级偏差。建议戴耳机，否则外放回声会同时进入麦克风轨。
 - **声源不等于身份**：「麦克风发言人」表示该声纹簇出现在麦克风采集轨上，并不证明此人物理上在房间内；外放、回声消除和旁听者都可能造成串轨。「远程端发言人」是电脑输出里聚出的声纹簇，不包含会议平台的参会者身份；所有远端参与者被会议软件混在同一个输出端，双轨不能把他们拆成平台级的逐人音轨。电脑上的通知、音乐也可能进入远程轨。
@@ -269,7 +269,7 @@ pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
 ```
 
 - `release.ps1`：重新编译 Windows 侧车 → 更新 `package.json` → 提交并推送 → 触发 GitHub Actions 的 `macos-sidecars` 工作流（在 `macos-15` runner 上编译、签名、公证两个 `.app`）→ 等待并下载 artifact，解包提交 `sidecar/macos/` → `pnpm pack`（修正 tarball 中 macOS 二进制的可执行位）→ 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
-- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包，`release.ps1` 默认接受并发布（会打印提示）；需要强制要求正式签名时加 `-RequireSignedMac`。
+- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包；`release.ps1` 现在默认要求 macOS 侧车**已正式签名且已公证**，否则拒绝发布，开发/预发布时确需发布 ad-hoc 包要显式加 `-AllowAdHocMac`。复用构建或下载 artifact 时会校验 manifest 的源码 commit 与是否仍匹配当前 macOS 源文件，并校验两个 `.app` 可执行文件的 SHA-256 与 manifest 一致；拒绝版本相同但来源或内容对不上的包。新的 macOS 助手使用 manifest `protocol: 2` 的握手；`protocol` 小于 2 的旧 `.app`（包括本次源码更新后尚未重编的包）会被宿主禁用，必须先重新运行 `macos-sidecars` 工作流生成新包。
 - 在 GitHub 仓库的 Settings → Secrets and variables → Actions 中配置（名称固定）：`MACOS_SIGN_IDENTITY`（如 `Developer ID Application: Name (TEAMID)`）、`MACOS_CERT_P12`（导出的 .p12 的 base64，含证书与私钥）、`MACOS_CERT_PASSWORD`、`MACOS_KEYCHAIN_PASSWORD`（临时钥匙串的任意密码）、`MACOS_NOTARY_KEY_P8`（App Store Connect API 的 .p8，原文或 base64）、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID`。工作流定义在 `.github/workflows/macos-sidecars.yml`，签名/公证都只在 macOS runner 上做，凭据不要放进仓库。
 - `tools/fix-pack-modes.mjs`：Windows 上的 `pnpm pack` 会把所有 tar 条目写成 0644（Windows 文件系统没有可执行位），本脚本在打包后把 macOS `.app` 内的目录与 `Contents/MacOS/*` 改成 0755；`release.ps1` 发布的是修正后的 tarball。`tools/test-pack-modes.mjs` 覆盖这一点。
 - `publish-awesome.ps1`：只在要改商店条目时用一次。条目指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。

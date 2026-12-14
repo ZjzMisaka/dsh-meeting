@@ -15,6 +15,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace MeetingSystemAudio
@@ -441,6 +442,8 @@ namespace MeetingSystemAudio
         private readonly TcpListener listener;
         private readonly List<Client> clients = new List<Client>();
         private readonly object gate = new object();
+        private readonly int port;
+        private readonly string token;
 
         private sealed class Client
         {
@@ -483,9 +486,11 @@ namespace MeetingSystemAudio
             }
         }
 
-        public AudioServer(int port)
+        public AudioServer(int port, string token)
         {
             listener = new TcpListener(IPAddress.Loopback, port);
+            this.port = port;
+            this.token = token ?? "";
         }
 
         public void Start()
@@ -507,6 +512,45 @@ namespace MeetingSystemAudio
             }
         }
 
+        private static bool SecureEquals(string left, string right)
+        {
+            if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return false;
+            byte[] a = Encoding.UTF8.GetBytes(left);
+            byte[] b = Encoding.UTF8.GetBytes(right);
+            if (a.Length != b.Length) return false;
+            int difference = 0;
+            for (int i = 0; i < a.Length; i++) difference |= a[i] ^ b[i];
+            return difference == 0;
+        }
+
+        private static bool OriginAllowed(string origin)
+        {
+            if (origin == null) return false;
+            if (origin.StartsWith("dsh-app://", StringComparison.Ordinal)) return true;
+            return Regex.IsMatch(origin, @"^https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d+$");
+        }
+
+        private static string QueryToken(string target)
+        {
+            int query = target.IndexOf('?');
+            if (query < 0) return "";
+            foreach (string pair in target.Substring(query + 1).Split('&'))
+            {
+                int equals = pair.IndexOf('=');
+                if (equals <= 0) continue;
+                if (Uri.UnescapeDataString(pair.Substring(0, equals)) != "token") continue;
+                return Uri.UnescapeDataString(pair.Substring(equals + 1));
+            }
+            return "";
+        }
+
+        private static void Reject(NetworkStream stream, string status)
+        {
+            byte[] response = Encoding.ASCII.GetBytes(
+                "HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+            try { stream.Write(response, 0, response.Length); } catch { }
+        }
+
         private void Handshake(TcpClient tcp)
         {
             try
@@ -516,8 +560,24 @@ namespace MeetingSystemAudio
                 stream.ReadTimeout = 5000;
                 string request = ReadHeaders(stream);
                 string key = request == null ? null : HeaderValue(request, "Sec-WebSocket-Key");
-                if (key == null)
+                string requestLine = request == null ? "" : request.Split(new string[] { "\r\n" }, StringSplitOptions.None)[0];
+                string[] parts = requestLine.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                string target = parts.Length == 3 ? parts[1] : "";
+                int query = target.IndexOf('?');
+                string path = query >= 0 ? target.Substring(0, query) : target;
+                bool valid = parts.Length == 3 && parts[0] == "GET" && path == "/audio"
+                    && SecureEquals(QueryToken(target), token);
+                string host = HeaderValue(request ?? "", "Host");
+                string origin = HeaderValue(request ?? "", "Origin");
+                string upgrade = HeaderValue(request ?? "", "Upgrade");
+                valid = valid
+                    && (host == "127.0.0.1:" + port || host == "localhost:" + port)
+                    && OriginAllowed(origin)
+                    && string.Equals(upgrade, "websocket", StringComparison.OrdinalIgnoreCase)
+                    && key != null;
+                if (!valid)
                 {
+                    Reject(stream, path != "/audio" ? "404 Not Found" : "403 Forbidden");
                     tcp.Close();
                     return;
                 }
@@ -627,6 +687,7 @@ namespace MeetingSystemAudio
         {
             int port = 41872;
             int enginePort = 0;
+            string token = "";
             bool debug = false;
             bool selftest = false;
             for (int i = 0; i < args.Length; i++)
@@ -638,6 +699,10 @@ namespace MeetingSystemAudio
                 else if (args[i] == "--engine-port" && i + 1 < args.Length)
                 {
                     enginePort = int.Parse(args[++i]);
+                }
+                else if (args[i] == "--token" && i + 1 < args.Length)
+                {
+                    token = args[++i];
                 }
                 else if (args[i] == "--debug")
                 {
@@ -652,6 +717,11 @@ namespace MeetingSystemAudio
             // Offline check of the resampler and the downmix: no device, no engine, no
             // socket. It is what makes the DSP testable on a machine with no speakers.
             if (selftest) return SelfTest.Run() ? 0 : 1;
+            if (token.Length == 0)
+            {
+                Console.Error.WriteLine("system audio: --token is required");
+                return 2;
+            }
 
             // Orphan guard: the engine may be terminated without stopping the
             // meeting first. Exit shortly after /health stops answering so the
@@ -667,7 +737,7 @@ namespace MeetingSystemAudio
             {
                 using (CaptureDevice capture = CaptureDevice.Open())
                 {
-                    AudioServer server = new AudioServer(port);
+                    AudioServer server = new AudioServer(port, token);
                     server.Start();
                     Console.WriteLine("system audio: 127.0.0.1:" + port + " (" + capture.SampleRate
                         + " Hz, " + capture.Channels + " ch, " + capture.Bits + "-bit)");

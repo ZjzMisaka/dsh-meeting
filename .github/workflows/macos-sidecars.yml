@@ -118,13 +118,20 @@ jobs:
           signed=false
           if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then signed=true; fi
           SIGNED="$signed" NOTARIZED="${MACOS_NOTARIZED:-false}" python3 - <<'PY'
-          import json, os
+          import hashlib, json, os
+          sha256 = {}
+          for bundle, binary in (("MeetingOverlay.app", "MeetingOverlay"), ("SystemAudio.app", "SystemAudio")):
+              path = "sidecar/macos/%s/Contents/MacOS/%s" % (bundle, binary)
+              with open(path, "rb") as fh:
+                  sha256[bundle] = hashlib.sha256(fh.read()).hexdigest()
           manifest = {
               "version": os.environ["VERSION"],
               "commit": os.environ["GITHUB_SHA"],
+              "protocol": 2,
               "signed": os.environ["SIGNED"] == "true",
               "notarized": os.environ["NOTARIZED"] == "true",
               "bundles": ["MeetingOverlay.app", "SystemAudio.app"],
+              "sha256": sha256,
           }
           with open("sidecar/macos/macos-manifest.json", "w", encoding="utf-8") as fh:
               json.dump(manifest, fh, indent=2)

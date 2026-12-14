@@ -95,6 +95,13 @@ assert.notEqual(
   transcriptDigest(captions.map((caption, i) => (i === 0 ? { ...caption, speakerName: 'Alicia' } : caption))),
   digest,
 )
+assert.notEqual(
+  transcriptDigest(
+    captions.map((caption, i) => (i === 0 ? { ...caption, refined: 'We agreed to ship on Friday.' } : caption)),
+  ),
+  digest,
+  'a Whisper refinement changes the evidence revision',
+)
 
 const draft = {
   title: 'Weekly sync',
@@ -370,6 +377,35 @@ const aliasSpeaker = inspectDraft(
   captions,
 )
 assert.ok(aliasSpeaker.claims[0].issues.some(issue => issue.code === 'speaker-mismatch'))
+
+// Three different speakers with the same display name keep the alias in
+// conflict. Previously the third key replaced the null conflict marker, so a
+// draft could name that speaker and be credited to the third key by number.
+const sameNameCaptions = [
+  { id: 's0101', t0: 0, t1: 1, text: 'First line.', source: 'mic', speaker: 1, speakerName: 'Alex' },
+  { id: 's0102', t0: 2, t1: 3, text: 'Second line.', source: 'mic', speaker: 2, speakerName: 'Alex' },
+  { id: 's0103', t0: 4, t1: 5, text: 'Third line.', source: 'remote', speaker: 1, speakerName: 'Alex' },
+]
+const aliasConflict = inspectDraft(
+  {
+    summary: [
+      {
+        text: 'Third line.',
+        speaker: 'Alex',
+        evidence: [{ id: 's0103', quote: 'Third line.' }],
+      },
+    ],
+  },
+  sameNameCaptions,
+)
+assert.ok(
+  aliasConflict.claims[0].issues.some(issue => issue.code === 'speaker-unresolved'),
+  'an alias shared by three speakers resolves to none of them',
+)
+assert.equal(
+  applyVerification(aliasConflict, supported([['c001', 's0103', 'Third line.']]), sameNameCaptions).status,
+  'review',
+)
 
 function claim(
   text = 'The team decided to ship on Friday.',

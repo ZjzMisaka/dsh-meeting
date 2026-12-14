@@ -186,6 +186,87 @@ try {
     console.log('per-source expected counts, names and renumbering ok')
   }
 
+  // A rerun re-clusters people and may hand a different cluster the same number.
+  // Saved names follow the same caption partition, never the bare number.
+  {
+    const f = fixture('name-rerun', { micExpectedSpeakers: 2, remoteExpectedSpeakers: 2 })
+    const captions = [
+      caption('s0001', 'mic', 0),
+      caption('s0002', 'mic', 3),
+      caption('s0003', 'remote', 1),
+      caption('s0004', 'remote', 4),
+    ]
+    f.state.captions = captions
+    writeFileSync(join(f.dir, 'transcript.jsonl'), captions.map(c => JSON.stringify(c)).join('\n') + '\n')
+    await f.service.startTracked(f.dir, captions, ['mic', 'remote'])
+    assert.deepEqual(
+      captions.map(c => c.speaker),
+      [1, 2, 1, 2],
+    )
+    saveSpeakerNames(f.dir, {
+      'mic:1': 'Alice',
+      'mic:2': 'Bob',
+      'remote:1': 'Carol',
+      'remote:2': 'Dave',
+    })
+    applySpeakerNames(f.dir, captions)
+
+    // The microphone clusters swap numbers: s0001 is still Alice's, now mic:2.
+    const defaultWorker = f.service.runWorker
+    f.service.runWorker = async (target, caps, options, onProgress) => {
+      if (options.wavPath.endsWith('mic.wav')) {
+        onProgress(1, 1)
+        return {
+          assignments: caps.map((c, i) => ({ id: c.id, speaker: i === 0 ? 2 : 1, confidence: 0.9 })),
+          quality: { silhouette: 0.7, maxShare: 0.6, lowConfidence: false, speakers: 2, units: caps.length },
+          groups: [],
+        }
+      }
+      return defaultWorker(target, caps, options, onProgress)
+    }
+    await f.service.startTracked(f.dir, captions, ['mic', 'remote'])
+    assert.deepEqual(
+      captions.filter(c => c.source === 'mic').map(c => [c.speaker, c.speakerName]),
+      [
+        [2, 'Alice'],
+        [1, 'Bob'],
+      ],
+      'names stay with the same captions after the cluster numbers swap',
+    )
+    assert.deepEqual(
+      captions.filter(c => c.source === 'remote').map(c => c.speakerName),
+      ['Carol', 'Dave'],
+    )
+
+    // Two old clusters merge into one new cluster: neither name can be trusted.
+    f.service.runWorker = async (target, caps, options, onProgress) => {
+      if (options.wavPath.endsWith('mic.wav')) {
+        onProgress(1, 1)
+        return {
+          assignments: caps.map(c => ({ id: c.id, speaker: 1, confidence: 0.9 })),
+          quality: { silhouette: 0.7, maxShare: 0.9, lowConfidence: false, speakers: 1, units: caps.length },
+          groups: [],
+        }
+      }
+      return defaultWorker(target, caps, options, onProgress)
+    }
+    await f.service.startTracked(f.dir, captions, ['mic', 'remote'])
+    assert.deepEqual(
+      captions.filter(c => c.source === 'mic').map(c => [c.speaker, c.speakerName]),
+      [
+        [1, undefined],
+        [1, undefined],
+      ],
+      'a merged cluster does not inherit either old name',
+    )
+    assert.deepEqual(
+      captions.filter(c => c.source === 'remote').map(c => c.speakerName),
+      ['Carol', 'Dave'],
+      'names on an unchanged track are unaffected',
+    )
+    console.log('speaker names follow the caption partition across reruns ok')
+  }
+
   // A vanished source recording must fail before clearing the good stored
   // report and labels it had. The route also refuses it before starting.
   {

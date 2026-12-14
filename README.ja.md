@@ -11,7 +11,7 @@
 | 機能 | 内容 |
 |---|---|
 | 録音 | マイクトラックと任意の PC 音声トラックを別々の 16 kHz モノラル WAV として、同じ取り込み時間軸に保存。互換用のミックスも書き出します |
-| リモート会議 | 既定でオン（設定でオフにできます）。PC の出力音声を独立したリモートトラックとして保存し、マイクとは別々に文字起こし・話者分離します |
+| リモート会議 | Windows では既定でオン（macOS の新規インストールではオフ。設定 → 音声で有効にします）。PC の出力音声を独立したリモートトラックとして保存し、マイクとは別々に文字起こし・話者分離します。システム音声の準備ができていない会議はマイクのみで録音し、その旨を表示します |
 | リアルタイム字幕 | Silero VAD + SenseVoice-Small。中 / 日 / 英 / 広東語 / 韓国語、CPU で遅延 0.8–1.5 秒ほど |
 | フローティング字幕 | 独立ウィンドウ。透明・最前面・クリック透過で直近 3 行を表示し、訳文を言語ごとに並べる |
 | 翻訳 | 字幕 1 件につき 1 回のモデル呼び出し。中 / 日 / EN を複数選択でき、訳文には言語タグが付く。自動の補完は会議終了後 30 分以内だけで、その後は文字起こしタブの **再翻訳** で会議全体をやり直せます（思考モデルも可）。失敗した行は再試行できます |
@@ -87,10 +87,10 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ### macOS
 
-- macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。
-- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否した場合は「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効に戻してください。
+- macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。macOS の新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。システム音声ヘルパーのポートは `127.0.0.1` のみにバインドし、今回の起動で発行したランダム token・Origin・Host・パスを検証します（Windows と macOS で同じ）。
+- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否された場合や tap の作成に失敗した場合、ヘルパーが起動中の場合は、設定に状態と理由・再試行ボタンが表示され、ツールバーはその会議がマイクのみであることを示します。無音のリモートトラックを正常扱いすることはありません。「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効にしてから再試行してください。
 - macOS では Whisper 精修はまだ提供しません（設定のダウンロード行も表示されません）。再分割は `onnxruntime-node` に darwin/x64 版がないため Apple Silicon のみです。
-- 有料の Apple Developer アカウントがない場合、配布される macOS サイドカーは **ad-hoc 署名**（`codesign --sign -`）です。npm/pnpm でのインストールには通常 quarantine 属性が付かないためそのまま動くことがあります。macOS が開発元を確認できないと警告・ブロックした場合は「システム設定 → プライバシーとセキュリティ → このまま開く」（macOS 15 以降。それ以前は `.app` を右クリック → 開く）を選ぶか、`sidecar/macos/MeetingOverlay.app` と `sidecar/macos/SystemAudio.app` に `xattr -dr com.apple.quarantine <パス>` を実行してから再試行してください。
+- 有料の Apple Developer アカウントがない場合、ワークフローが作る macOS サイドカーは **ad-hoc 署名**（`codesign --sign -`）です。`release.ps1` は明示的に `-AllowAdHocMac` を渡さない限り、このようなパッケージの公開を既定で拒否します。すでに公開された ad-hoc パッケージは npm/pnpm でのインストールに通常 quarantine 属性が付かないためそのまま動くことがあります。macOS が開発元を確認できないと警告・ブロックした場合は「システム設定 → プライバシーとセキュリティ → このまま開く」（macOS 15 以降。それ以前は `.app` を右クリック → 開く）を選ぶか、`sidecar/macos/MeetingOverlay.app` と `sidecar/macos/SystemAudio.app` に `xattr -dr com.apple.quarantine <パス>` を実行してから再試行してください。
 - ad-hoc 署名はビルドごとに変わるため、プラグイン更新後はマイク／システム音声の許可を再取得する必要があります。公証もできません。
 
 ## 使い方
@@ -127,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `retranslateModel` | `auto` | 再翻訳のモデル。リアルタイム翻訳とは別に指定できます |
 | `retranslateEffort` | `auto` | 再翻訳の思考段階：`auto` はモデル準拠 |
 | `retranslateBudget` | `8000` | 再翻訳 1 リクエストの推定出力トークン上限（500–32000）。大きいほど一度に多く翻訳し、切り捨てられた場合は自動で分割して再試行します |
-| `remoteMeeting` | `true` | リモート会議：PC の出力音声を独立したリモートトラックに録音し、マイクとは別々に文字起こし・話者分離する。sidecar が必要、ヘッドホン推奨、次回の会議から有効 |
+| `remoteMeeting` | Windows は `true`、macOS の新規インストールは `false` | リモート会議：PC の出力音声を独立したリモートトラックに録音し、マイクとは別々に文字起こし・話者分離する。sidecar が必要、ヘッドホン推奨、次回の会議から有効。macOS では設定から有効にする |
 | `micProcessing` | `clean` | マイク処理：`clean` はノイズ抑制のみオフ、`raw` は処理なし、`call` はすべて有効 |
 | `micDeviceId` | 空 | 入力デバイス ID。空はシステム既定。「設定 → 音声」で選択 |
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
@@ -173,6 +173,7 @@ meetings/<タイムスタンプ>/
 ## 精度と制限
 
 - **原文が基準**：画面には常に SenseVoice の原文を表示し、Whisper は開いて見る参考情報です。議事録やツール出力も原文を使います。
+- **検証できるのは文字起こしであって現実ではない**：字幕 ID・原文引用・時刻・正規化した話者キーは決定的に確認し、内容が原文に支えられているかは独立したモデル呼び出しが判定しますが、誤る可能性は残ります。検証記録がない議事録や、その後に文字起こし・話者名・Whisper 精修が変わった議事録は「未検証」または「期限切れ」と表示されます。検証済みもその時点の文字起こしに対する結果なので、重要な決定・担当者・期限は原文に戻って確認してください。検証記録が付くのは `meeting_write_minutes` の書き込みだけです。検証モデルが利用できないときは、全項目未確認の下書きで既存の議事録を上書きしません。自動処理は間隔を空けて再試行し、ツール呼び出しはエラーを返し、ファイルはそのままです。
 - **幻覚フィルタ**：無音区間で Whisper が広告やチャンネル宣伝を「読む」ことがあります。該当する行や、原文と長さが大きく違う行は破棄します。
 - **マイクとリモートトラック**：入力デバイスとマイクの処理は「設定 → 音声」で選びます。`clean`（既定）はノイズ抑制だけを切り、エコーキャンセルと自動ゲインは残します。`raw` はすべての処理を切り、`call` はすべて有効にします。「リモート会議」をオンにすると、既定の出力デバイスから鳴るすべての音（会議アプリだけでなく通知や音楽も）がリモートトラックに入ります。2 本は同じ AudioWorklet の時計に揃え、リモート音声がまだ届いていない間は無音で埋めます。リモートの待ち行列は最大 1 秒で、それを超える停滞では最も古い溜まりを捨ててリアルタイムに追いつき、以後ずっと無音になるのを防ぎます。その代わりリモート音声の一部が失われ、それ以降のリモートがマイクより早まる場合があります。失ったフレーム数は `tracks.json` に残ります。通常時のマイク処理・デバイス遅延・約 50 ms のプリバッファでも数十ミリ秒のずれは残り得ます。スピーカーからの回り込みはマイクトラックにも入るため、ヘッドホン推奨です。
 - **音源は人物の証明ではありません**：「マイク側話者」はマイクトラック上で得られた声紋クラスタのことで、その人が同室にいる証拠ではありません。「リモート話者」は PC 出力内の声紋クラスタで、会議プラットフォームの参加者の身元ではありません。会議アプリはリモート参加者全員を 1 つの出力に混ぜており、2 本のトラックから参加者ごとの音声には戻せません。
@@ -260,7 +261,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "今回の変更"
 ```
 
-- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15` ランナーが universal な 2 つの `.app` をビルド・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリを作り、スクリプトは既定でそのまま公開します（通知を表示）。正式署名を必須にするときは `-RequireSignedMac` を付けてください。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
+- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15` ランナーが universal な 2 つの `.app` をビルド・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリを作りますが、スクリプトは現在、正式署名と公証のない macOS サイドカーを既定で拒否します。開発・プレリリースでどうしても公開するときだけ `-AllowAdHocMac` を明示してください。ビルドを再利用・ダウンロードするときは、manifest のソース commit が現在の macOS ソースと一致しているか、2 つの `.app` バイナリが manifest の SHA-256 と一致するかを検証します。新しい macOS ヘルパーは manifest の `protocol: 2` ハンドシェイクを使います。`protocol` が 2 未満の古い `.app`（今回のソース更新後にまだ再ビルドされていないバンドルを含む）は、`macos-sidecars` ワークフローで新しいバンドルを作るまでホスト側で無効になります。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
 - `publish-awesome.ps1`：ストアのエントリ自体を変えるときだけ使います。エントリは `releases/latest/download/dsh-meeting-plugin.tgz`（バージョンを含まないアセット名）を指しているため、以降のリリースは自動で反映され、tarball の PR は不要です。
 
 Node（既定では DSH ランタイムの node）・pnpm・ログイン済みの `gh`、および環境変数 `NPM_TOKEN`（npm の publish token）が必要です。

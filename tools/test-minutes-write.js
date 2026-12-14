@@ -43,6 +43,7 @@ const captions = [
   },
 ]
 const state = { dir, status: 'idle' }
+const generatingCalls = []
 const settings = { minutesLanguage: 'auto', minutesModel: 'auto', minutesEffort: 'auto' }
 const client = {
   status: async () => state,
@@ -52,6 +53,10 @@ const client = {
     if (id === meetingId || id === recutId) return { captions, minutes: '' }
     throw new Error(`no such meeting: ${id}`)
   },
+  api: async (path, body) => {
+    if (path === '/minutes/generating') generatingCalls.push(body?.generating === true)
+    return { ok: true }
+  },
 }
 let behaviour = 'supported'
 let verifyCalls = 0
@@ -60,6 +65,7 @@ const llm = {
     if (options.label !== 'minutes-verify') throw new Error('writeDraft must not ask the generator again')
     verifyCalls += 1
     if (behaviour === 'throw') throw new Error('provider unavailable')
+    if (behaviour === 'empty') return { verdicts: [] }
     if (behaviour === 'partial') {
       return {
         verdicts: [
@@ -169,13 +175,29 @@ try {
 
   // A verifier outage is a downgrade, never a green check.
   behaviour = 'throw'
-  const unavailable = await service.writeDraft({ id: meetingId, draft })
-  assert.equal(unavailable.status, 'review')
-  assert.equal(unavailable.counts.verified, 0)
-  const reviewAudit = JSON.parse(readFileSync(join(dir, 'minutes.audit.json'), 'utf8'))
-  assert.equal(reviewAudit.status, 'review')
-  assert.ok(reviewAudit.claims.every(claim => claim.issues.some(issue => issue.code === 'verification-unavailable')))
-  assert.ok(!readFileSync(join(dir, 'minutes.md'), 'utf8').includes('](#'))
+  const mdBeforeOutage = readFileSync(join(dir, 'minutes.md'), 'utf8')
+  const auditBeforeOutage = readFileSync(join(dir, 'minutes.audit.json'), 'utf8')
+  await assert.rejects(
+    service.writeDraft({ id: meetingId, draft }),
+    /verification model was unavailable/,
+    'an unavailable verifier must not write an all-pending draft over verified minutes',
+  )
+  assert.equal(readFileSync(join(dir, 'minutes.md'), 'utf8'), mdBeforeOutage)
+  assert.equal(readFileSync(join(dir, 'minutes.audit.json'), 'utf8'), auditBeforeOutage)
+
+  // A parseable reply with no usable verdicts is also an outage, not a reason
+  // to replace verified minutes with an all-pending document.
+  behaviour = 'empty'
+  await assert.rejects(service.writeDraft({ id: meetingId, draft }), /no usable verdicts/)
+  assert.equal(readFileSync(join(dir, 'minutes.md'), 'utf8'), mdBeforeOutage)
+  assert.equal(readFileSync(join(dir, 'minutes.audit.json'), 'utf8'), auditBeforeOutage)
+
+  // The tool write publishes the same generating flag as the page button for the
+  // whole verification wait, and clears it on success and on failure.
+  const supportedCalls = generatingCalls.filter(value => value).length
+  assert.ok(supportedCalls >= 2, 'verified tool writes mark and clear minutesGenerating')
+  assert.equal(generatingCalls.at(-1), false, 'a failed verifier still clears minutesGenerating')
+  assert.equal(generatingCalls.filter(value => value).length, generatingCalls.length / 2)
 
   // A bad target or an empty draft writes nothing.
   const before = readFileSync(join(dir, 'minutes.md'), 'utf8')

@@ -172,6 +172,13 @@ window.__ModuleLoader__.load({
         remoteMeetingHint:
           '开启后电脑输出单独记为远程轨，与麦克风分别识别、分别区分说话人；建议戴耳机。下一场会议生效。',
         remoteMeetingOn: '远程会议 · 双轨',
+        remoteAudioStarting: '正在准备系统声音采集…首次使用需要允许「音频录制」。',
+        remoteAudioReady: '系统声音采集已就绪',
+        remoteAudioUnavailable: '此系统不支持系统声音采集（需要 macOS 14.2 或更高版本）。',
+        remoteAudioMissing: '系统声音采集组件缺失或不可用。',
+        remoteAudioFailed: '系统声音采集不可用：{reason}。请检查「系统设置 → 隐私与安全性 → 音频录制」，然后重试。',
+        remoteAudioRetry: '重试系统声音',
+        remoteAudioFallback: '系统声音未接入 · 本场仅麦克风',
         audioMic: '麦克风',
         audioSystem: '系统声音',
         micDeviceLabel: '输入设备',
@@ -402,6 +409,14 @@ window.__ModuleLoader__.load({
         remoteMeetingHint:
           'The computer output is recorded as a separate remote track, transcribed and separated independently from the microphone; headphones recommended. Applies to the next meeting.',
         remoteMeetingOn: 'Remote meeting · two tracks',
+        remoteAudioStarting: 'Preparing system audio capture… the first use asks for Audio Recording permission.',
+        remoteAudioReady: 'System audio capture is ready',
+        remoteAudioUnavailable: 'System audio capture is not available on this OS (macOS 14.2 or later is required).',
+        remoteAudioMissing: 'The system audio capture helper is missing or unavailable.',
+        remoteAudioFailed:
+          'System audio capture is unavailable: {reason}. Check System Settings → Privacy & Security → Audio Recording, then retry.',
+        remoteAudioRetry: 'Retry system audio',
+        remoteAudioFallback: 'System audio not connected · microphone only',
         audioMic: 'Microphone',
         audioSystem: 'System audio',
         micDeviceLabel: 'Input device',
@@ -634,6 +649,14 @@ window.__ModuleLoader__.load({
         remoteMeetingHint:
           'PC の出力音声をリモート用トラックとして別に録音し、マイクとは別々に文字起こし・話者分離します。ヘッドホン推奨。次回の会議から有効です。',
         remoteMeetingOn: 'リモート会議 · 2 トラック',
+        remoteAudioStarting: 'システム音声の取得を準備中… 初回は「音声の録音」の許可が必要です。',
+        remoteAudioReady: 'システム音声の取得準備完了',
+        remoteAudioUnavailable: 'この OS ではシステム音声を取得できません（macOS 14.2 以降が必要です）。',
+        remoteAudioMissing: 'システム音声の取得コンポーネントが見つからないか利用できません。',
+        remoteAudioFailed:
+          'システム音声を取得できません：{reason}。「システム設定 → プライバシーとセキュリティ → 音声の録音」を確認して再試行してください。',
+        remoteAudioRetry: 'システム音声を再試行',
+        remoteAudioFallback: 'システム音声未接続 · 今回はマイクのみ',
         audioMic: 'マイク',
         audioSystem: 'システム音声',
         micDeviceLabel: '入力デバイス',
@@ -1330,8 +1353,14 @@ window.__ModuleLoader__.load({
         // Set by startFallback: the audio element and the document own listeners
         // that the disposer below has to remove again.
         let detachAudio = null
-        // Optional second socket: the system audio of a remote meeting.
-        const remotePort = engineStore.state.remoteMeeting === true ? engineStore.state.remoteAudioPort : null
+        // Optional second socket: the system audio of a remote meeting. Only
+        // connect once the engine reports the helper is actually capturing; a
+        // failed or still-starting helper must fall back to microphone only.
+        const remoteAudioState = engineStore.state.remoteAudio
+        const remoteReady =
+          remoteAudioState == null ? Boolean(engineStore.state.remoteAudioPort) : remoteAudioState.status === 'ready'
+        const remotePort =
+          engineStore.state.remoteMeeting === true && remoteReady ? engineStore.state.remoteAudioPort : null
         let remoteSocket = null
         let remoteTimer = null
 
@@ -1504,14 +1533,18 @@ window.__ModuleLoader__.load({
               // consumed at exactly the microphone's sample rate. No sum or limiter
               // happens here: only the compatibility mix is derived in the engine.
               class CaptureProcessor extends AudioWorkletProcessor {
-                constructor() {
+                constructor(options) {
                   super()
                   this.remote = []
                   this.remoteOffset = 0
                   this.remoteCount = 0
                   this.mixing = false
-                  this.maxRemote = 16000
-                  this.prebuffer = 800
+                  // Frames here are at the AudioContext rate, not always 16 kHz.
+                  // Keep the documented one-second cap and ~50 ms prebuffer at
+                  // whatever rate the graph actually runs at.
+                  const rate = Number(options && options.processorOptions && options.processorOptions.sampleRate) || 16000
+                  this.maxRemote = Math.max(1, Math.round(rate))
+                  this.prebuffer = Math.max(1, Math.round(rate * 0.05))
                   this.port.onmessage = event => {
                     const incoming = event.data
                     if (!incoming) return
@@ -1597,6 +1630,7 @@ window.__ModuleLoader__.load({
               numberOfInputs: 1,
               numberOfOutputs: 1,
               outputChannelCount: [1],
+              processorOptions: { sampleRate: audio.sampleRate },
             })
             node.port.onmessage = event => {
               const message = event.data
@@ -1621,11 +1655,25 @@ window.__ModuleLoader__.load({
           // Feed the worklet the raw computer-output samples. It places them on
           // the microphone's timeline; the engine stores both independently.
           if (remotePort) {
+            const remoteStillReady = () => {
+              const current = engineStore.state
+              if (current.remoteAudioPort !== remotePort) return false
+              return !current.remoteAudio || current.remoteAudio.status === 'ready'
+            }
             const connectRemote = () => {
               if (disposed) return
+              // Keep checking state, but never open a socket to a dead helper.
+              // A successful retry rotates the token and makes it ready again.
+              if (!remoteStillReady()) {
+                remoteTimer = setTimeout(connectRemote, 1500)
+                return
+              }
               let ws
               try {
-                ws = new WebSocket(`ws://127.0.0.1:${remotePort}`)
+                const token = engineStore.state.remoteAudioToken || ''
+                ws = new WebSocket(
+                  `ws://127.0.0.1:${remotePort}/audio${token ? `?token=${encodeURIComponent(token)}` : ''}`,
+                )
               } catch {
                 remoteTimer = setTimeout(connectRemote, 1500)
                 return
@@ -3558,6 +3606,40 @@ window.__ModuleLoader__.load({
       const deviceName = (item, index) => item.label || t('micDeviceFallback', { n: index + 1 })
       const note = text =>
         h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 158, marginTop: -4, marginBottom: 12 } }, text)
+      const systemAudioSupported = !state.support || state.support.systemAudio !== false
+      const remoteAudio = state.remoteAudio || null
+      const remoteStatus = remoteAudio && remoteAudio.status
+      let remoteStatusLine = null
+      if (
+        remoteStatus &&
+        remoteStatus !== 'off' &&
+        (settings.remoteMeeting === true || remoteStatus === 'unavailable')
+      ) {
+        let text
+        if (remoteStatus === 'ready') text = t('remoteAudioReady')
+        else if (remoteStatus === 'starting') text = t('remoteAudioStarting')
+        else if (
+          remoteStatus === 'unavailable' &&
+          state.support &&
+          state.support.platform === 'darwin' &&
+          state.support.systemAudio === false
+        ) {
+          text = t('remoteAudioUnavailable')
+        } else if (remoteStatus === 'unavailable') {
+          text = t('remoteAudioMissing')
+        } else {
+          text = t('remoteAudioFailed', { reason: remoteAudio.reason || 'unknown' })
+        }
+        const color = remoteStatus === 'ready' ? '#4ade80' : remoteStatus === 'starting' ? '#facc15' : '#f87171'
+        remoteStatusLine = h('div', { style: { fontSize: 11, color, marginLeft: 22, marginTop: 4 } }, text)
+      }
+      const retryRemoteAudio = () => {
+        void fetch(`http://127.0.0.1:${PORT}/system-audio/retry`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        }).catch(() => {})
+      }
       return h(
         React.Fragment,
         null,
@@ -3597,24 +3679,33 @@ window.__ModuleLoader__.load({
           ),
         ),
         note(t('micProcessingHint')),
-        state.support && state.support.systemAudio === false
-          ? null
-          : h(
-              React.Fragment,
-              null,
-              section(t('audioSystem')),
-              h(
-                'label',
-                { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
-                h('input', {
-                  type: 'checkbox',
-                  checked: settings.remoteMeeting === true,
-                  onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
-                }),
-                t('remoteMeetingLabel'),
-              ),
-              h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
-            ),
+        section(t('audioSystem')),
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.remoteMeeting === true,
+            onChange: event => void onPatch({ remoteMeeting: event.target.checked }),
+          }),
+          t('remoteMeetingLabel'),
+        ),
+        h('div', { style: { fontSize: 11, color: '#7f8896', marginLeft: 22 } }, t('remoteMeetingHint')),
+        remoteStatusLine,
+        remoteStatus &&
+          (remoteStatus === 'failed' || remoteStatus === 'unavailable') &&
+          systemAudioSupported &&
+          settings.remoteMeeting === true
+          ? h(
+              'button',
+              {
+                type: 'button',
+                onClick: retryRemoteAudio,
+                style: { ...buttonStyle, marginLeft: 22, marginTop: 6 },
+              },
+              t('remoteAudioRetry'),
+            )
+          : null,
       )
     }
 
@@ -5052,8 +5143,20 @@ window.__ModuleLoader__.load({
           }),
         )
       }
-      if (recording && state.remoteAudioPort) {
-        context.push(h('span', { key: 'remote', style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn')))
+      if (recording && state.remoteMeeting === true) {
+        const remote = state.remoteAudio
+        const remoteReady = remote ? remote.status === 'ready' : Boolean(state.remoteAudioPort)
+        // `tracks` is what the engine actually received from this page: if the
+        // helper became ready only after capture began, the meeting is still
+        // microphone-only and must not claim two tracks.
+        const remoteInUse = Array.isArray(state.tracks) && state.tracks.includes('remote')
+        if (remoteReady && remoteInUse) {
+          context.push(h('span', { key: 'remote', style: { fontSize: 12, color: '#38bdf8' } }, t('remoteMeetingOn')))
+        } else if (remote && remote.status !== 'off') {
+          context.push(
+            h('span', { key: 'remote', style: { fontSize: 12, color: '#fbbf24' } }, t('remoteAudioFallback')),
+          )
+        }
       }
       const actions =
         tab === 'transcript' || tab === 'minutes'

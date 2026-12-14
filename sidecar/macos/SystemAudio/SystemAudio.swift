@@ -37,6 +37,23 @@ func writeError(_ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8))
 }
 
+/// Tell the engine whether the helper is starting, ready or failed. The token is
+/// the same per-launch secret the browser must present to `/audio`. Status is
+/// best effort: an unreachable engine does not stop capture, its watchdog handles it.
+func postSidecarStatus(enginePort: Int, token: String, status: String, reason: String? = nil) {
+    guard enginePort > 0, !token.isEmpty, let url = URL(string: "http://127.0.0.1:\(enginePort)/system-audio/status") else { return }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.timeoutInterval = 2
+    var payload: [String: Any] = ["token": token, "status": status]
+    if let reason, !reason.isEmpty { payload["reason"] = String(reason.prefix(300)) }
+    request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+    let semaphore = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: request) { _, _, _ in semaphore.signal() }.resume()
+    _ = semaphore.wait(timeout: .now() + 2.5)
+}
+
 // MARK: - WebSocket hub
 
 /// A loopback-only WebSocket server. Clients are the meeting page; it only sends
@@ -44,12 +61,18 @@ func writeError(_ message: String) {
 /// that the connection went away.
 final class WebSocketHub {
     private let port: UInt16
+    private let token: String
+    private let onReady: () -> Void
+    private let onFailure: (String) -> Void
     private let queue = DispatchQueue(label: "dsh-meeting.systemaudio.ws")
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: NWConnection] = [:]
 
-    init(port: UInt16) {
+    init(port: UInt16, token: String, onReady: @escaping () -> Void, onFailure: @escaping (String) -> Void) {
         self.port = port
+        self.token = token
+        self.onReady = onReady
+        self.onFailure = onFailure
     }
 
     func start() {
@@ -59,10 +82,25 @@ final class WebSocketHub {
     }
 
     private func startAttempt(deadline: Date) {
+        guard let endpointPort = NWEndpoint.Port(rawValue: port) else {
+            let message = "invalid listen port \(port)"
+            writeError("system audio: \(message)")
+            onFailure(message)
+            exit(3)
+        }
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
-        guard let endpointPort = NWEndpoint.Port(rawValue: port), let next = try? NWListener(using: parameters, on: endpointPort) else {
-            writeError("system audio: invalid listen port \(port)")
+        // NWListener(using:on:) listens on every interface. Pin the local endpoint
+        // to IPv4 loopback so no LAN peer can reach the audio port at all; the
+        // token and Origin/Host checks in `upgrade` are defence in depth.
+        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(
+            host: NWEndpoint.Host("127.0.0.1"),
+            port: endpointPort
+        )
+        guard let next = try? NWListener(using: parameters) else {
+            let message = "cannot create loopback listener on 127.0.0.1:\(port)"
+            writeError("system audio: \(message)")
+            onFailure(message)
             exit(3)
         }
         listener = next
@@ -74,6 +112,7 @@ final class WebSocketHub {
             switch state {
             case .ready:
                 writeError("system audio: listening on 127.0.0.1:\(self.port)")
+                self.onReady()
             case .failed(let error):
                 next.cancel()
                 if self.listener === next { self.listener = nil }
@@ -83,7 +122,9 @@ final class WebSocketHub {
                         self.startAttempt(deadline: deadline)
                     }
                 } else {
-                    writeError("system audio: cannot listen on 127.0.0.1:\(self.port): \(error)")
+                    let message = "cannot listen on 127.0.0.1:\(self.port): \(error)"
+                    writeError("system audio: \(message)")
+                    self.onFailure(message)
                     exit(3)
                 }
             default:
@@ -129,9 +170,67 @@ final class WebSocketHub {
         return nil
     }
 
-    private func upgrade(_ connection: NWConnection, request: String) {
-        guard let key = headerValue("Sec-WebSocket-Key", in: request) else {
+    /// Length-independent equality over the token bytes.
+    private func secureEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        guard !a.isEmpty, a.count == b.count else { return false }
+        var difference: UInt8 = 0
+        for index in a.indices { difference |= a[index] ^ b[index] }
+        return difference == 0
+    }
+
+    /// The page origins the engine itself accepts: the desktop app scheme and
+    /// loopback dev servers. A LAN web page never has one of these origins.
+    private func allowedOrigin(_ origin: String) -> Bool {
+        if origin.hasPrefix("dsh-app://") { return true }
+        let pattern = #"^https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d+$"#
+        return origin.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private func reject(_ connection: NWConnection, _ status: String) {
+        let response = "HTTP/1.1 \(status)\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
             connection.cancel()
+        })
+    }
+
+    private func upgrade(_ connection: NWConnection, request: String) {
+        // The handshake is a browser WebSocket upgrade to /audio with the
+        // per-launch token. A bare Sec-WebSocket-Key from another local process
+        // (or a page with a foreign Origin) must not receive system audio.
+        let lines = request.components(separatedBy: "\r\n")
+        let requestLine = lines.first ?? ""
+        let parts = requestLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false)
+        guard
+            parts.count == 3,
+            parts[0] == "GET",
+            parts[2].hasPrefix("HTTP/1.1"),
+            let components = URLComponents(string: "http://127.0.0.1" + String(parts[1])),
+            components.path == "/audio"
+        else {
+            reject(connection, "404 Not Found")
+            return
+        }
+        let supplied = components.queryItems?.first(where: { $0.name == "token" })?.value ?? ""
+        guard secureEquals(supplied, token) else {
+            reject(connection, "401 Unauthorized")
+            return
+        }
+        let host = headerValue("Host", in: request)?.lowercased() ?? ""
+        guard host == "127.0.0.1:\(port)" || host == "localhost:\(port)" else {
+            reject(connection, "403 Forbidden")
+            return
+        }
+        guard let origin = headerValue("Origin", in: request), allowedOrigin(origin) else {
+            reject(connection, "403 Forbidden")
+            return
+        }
+        guard
+            headerValue("Upgrade", in: request)?.lowercased() == "websocket",
+            let key = headerValue("Sec-WebSocket-Key", in: request)
+        else {
+            reject(connection, "400 Bad Request")
             return
         }
         let magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -337,49 +436,43 @@ final class SystemTapCapture {
 
 // MARK: - Watchdog
 
-/// The engine may be killed without a chance to stop its helpers. Poll /state:
-/// when the engine stops answering, or the meeting is no longer recording, exit
-/// so the fixed WebSocket port is free for the next engine/meeting.
+/// The engine may be killed without a chance to stop its helpers. Poll /health:
+/// when the engine stops answering, exit so the fixed WebSocket port is free
+/// for the next engine. The helper is kept warm while the setting is enabled so
+/// a meeting can start on two tracks without waiting for a cold start.
 func startWatchdog(enginePort: Int) {
     guard enginePort > 0 else { return }
     DispatchQueue.global(qos: .utility).async {
         var misses = 0
-        var idleCount = 0
         while true {
-            usleep(1_000_000)
+            // The engine blocks its event loop while it loads speech models, so
+            // tolerate a long gap before assuming it is gone. /health is a tiny
+            // response; /state builds the whole page snapshot.
+            usleep(2_000_000)
             let semaphore = DispatchSemaphore(value: 0)
             var healthy = false
-            var recording = false
-            if let url = URL(string: "http://127.0.0.1:\(enginePort)/state") {
+            if let url = URL(string: "http://127.0.0.1:\(enginePort)/health") {
                 var request = URLRequest(url: url)
-                request.timeoutInterval = 0.8
+                request.timeoutInterval = 2.0
                 URLSession.shared.dataTask(with: request) { data, _, _ in
                     if
                         let data,
                         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                        let status = object["status"] as? String
+                        (object["ok"] as? Bool) == true
                     {
                         healthy = true
-                        recording = status == "recording"
                     }
                     semaphore.signal()
                 }.resume()
             } else {
                 semaphore.signal()
             }
-            _ = semaphore.wait(timeout: .now() + 1.2)
+            _ = semaphore.wait(timeout: .now() + 2.5)
             if !healthy {
                 misses += 1
-                idleCount = 0
                 if misses >= 5 { exit(0) }
             } else {
                 misses = 0
-                if recording {
-                    idleCount = 0
-                } else {
-                    idleCount += 1
-                    if idleCount >= 2 { exit(0) }
-                }
             }
         }
     }
@@ -391,6 +484,7 @@ struct Options {
     var port = 41_872
     var enginePort = 0
     var pidFile: String?
+    var token = ""
 }
 
 func parseOptions() -> Options {
@@ -408,6 +502,9 @@ func parseOptions() -> Options {
         case "--pid-file":
             if index + 1 < args.count { options.pidFile = args[index + 1] }
             index += 1
+        case "--token":
+            if index + 1 < args.count { options.token = args[index + 1] }
+            index += 1
         default:
             break
         }
@@ -424,11 +521,25 @@ enum SystemAudioMain {
             writeError("system audio: invalid --port \(options.port)")
             exit(2)
         }
+        guard !options.token.isEmpty else {
+            writeError("system audio: --token is required")
+            exit(2)
+        }
         if let pidFile = options.pidFile {
             try? "\(getpid())\n".write(toFile: pidFile, atomically: true, encoding: .utf8)
         }
+        let token = options.token
+        let enginePort = options.enginePort
+        postSidecarStatus(enginePort: enginePort, token: token, status: "starting")
 
-        let hub = WebSocketHub(port: listenPort)
+        let hub = WebSocketHub(
+            port: listenPort,
+            token: token,
+            onReady: { postSidecarStatus(enginePort: enginePort, token: token, status: "ready") },
+            onFailure: { message in
+                postSidecarStatus(enginePort: enginePort, token: token, status: "failed", reason: message)
+            }
+        )
         let capture = SystemTapCapture { data in
             hub.broadcast(data)
         }
@@ -436,6 +547,7 @@ enum SystemAudioMain {
             try capture.start()
         } catch {
             writeError("system audio: \(error)")
+            postSidecarStatus(enginePort: enginePort, token: token, status: "failed", reason: "\(error)")
             exit(1)
         }
         hub.start()

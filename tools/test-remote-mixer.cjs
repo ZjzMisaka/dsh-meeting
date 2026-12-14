@@ -17,7 +17,8 @@ if (!match) throw new Error('worklet code not found in client.js')
 
 let outputs = []
 class MockProcessor {
-  constructor() {
+  constructor(options) {
+    this.options = options
     this.port = { postMessage: message => outputs.push(message), onmessage: null }
   }
 }
@@ -50,6 +51,22 @@ processor.port.onmessage({ data: { pcmFloat: new Float32Array(800).fill(0.3) } }
 processor.process([[micFrame(0.5)]])
 if (Math.abs(outputs[0].remote[0] - 0.3) > 1e-6) throw new Error('float remote path mismatch: ' + outputs[0].remote[0])
 console.log('Float32 remote path ok')
+
+// The worklet runs at the AudioContext rate. At 48 kHz the same one-second cap
+// and 50 ms prebuffer must be 48000/2400 frames, not the 16 kHz constants.
+outputs = []
+processor = new Registered({ processorOptions: { sampleRate: 48000 } })
+if (processor.maxRemote !== 48000 || processor.prebuffer !== 2400)
+  throw new Error('48 kHz thresholds not scaled: ' + processor.maxRemote + '/' + processor.prebuffer)
+for (let i = 0; i < 150; i++) processor.port.onmessage({ data: { pcm: pcmChunk(320, 16384) } })
+if (outputs.some(item => item.type === 'dropped'))
+  throw new Error('48 kHz queue must hold a full second before dropping')
+processor.port.onmessage({ data: { pcm: pcmChunk(320, 8192) } })
+const dropped48 = outputs.filter(item => item.type === 'dropped').reduce((sum, item) => sum + item.samples, 0)
+if (dropped48 !== 45920) throw new Error('48 kHz overflow drop mismatch: ' + dropped48)
+if (processor.remoteCount - processor.remoteOffset !== 2400)
+  throw new Error('48 kHz overflow should resync to its 50 ms prebuffer')
+console.log('48 kHz worklet thresholds scale with the graph rate ok')
 
 // 2. A 50 ms prebuffer keeps the remote channel silent, then starts it at the
 //    same worklet instant as the microphone. No sum, no limiter: 8192/32768.

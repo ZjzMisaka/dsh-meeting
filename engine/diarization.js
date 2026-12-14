@@ -50,6 +50,41 @@ export function applySpeakerNames(dir, captions) {
   }
 }
 
+/**
+ * Carry saved names across a fresh clustering pass only where the old and new
+ * label partitions are still in one-to-one correspondence over the same
+ * captions. Copying by number alone attaches "whoever is speaker 1 now" to a
+ * name that belonged to a different cluster before the rerun.
+ *
+ * @param {string} dir
+ * @param {Map<string, string|null>} previousKeys caption id -> key before the rerun
+ * @param {Array<object>} captions captions carrying their new labels
+ */
+function carrySpeakerNamesAcrossRerun(dir, previousKeys, captions) {
+  const names = loadSpeakerNames(dir)
+  const oldToNew = new Map()
+  const newToOld = new Map()
+  const add = (map, key, value) => {
+    if (!map.has(key)) map.set(key, new Set())
+    map.get(key).add(value)
+  }
+  for (const caption of captions) {
+    const oldKey = previousKeys.get(String(caption.id))
+    const newKey = captionSpeakerKey(caption)
+    if (!oldKey || !newKey) continue
+    add(oldToNew, oldKey, newKey)
+    add(newToOld, newKey, oldKey)
+  }
+  const next = {}
+  for (const [newKey, oldKeys] of newToOld) {
+    if (oldKeys.size !== 1) continue
+    const oldKey = oldKeys.values().next().value
+    if (oldToNew.get(oldKey)?.size !== 1) continue
+    if (names[oldKey]) next[newKey] = names[oldKey]
+  }
+  saveSpeakerNames(dir, next)
+}
+
 /** Speech seconds per speaker, grouped by source as well as local number. */
 export function speakerGroups(captions) {
   const totals = new Map()
@@ -205,6 +240,7 @@ export function createDiarization(runtime) {
   service.startTracked = async (dir, captions, sources) => {
     const { state, settings } = runtime
     const started = Date.now()
+    const previousKeys = new Map(captions.map(caption => [String(caption.id), captionSpeakerKey(caption)]))
     const tracks = {}
     const assignments = new Map()
     const totalCaptions = Math.max(1, captions.length)
@@ -319,6 +355,7 @@ export function createDiarization(runtime) {
       caption.speaker = chosen.speaker
       caption.speakerConfidence = Number(chosen.confidence.toFixed(2))
     }
+    carrySpeakerNamesAcrossRerun(dir, previousKeys, captions)
     applySpeakerNames(dir, captions)
     const groups = speakerGroups(captions)
     // Recompute groups after applying assignments; preview groups above were
@@ -350,6 +387,7 @@ export function createDiarization(runtime) {
     if (!diarizationAvailable(runtime.models)) return { error: 'models-missing' }
     const captions = service.captionsFor(dir)
     if (!captions.length) return { error: 'no-captions' }
+    const previousKeys = new Map(captions.map(caption => [String(caption.id), captionSpeakerKey(caption)]))
     const sources = meetingTrackIds(dir)
     if (sources.length > 0) {
       const missing = sources.filter(source => !meetingAudioFile(dir, source))
@@ -380,6 +418,7 @@ export function createDiarization(runtime) {
           caption.speaker = 1
           caption.speakerConfidence = 1
         }
+        carrySpeakerNamesAcrossRerun(dir, previousKeys, captions)
         const groups = speakerGroups(captions)
         const quality = {
           silhouette: 0,
@@ -415,6 +454,7 @@ export function createDiarization(runtime) {
           caption.speakerConfidence = Number(assignment.confidence.toFixed(2))
         }
       }
+      carrySpeakerNamesAcrossRerun(dir, previousKeys, captions)
       service.saveResult(dir, captions, result.quality, result.groups)
       console.log(
         `[engine] diarized ${result.quality.units} captions / ${result.quality.speakers} speakers` +
