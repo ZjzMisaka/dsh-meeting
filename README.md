@@ -11,7 +11,7 @@
 | 能力 | 说明 |
 |---|---|
 | 录音 | 麦克风轨与可选的电脑音频轨分别存为 16 kHz 单声道 WAV，共用同一采集时间轴；另写一份兼容用的混音 |
-| 远程会议 | 设置里开启后把电脑输出单独记为远程轨，与麦克风轨分别识别、分别区分说话人；默认关闭 |
+| 远程会议 | 默认开启，可在设置里关闭：把电脑输出单独记为远程轨，与麦克风轨分别识别、分别区分说话人 |
 | 实时字幕 | Silero VAD 分段 + SenseVoice-Small，中文 / 日语 / 英语 / 粤语 / 韩语，CPU 上延迟约 0.8–1.5 秒 |
 | 浮窗字幕 | 独立窗口，透明、置顶、点击穿透；滚动显示最近三句，可同时显示多条译文 |
 | 多语翻译 | 每条字幕一次模型调用，中 / 日 / EN 可多选，译文按语言分行标注；自动补翻译只在会议刚结束的 30 分钟内进行，之后用转写页的 **重新翻译** 整场重做（可换成思考模型），失败条目可重试 |
@@ -89,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 - macOS 12 及以上可运行麦克风会议与浮窗；「远程会议」的系统声音采集需要 macOS 14.2 及以上（使用 Core Audio tap，系统要求授予「音频录制」权限）。
 - Windows 与 macOS 各用自己的原生侧车：Windows 沿用 WPF 的 `.exe`；macOS 使用 `sidecar/macos/` 下的 `MeetingOverlay.app`（AppKit 浮窗）与 `SystemAudio.app`（Core Audio 系统声音），协议与 Windows 版本相同。
-- 第一次开启「远程会议」时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝或未授权时该功能不可用；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开。麦克风权限由 DSH 桌面端申请。
+- 第一次录制远程轨时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝或未授权时该功能不可用；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开。麦克风权限由 DSH 桌面端申请。
 - macOS 上 Whisper 精修暂未提供，设置里不会显示它的下载项；「生成精切」只在 Apple Silicon 上可用（`onnxruntime-node` 没有 darwin/x64 构建）。其余实时字幕、翻译、说话人分离、纪要可用。
 - 没有付费 Apple Developer 账号时，发布包里的 macOS 侧车是 **ad-hoc 签名**（`codesign --sign -`）。npm/pnpm 安装通常不会给文件打 quarantine，插件可能直接运行；若 macOS 仍提示无法验证开发者或阻止打开，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起；更早版本可右键 `.app` → 打开），或对 `sidecar/macos/MeetingOverlay.app` 与 `sidecar/macos/SystemAudio.app` 执行 `xattr -dr com.apple.quarantine <路径>` 后重试。
 - ad-hoc 签名随构建变化：升级插件后麦克风/系统音频权限可能需要重新授权；也无法公证，不会显示已验证开发者。
@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `retranslateModel` | `auto` | 重新翻译使用的模型，可与实时翻译不同 |
 | `retranslateEffort` | `auto` | 重新翻译的思考档位：`auto` / `off` / `low` / `high` / `max`；默认跟随模型 |
 | `retranslateBudget` | `8000` | 单次重新翻译请求的预估输出 token 上限（500–32000）；越大一次翻的行越多，回复被截断时会自动拆小重试 |
-| `remoteMeeting` | `false` | 远程会议：把电脑输出单独记为远程轨，与麦克风分别识别和分离；需要 sidecar，建议戴耳机，下一场会议生效 |
+| `remoteMeeting` | `true` | 远程会议：把电脑输出单独记为远程轨，与麦克风分别识别和分离；需要 sidecar，建议戴耳机，下一场会议生效 |
 | `micProcessing` | `clean` | 麦克风处理：`clean` 只关闭降噪；`raw` 不做处理；`call` 全部开启 |
 | `micDeviceId` | 空 | 输入设备 ID；空为系统默认。在「设置 → 音频」里选择 |
 | `autoMinutes` | `true` | 会后自动生成纪要 |

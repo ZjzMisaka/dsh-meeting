@@ -13,6 +13,7 @@ import { DEFAULT_SETTINGS, applySettingsPatch, loadSettings, normalizeMicDeviceI
 
 assert.equal(DEFAULT_SETTINGS.micProcessing, 'clean', 'the default must not enable the noise suppressor')
 assert.equal(DEFAULT_SETTINGS.micDeviceId, '', 'the default must follow the system device')
+assert.equal(DEFAULT_SETTINGS.remoteMeeting, true, 'a fresh install enables remote meeting by default')
 
 const settings = { ...DEFAULT_SETTINGS }
 applySettingsPatch(settings, { micProcessing: 'raw', micDeviceId: 'device-id' })
@@ -37,6 +38,16 @@ writeFileSync(path, JSON.stringify({ micProcessing: 7, micDeviceId: { nested: tr
 const junk = loadSettings(path)
 assert.equal(junk.micProcessing, 'clean', 'junk in settings.json falls back to clean')
 assert.equal(junk.micDeviceId, '', 'junk in settings.json falls back to the default')
+
+const remotePath = join(mkdtempSync(join(tmpdir(), 'dsh-meeting-remote-settings-')), 'settings.json')
+assert.equal(loadSettings(remotePath).remoteMeeting, true, 'a missing settings file keeps the new-install default')
+writeFileSync(remotePath, JSON.stringify({ remoteMeeting: false }))
+assert.equal(loadSettings(remotePath).remoteMeeting, false, 'an existing opt-out survives the default change')
+const optedOut = { ...DEFAULT_SETTINGS }
+applySettingsPatch(optedOut, { remoteMeeting: false })
+assert.equal(optedOut.remoteMeeting, false, 'remote meeting can be turned off')
+applySettingsPatch(optedOut, { remoteMeeting: true })
+assert.equal(optedOut.remoteMeeting, true, 'remote meeting can be turned back on')
 
 assert.equal(normalizeMicDeviceId('x'.repeat(300)).length, 256, 'a huge device id is truncated')
 

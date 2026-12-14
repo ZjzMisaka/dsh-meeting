@@ -66,6 +66,12 @@ try {
 
   const state = await request('/state')
   check('GET /state answers 200', state.status === 200, `status=${state.status}`)
+  const freshState = JSON.parse(state.body)
+  check(
+    'a fresh install has remote meeting enabled',
+    freshState.remoteMeeting === true,
+    `remoteMeeting=${freshState.remoteMeeting}`,
+  )
 
   // ——— a re-cut is one child directory, not a second history entry ———
   const originalId = '20260101-000000'

@@ -36,7 +36,9 @@ export const DEFAULT_SETTINGS = {
   retranslateModel: 'auto',
   retranslateEffort: 'auto',
   retranslateBudget: 8000,
-  remoteMeeting: false,
+  // New installs capture the computer output as well as the microphone. A saved
+  // choice (including an explicit false) still overrides this default.
+  remoteMeeting: true,
   // The browser's own voice processing is tuned for calls, not for recognition: its
   // noise suppressor gates quiet audio to digital silence. The default keeps the echo
   // canceller and the automatic gain (which still feeds the engine's level gate) and

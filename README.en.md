@@ -11,7 +11,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Capability | Details |
 |---|---|
 | Recording | The microphone and optional computer-output tracks are saved as separate 16 kHz mono WAVs on one capture timeline, plus a compatibility mix |
-| Remote meeting | Records the computer output as its own remote track when enabled in Settings; transcribed and speaker-separated independently from the microphone; off by default |
+| Remote meeting | On by default and can be turned off in Settings; records the computer output as its own remote track, transcribed and speaker-separated independently from the microphone |
 | Live captions | Silero VAD + SenseVoice-Small for Chinese / Japanese / English / Cantonese / Korean, about 0.8–1.5 s behind on CPU |
 | Floating overlay | A separate window: transparent, always on top, click-through; the last three captions, with one translated line per target |
 | Translation | One model call per caption, multiple targets (zh / ja / en), each translation tagged by language; gaps are filled automatically only within 30 minutes of the meeting ending, and **Retranslate** redoes the whole meeting with its own (optionally thinking) model; failures can be retried |
@@ -88,7 +88,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 ### macOS
 
 - macOS 12 or later runs microphone meetings and the caption overlay. Remote meeting (system audio) needs macOS 14.2 or later, where it uses a Core Audio tap and asks for the Audio Recording permission.
-- Windows keeps its WPF `.exe` sidecars; macOS uses the signed AppKit `MeetingOverlay.app` and Core Audio `SystemAudio.app` under `sidecar/macos/`, with the same protocol and arguments. The first time Remote meeting is enabled, macOS asks for `DSH Meeting System Audio` to record audio; if it was denied, re-enable it in System Settings → Privacy & Security → Audio Recording.
+- Windows keeps its WPF `.exe` sidecars; macOS uses the signed AppKit `MeetingOverlay.app` and Core Audio `SystemAudio.app` under `sidecar/macos/`, with the same protocol and arguments. The first time a remote track is recorded, macOS asks for `DSH Meeting System Audio` to record audio; if it was denied, re-enable it in System Settings → Privacy & Security → Audio Recording.
 - Whisper refinement is not offered on macOS yet (its download row is hidden). Re-cut is available on Apple Silicon only, because `onnxruntime-node` has no darwin/x64 binding.
 - Without a paid Apple Developer account the published macOS sidecars are **ad-hoc signed** (`codesign --sign -`). npm/pnpm installs usually carry no quarantine attribute, so the plugin may run directly; if macOS still warns or blocks it, open System Settings → Privacy & Security → Open Anyway (macOS 15 and later; on older versions right-click the `.app` → Open), or run `xattr -dr com.apple.quarantine <path>` on `sidecar/macos/MeetingOverlay.app` and `sidecar/macos/SystemAudio.app` and try again.
 - Ad-hoc signing identity changes with every build: after a plugin upgrade the microphone/system-audio permissions may need to be granted again, and the apps cannot be notarized.
@@ -127,7 +127,7 @@ Stored in `settings.json` next to the models; the page controls write to it.
 | `retranslateModel` | `auto` | Model for retranslation, independent of live translation |
 | `retranslateEffort` | `auto` | Reasoning level for retranslation: `auto` follows the model |
 | `retranslateBudget` | `8000` | Estimated output tokens per retranslation request (500-32000); bigger means more lines at once, and a truncated reply is split and retried |
-| `remoteMeeting` | `false` | Remote meeting: record the computer output as a separate remote track, transcribed and separated independently from the microphone; needs the sidecar, headphones recommended, applies to the next meeting |
+| `remoteMeeting` | `true` | Remote meeting: record the computer output as a separate remote track, transcribed and separated independently from the microphone; needs the sidecar, headphones recommended, applies to the next meeting |
 | `micProcessing` | `clean` | Microphone processing: `clean` turns only noise suppression off; `raw` applies nothing; `call` turns everything on |
 | `micDeviceId` | empty | Input device id; empty is the system default. Chosen in Settings → Audio |
 | `autoMinutes` | `true` | Generate minutes after the meeting |

@@ -11,7 +11,7 @@
 | 機能 | 内容 |
 |---|---|
 | 録音 | マイクトラックと任意の PC 音声トラックを別々の 16 kHz モノラル WAV として、同じ取り込み時間軸に保存。互換用のミックスも書き出します |
-| リモート会議 | 設定でオンにすると PC の出力音声を独立したリモートトラックとして保存し、マイクとは別々に文字起こし・話者分離します。既定はオフ |
+| リモート会議 | 既定でオン（設定でオフにできます）。PC の出力音声を独立したリモートトラックとして保存し、マイクとは別々に文字起こし・話者分離します |
 | リアルタイム字幕 | Silero VAD + SenseVoice-Small。中 / 日 / 英 / 広東語 / 韓国語、CPU で遅延 0.8–1.5 秒ほど |
 | フローティング字幕 | 独立ウィンドウ。透明・最前面・クリック透過で直近 3 行を表示し、訳文を言語ごとに並べる |
 | 翻訳 | 字幕 1 件につき 1 回のモデル呼び出し。中 / 日 / EN を複数選択でき、訳文には言語タグが付く。自動の補完は会議終了後 30 分以内だけで、その後は文字起こしタブの **再翻訳** で会議全体をやり直せます（思考モデルも可）。失敗した行は再試行できます |
@@ -88,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 ### macOS
 
 - macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。
-- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めて「リモート会議」を有効にすると、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否した場合は「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効に戻してください。
+- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否した場合は「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効に戻してください。
 - macOS では Whisper 精修はまだ提供しません（設定のダウンロード行も表示されません）。再分割は `onnxruntime-node` に darwin/x64 版がないため Apple Silicon のみです。
 - 有料の Apple Developer アカウントがない場合、配布される macOS サイドカーは **ad-hoc 署名**（`codesign --sign -`）です。npm/pnpm でのインストールには通常 quarantine 属性が付かないためそのまま動くことがあります。macOS が開発元を確認できないと警告・ブロックした場合は「システム設定 → プライバシーとセキュリティ → このまま開く」（macOS 15 以降。それ以前は `.app` を右クリック → 開く）を選ぶか、`sidecar/macos/MeetingOverlay.app` と `sidecar/macos/SystemAudio.app` に `xattr -dr com.apple.quarantine <パス>` を実行してから再試行してください。
 - ad-hoc 署名はビルドごとに変わるため、プラグイン更新後はマイク／システム音声の許可を再取得する必要があります。公証もできません。
@@ -127,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 | `retranslateModel` | `auto` | 再翻訳のモデル。リアルタイム翻訳とは別に指定できます |
 | `retranslateEffort` | `auto` | 再翻訳の思考段階：`auto` はモデル準拠 |
 | `retranslateBudget` | `8000` | 再翻訳 1 リクエストの推定出力トークン上限（500–32000）。大きいほど一度に多く翻訳し、切り捨てられた場合は自動で分割して再試行します |
-| `remoteMeeting` | `false` | リモート会議：PC の出力音声を独立したリモートトラックに録音し、マイクとは別々に文字起こし・話者分離する。sidecar が必要、ヘッドホン推奨、次回の会議から有効 |
+| `remoteMeeting` | `true` | リモート会議：PC の出力音声を独立したリモートトラックに録音し、マイクとは別々に文字起こし・話者分離する。sidecar が必要、ヘッドホン推奨、次回の会議から有効 |
 | `micProcessing` | `clean` | マイク処理：`clean` はノイズ抑制のみオフ、`raw` は処理なし、`call` はすべて有効 |
 | `micDeviceId` | 空 | 入力デバイス ID。空はシステム既定。「設定 → 音声」で選択 |
 | `autoMinutes` | `true` | 会議後に議事録を自動生成 |
