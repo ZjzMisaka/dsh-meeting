@@ -442,7 +442,9 @@ if (-not $published) {
 # the artifacts, not by the publish command's exit code, and give the
 # registry time to settle before calling it a failure.
 $registryOk = $false
-for ($i = 1; $i -le 12; $i++) {
+# npm's tarball CDN answers 404 to HEAD even after the tarball is downloadable;
+# verify with a normal GET (the package tarball is about 1 MB).
+for ($i = 1; $i -le 30; $i++) {
   try {
     $metaParams = @{ Uri = $registryUrl; UseBasicParsing = $true; TimeoutSec = 30 }
     if ($ProxyUrl) { $metaParams.Proxy = $ProxyUrl }
@@ -457,10 +459,10 @@ for ($i = 1; $i -le 12; $i++) {
       }
     } else {
       $tarballUrl = $meta.versions.$Version.dist.tarball
-      $headParams = @{ Uri = $tarballUrl; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }
-      if ($ProxyUrl) { $headParams.Proxy = $ProxyUrl }
-      $head = Invoke-WebRequest @headParams
-      if ($head.StatusCode -eq 200) {
+      $tarballParams = @{ Uri = $tarballUrl; UseBasicParsing = $true; TimeoutSec = 30 }
+      if ($ProxyUrl) { $tarballParams.Proxy = $ProxyUrl }
+      $tarball = Invoke-WebRequest @tarballParams
+      if ($tarball.StatusCode -eq 200) {
         if ($latest -eq $Version) {
           $registryOk = $true
           Info "npm OK: $pkgName@$Version (latest, tarball reachable)"
@@ -474,7 +476,7 @@ for ($i = 1; $i -le 12; $i++) {
   }
   Start-Sleep -Seconds 8
 }
-if (-not $registryOk) { throw "npm is holding $pkgName@$Version as a staged publish (the account requires 2FA approval for publishes). Open https://www.npmjs.com/package/$pkgName (Staged publishes -> Approve), then rerun with -SkipBump." }
+if (-not $registryOk) { throw "npm has not exposed $pkgName@$Version after waiting. If the account uses staged publishing, approve the version at https://www.npmjs.com/package/$pkgName (Staged publishes -> Approve), then rerun with -SkipBump." }
 
 # 5. Create the release (retry through flaky proxies).
 if (-not $Notes) { $Notes = "Release $tag." }
