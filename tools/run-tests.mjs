@@ -24,6 +24,8 @@ const TOOLS = dirname(fileURLToPath(import.meta.url))
 /** @type {{name: string, file: string, needs?: string[], args?: (fixtures: object) => string[]}[]} */
 const TESTS = [
   { name: 'contracts', file: 'test-contracts.mjs' },
+  { name: 'http-contract', file: 'test-http-contract.mjs' },
+  { name: 'meeting-paths', file: 'test-meeting-paths.mjs' },
   { name: 'docs', file: 'test-docs.mjs' },
   { name: 'runtime-state', file: 'test-runtime-state.mjs' },
   { name: 'translate-state', file: 'test-translate-state.mjs' },

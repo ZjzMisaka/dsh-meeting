@@ -31,6 +31,8 @@ Test locations/roles:
 | File or pattern | Role |
 |---|---|
 | `tools/test-contracts.mjs` | shared constants, file names, platform defaults and single-source invariants |
+| `tools/test-http-contract.mjs` | engine origin/CORS policy, route matching, paging and JSON body limits |
+| `tools/test-meeting-paths.mjs` | meeting-id traversal refusal, re-cut lookup, transcript normalization and target resolution |
 | `tools/test-docs.mjs` | README tone guardrails, release-reference link and local Markdown targets/headings |
 | `tools/test-runtime-state.mjs` | per-runtime state independence, service-owned re-cut/separation state, `/state` field contract, bounded captions and fallback settings |
 | `tools/test-translate-state.mjs` | retry/progress/backfill bookkeeping and manual retranslation job lifecycle without an engine or model |
