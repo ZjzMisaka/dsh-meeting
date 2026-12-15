@@ -114,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ## 设置
 
-保存在模型目录旁的 `settings.json`，页面上的开关与下拉会直接改写它。
+保存在用户数据目录的 `settings.json`（默认 `$DSH_HOME/data/dsh-meeting-plugin/settings.json`），页面上的开关与下拉会直接改写它。文件带有内部格式版本 `settingsVersion`：升级时会按版本顺序迁移旧设置，改写前保留 `settings.json.bak`；无法解析的文件会备份为 `settings.json.corrupt`，再用默认值启动。
 
 | 键 | 默认 | 作用 |
 |---|---|---|
@@ -170,7 +170,22 @@ meetings/<时间戳>/
                          录音与 tracks.json 直接复用父目录
 ```
 
-插件级状态不在会议目录里，默认与 `models/` 同级：`settings.json` 是这台机器的面板设置，`speakers.json` 是跨会议的名字簿（只存名字，不存声纹），`ort/` 是精切用的 ONNX Runtime（下载精切组件时解压到这里）。想放到别处时，把环境变量 `DSH_MEETING_DATA` 指向目标目录，引擎会以 `--data` 使用它。
+插件目录只放代码和随包发布的可执行文件，升级会整体替换，所以历史会议、设置和模型都在 DSH home 下（`$DSH_HOME` 未设置时为 `~/.dsh`），并按用途分到三个目录：
+
+```
+$DSH_HOME/
+  data/dsh-meeting-plugin/
+    meetings/          上面的历史会议目录
+    settings.json      这台机器的面板设置
+    speakers.json      跨会议的名字簿（只存名字，不存声纹）
+  cache/dsh-meeting-plugin/
+    models/            语音识别等模型
+    ort/               精切用的 ONNX Runtime
+  state/dsh-meeting-plugin/
+    logs/              运行日志
+```
+
+可分别用 `DSH_MEETING_DATA`、`DSH_MEETING_CACHE`、`DSH_MEETING_STATE` 覆盖这三个根目录；引擎接收 `--data`、`--models`/`--cache` 与 `--root`。旧版本写在插件目录里的数据，如果新版本第一次启动时旧目录还在且新位置没有对应项，会复制到新位置：不删旧文件，不覆盖已有新数据，并在 data 根写入 `.migrated-from-plugin-dir.json` 防止重复导入。若升级过程已经替换了旧插件目录，旧文件无法从新版本恢复，升级前请先备份旧插件目录里的 `meetings/`、`settings.json`、`speakers.json`（想离线保留模型就一并备份 `models/`）。
 
 ## 精度与限制
 

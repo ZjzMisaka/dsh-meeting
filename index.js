@@ -15,16 +15,14 @@ import { createMinutes } from './host/minutes.js'
 import { createRetranslateLoop } from './host/retranslate-loop.js'
 import { registerTools } from './host/tools.js'
 import { createTranslateLoop } from './host/translate-loop.js'
+import { resolveMeetingPaths } from './lib/paths.js'
+import { migrateLegacyData } from './host/data-migration.js'
 
 export const name = 'dsh-meeting-plugin'
 export const inject = ['tools', 'llm']
 
 const PORT = 41871
 const ROOT = dirname(fileURLToPath(import.meta.url))
-
-// Import-time, as before: the log directory has to exist before the first line is
-// written, and the stale files are pruned on the same pass.
-const logging = createLogging({ logDir: join(ROOT, 'logs') })
 
 /**
  * Wire the meeting bundle into DSH: start and supervise the engine process, run the
@@ -65,14 +63,29 @@ export function apply(ctx) {
       }
     }
   }
+  const resolved = resolveMeetingPaths()
   const paths = {
     root: ROOT,
     enginePath: join(ROOT, 'engine', 'server.js'),
-    models: join(ROOT, 'models'),
-    meetings: join(ROOT, 'meetings'),
+    models: resolved.models,
+    meetings: resolved.meetings,
+    // User data, re-downloadable cache and disposable logs never live inside
+    // the plugin directory: the next install replaces that directory.
+    dataRoot: resolved.dataRoot,
+    cacheRoot: resolved.cacheRoot,
+    stateRoot: resolved.stateRoot,
     overlay: sidecars.overlay,
     systemAudio,
   }
+  // Import-time setup used to write logs beside the plugin code. The logger is
+  // now built from the state directory once per apply; its directory has to
+  // exist before the first line is written.
+  const logging = createLogging({ logDir: resolved.logs })
+  mkdirSync(paths.dataRoot, { recursive: true })
+  mkdirSync(paths.cacheRoot, { recursive: true })
+  // Copy before creating the destination directories: a pre-created empty
+  // meetings/ directory must not hide the legacy one from the migration.
+  migrateLegacyData({ root: ROOT, paths, legacyDataRoot: resolved.dataRoot, log: logging.log })
   mkdirSync(paths.meetings, { recursive: true })
 
   /** Set by every disposer; read by every loop before it re-arms anything. */

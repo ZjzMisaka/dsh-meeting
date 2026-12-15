@@ -38,11 +38,11 @@ export function modelStatus(models) {
 }
 
 /**
- * @param {{models: string, dataRoot: string,
+ * @param {{models: string, cacheRoot: string,
  *          want: {core?: boolean, diarization?: boolean, whisper?: boolean, segmentation?: boolean},
  *          onProgress?: (progress: {label: string, received: number, total: number}) => void}} options
  */
-export async function downloadModels({ models, dataRoot, want, onProgress = () => {} }) {
+export async function downloadModels({ models, cacheRoot, want, onProgress = () => {} }) {
   const files = []
 
   if (want.core) {
@@ -88,7 +88,7 @@ export async function downloadModels({ models, dataRoot, want, onProgress = () =
 
   // The re-cut cannot run without a generic ONNX runtime, and that runtime is not an
   // install-time dependency; it arrives with the segmentation model.
-  if (want.segmentation) await installOrt({ dataRoot, onProgress })
+  if (want.segmentation) await installOrt({ cacheRoot, onProgress })
 
   return modelStatus(models)
 }

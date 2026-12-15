@@ -25,7 +25,7 @@ export const modelRoutes = [
           diarization: want.diarization === true && !installed.diarization,
           whisper: want.whisper === true && whisperSupported() && !installed.whisper,
           segmentation:
-            want.segmentation === true && recutSupported() && (!installed.segmentation || !ortInstalled(ctx.dataRoot)),
+            want.segmentation === true && recutSupported() && (!installed.segmentation || !ortInstalled(ctx.cacheRoot)),
         }
         if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) {
           return sendJson(req, res, 400, { error: 'nothing-to-download' })
@@ -34,7 +34,7 @@ export const modelRoutes = [
         sendJson(req, res, 202, { started: true })
         downloadModels({
           models: ctx.models,
-          dataRoot: ctx.dataRoot,
+          cacheRoot: ctx.cacheRoot,
           want: plan,
           onProgress: progress => {
             ctx.state.download = { active: true, ...progress }
@@ -73,7 +73,7 @@ export const modelRoutes = [
 function activateOrt(ctx) {
   ctx.ortWanted = true
   try {
-    loadOrt(ctx.dataRoot)
+    loadOrt(ctx.cacheRoot)
     ctx.ortReady = true
     console.log('[engine] ONNX Runtime ready for the re-cut')
   } catch (error) {

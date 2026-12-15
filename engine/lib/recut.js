@@ -75,11 +75,11 @@ export function speechRegions(models, samples) {
  * per window, so those numbers are not comparable across windows and are
  * deliberately discarded.
  *
- * @param {{models: string, dataRoot: string, samples: Float32Array,
+ * @param {{models: string, cacheRoot: string, samples: Float32Array,
  *          onProgress?: (fraction: number) => void}} options
  */
-export async function findChangePoints({ models, dataRoot, samples, onProgress = () => {} }) {
-  const ort = loadOrt(dataRoot)
+export async function findChangePoints({ models, cacheRoot, samples, onProgress = () => {} }) {
+  const ort = loadOrt(cacheRoot)
   const session = await ort.InferenceSession.create(`${models}/segmentation/model.onnx`, { intraOpNumThreads: 4 })
   const inputName = session.inputNames[0]
   const outputName = session.outputNames[0]

@@ -113,7 +113,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 ## Settings
 
-Stored in `settings.json` next to the models; the page controls write to it.
+Stored in `settings.json` in the user data directory (by default `$DSH_HOME/data/dsh-meeting-plugin/settings.json`); the page controls write to it. The file carries an internal `settingsVersion`: an upgrade migrates older settings in order and keeps `settings.json.bak` first; an unreadable file is kept as `settings.json.corrupt` and the engine starts from defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -169,7 +169,22 @@ meetings/<timestamp>/
                          recordings and tracks.json are reused from the parent
 ```
 
-Plugin-level state is not inside a meeting directory; by default it sits next to `models/`. `settings.json` holds this machine's panel settings, `speakers.json` is the cross-meeting name book (names only, no voiceprints), and `ort/` is the ONNX Runtime the re-cut loads. To keep it elsewhere, point `DSH_MEETING_DATA` at that directory; the engine picks it up as `--data`.
+The plugin directory only holds code and the executables shipped with the bundle; an upgrade replaces it. Meetings, settings and models therefore live under the DSH home (`~/.dsh` when `$DSH_HOME` is unset), split by purpose:
+
+```
+$DSH_HOME/
+  data/dsh-meeting-plugin/
+    meetings/          the meeting directories shown above
+    settings.json      this machine's panel settings
+    speakers.json      the cross-meeting name book (names only, no voiceprints)
+  cache/dsh-meeting-plugin/
+    models/            speech models
+    ort/               the ONNX Runtime the re-cut loads
+  state/dsh-meeting-plugin/
+    logs/              run logs
+```
+
+`DSH_MEETING_DATA`, `DSH_MEETING_CACHE` and `DSH_MEETING_STATE` override those three roots; the engine receives `--data`, `--models`/`--cache` and `--root`. If the old plugin directory still exists on the first start of this version and a destination item is missing, the legacy data is copied over: the old files stay, existing new data is never replaced, and `.migrated-from-plugin-dir.json` in the data root prevents a second import. An upgrade that already replaced the old plugin directory leaves nothing to copy from, so back up `meetings/`, `settings.json` and `speakers.json` from the old plugin directory before upgrading (include `models/` to keep the models offline).
 
 ## Accuracy and limits
 

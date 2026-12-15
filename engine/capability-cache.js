@@ -18,13 +18,13 @@ export const CAPABILITY_TTL_MS = 2000
 
 /**
  * @param {string} models
- * @param {string} dataRoot where the downloaded ONNX runtime lives
+ * @param {string} cacheRoot where the downloaded ONNX runtime lives
  * @param {number} [ttl]
  * @returns {{read: () => {whisper: boolean, diarization: boolean,
  *           models: {core: boolean, diarization: boolean, whisper: boolean, segmentation: boolean}},
  *           invalidate: () => void}}
  */
-export function createCapabilities(models, dataRoot, ttl = CAPABILITY_TTL_MS) {
+export function createCapabilities(models, cacheRoot, ttl = CAPABILITY_TTL_MS) {
   let cached = null
 
   const read = () => {
@@ -38,7 +38,7 @@ export function createCapabilities(models, dataRoot, ttl = CAPABILITY_TTL_MS) {
           diarization: diarizationAvailable(models),
           // The re-cut is only usable once its runtime is here too, so the panel
           // offers the download while either half is missing.
-          models: { ...status, segmentation: status.segmentation && ortInstalled(dataRoot) },
+          models: { ...status, segmentation: status.segmentation && ortInstalled(cacheRoot) },
         },
       }
     }

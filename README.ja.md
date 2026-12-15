@@ -113,7 +113,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ## 設定
 
-モデルフォルダ隣の `settings.json` に保存され、ページの操作がそのまま反映されます。
+ユーザーデータフォルダーの `settings.json`（既定は `$DSH_HOME/data/dsh-meeting-plugin/settings.json`）に保存され、ページの操作がそのまま反映されます。ファイルには内部の形式バージョン `settingsVersion` があり、更新時は古い設定を順に移行してから書き込み、直前の内容を `settings.json.bak` に残します。解析できないファイルは `settings.json.corrupt` として残し、既定値で起動します。
 
 | キー | 既定 | 意味 |
 |---|---|---|
@@ -169,7 +169,22 @@ meetings/<タイムスタンプ>/
                          録音と tracks.json は親ディレクトリを共用
 ```
 
-プラグイン単位の状態は会議ディレクトリの外にあり、既定では `models/` と同じ場所です。`settings.json` はこのマシンのパネル設定、`speakers.json` は会議をまたぐ名前簿（名前のみで声紋は保存しません）、`ort/` は再分割が使う ONNX Runtime です。別の場所に置きたいときは環境変数 `DSH_MEETING_DATA` をそのディレクトリに向けてください。エンジンは `--data` として受け取ります。
+プラグインディレクトリにはコードと同梱の実行ファイルだけを置きます（更新で丸ごと置き換わります）。会議・設定・モデルは DSH home（`$DSH_HOME` 未設定なら `~/.dsh`）の下に用途別に置きます。
+
+```
+$DSH_HOME/
+  data/dsh-meeting-plugin/
+    meetings/          上記の会議ディレクトリ
+    settings.json      このマシンのパネル設定
+    speakers.json      会議をまたぐ名前簿（名前のみで声紋は保存しません）
+  cache/dsh-meeting-plugin/
+    models/            音声認識などのモデル
+    ort/               再分割が使う ONNX Runtime
+  state/dsh-meeting-plugin/
+    logs/              実行ログ
+```
+
+`DSH_MEETING_DATA`・`DSH_MEETING_CACHE`・`DSH_MEETING_STATE` でそれぞれのルートを上書きできます。エンジンには `--data`、`--models`/`--cache`、`--root` を渡します。以前のバージョンがプラグインディレクトリに書いたデータは、このバージョンの初回起動時に旧ディレクトリが残っていて移行先に該当項目が無ければコピーされます。旧ファイルは消さず、新しい場所の既存データも上書きしません。data ルートの `.migrated-from-plugin-dir.json` が再インポートを防ぎます。更新で旧プラグインディレクトリがすでに置き換わっていると復元できないため、更新前に旧プラグインディレクトリの `meetings/`、`settings.json`、`speakers.json` をバックアップしてください（モデルもオフラインで残すなら `models/` も）。
 
 ## 精度と制限
 

@@ -26,8 +26,13 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const work = mkdtempSync(join(tmpdir(), 'dsh-meeting-loop-'))
 const hostDir = join(work, 'host')
-const logsDir = join(hostDir, 'logs')
-mkdirSync(logsDir, { recursive: true })
+const logsDir = join(work, 'state', 'logs')
+mkdirSync(hostDir, { recursive: true })
+// The host resolves its data, cache and state roots from these, never from the
+// directory the copied host code happens to sit in.
+process.env.DSH_MEETING_DATA = work
+process.env.DSH_MEETING_CACHE = join(work, 'cache')
+process.env.DSH_MEETING_STATE = join(work, 'state')
 
 // —— The fake meeting the fake engine serves ——
 const world = {

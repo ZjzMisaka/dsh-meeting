@@ -66,6 +66,7 @@ const findHostModules = () => {
 /**
  * @param {{root: string, enginePath: string, models: string, meetings: string, overlay: string,
  *          systemAudio: string, port: number, writeLog: (line: string) => void,
+ *          dataRoot?: string, cacheRoot?: string,
  *          onSpawn?: (child: import('node:child_process').ChildProcess) => void,
  *          onRestart?: (child: import('node:child_process').ChildProcess) => void}} options
  * @returns {{start: () => void, stop: () => void}}
@@ -75,6 +76,8 @@ export function createEngineProcess({
   enginePath,
   models,
   meetings,
+  dataRoot,
+  cacheRoot,
   overlay,
   systemAudio,
   port,
@@ -89,9 +92,11 @@ export function createEngineProcess({
   let restartTimer = null
   let upTimer = null
   const hostModules = findHostModules()
-  // Where the engine keeps settings.json and the name book. Unset means "beside
-  // the models", which is what every existing install already does.
-  const dataRoot = process.env.DSH_MEETING_DATA || ''
+  // The host always passes the resolved roots. The environment fallbacks keep
+  // direct callers/tests working; an unset data root still leaves the engine's
+  // legacy default ("beside the models") in charge.
+  const dataDir = dataRoot || process.env.DSH_MEETING_DATA || ''
+  const cacheDir = cacheRoot || process.env.DSH_MEETING_CACHE || ''
 
   const launch = restarting => {
     if (restartTimer) {
@@ -124,7 +129,8 @@ export function createEngineProcess({
         existsSync(overlay) ? overlay : '',
         '--system-audio',
         existsSync(systemAudio) ? systemAudio : '',
-        ...(dataRoot ? ['--data', dataRoot] : []),
+        ...(dataDir ? ['--data', dataDir] : []),
+        ...(cacheDir ? ['--cache', cacheDir] : []),
         ...(hostModules ? ['--host-modules', hostModules] : []),
       ],
       {

@@ -27,8 +27,9 @@ if (!meetingDir) {
 
 // onnxruntime has to be loaded before sherpa: whichever of the two bundles its
 // ONNX Runtime first wins, and the other fails to bind in the same process.
-const dataRoot = process.env.DSH_MEETING_DATA || dirname(resolve(models))
-loadOrt(dataRoot)
+// ORT lives in the cache root; `dirname(models)` keeps the old standalone layout working.
+const cacheRoot = process.env.DSH_MEETING_CACHE || dirname(resolve(models))
+loadOrt(cacheRoot)
 
 const meetingId = basename(meetingDir)
 const outDir = join(meetingDir, 'recut')
@@ -49,7 +50,7 @@ console.log(`  speech regions: ${regions.length}`)
 process.stderr.write('  scanning change points ')
 const points = await findChangePoints({
   models,
-  dataRoot,
+  cacheRoot,
   samples,
   onProgress: fraction => {
     if (fraction === 1 || Math.round(fraction * 100) % 20 === 0) process.stderr.write('.')

@@ -10,7 +10,7 @@
 import { DEFAULT_QUEUE_LIMIT, MAX_QUEUE_LIMIT, paginationLimit as pageLimit } from './http.js'
 import {
   applySettingsPatch,
-  loadSettings,
+  loadSettingsForRuntime,
   overlayLineCount,
   saveSettings as writeSettings,
   settingsPath,
@@ -99,6 +99,7 @@ function createState() {
  * @param {string} options.models
  * @param {string} options.root
  * @param {string} options.dataRoot where settings.json and the name book live
+ * @param {string} [options.cacheRoot] where the downloaded ONNX Runtime lives; defaults to dataRoot
  * @param {string} options.token
  * @param {string} options.overlayPath
  * @param {string} options.systemAudioPath
@@ -119,6 +120,10 @@ export function createRuntime(options) {
     // The one spelling of the user-state directory: every non-meeting file the
     // engine writes derives from it, so relocating state is one flag.
     dataRoot: options.dataRoot,
+    // Caches are not user work: the optional ONNX Runtime sits in the cache
+    // root while settings and the name book stay in dataRoot. Standalone engine
+    // callers that only pass --data keep the old layout.
+    cacheRoot: options.cacheRoot ?? options.dataRoot,
     token: options.token,
     language: options.language,
     segmentSeconds: options.segmentSeconds,
@@ -128,7 +133,7 @@ export function createRuntime(options) {
     ortWanted: options.ortWanted === true,
 
     state: createState(),
-    settings: loadSettings(settingsFile),
+    settings: loadSettingsForRuntime(settingsFile),
 
     // Recording handles, replaced as a meeting starts and stops.
     wavWriter: null,
@@ -199,7 +204,7 @@ export function createRuntime(options) {
   runtime.paginationLimit = (url, caps) => pageLimit(url, caps ?? runtime.caps)
 
   // The capability probes `/state` reports, cached so a poll is not six stats.
-  runtime.capabilities = createCapabilities(runtime.models, runtime.dataRoot)
+  runtime.capabilities = createCapabilities(runtime.models, runtime.cacheRoot)
 
   runtime.translate = createTranslate(runtime)
   runtime.sidecars = createSidecars(runtime)

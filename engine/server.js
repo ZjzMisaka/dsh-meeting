@@ -57,6 +57,11 @@ const DATA_ROOT = args.data ?? dirname(MODELS)
 // `--data` may name a directory that does not exist yet; creating it here is what
 // makes the flag work on a fresh path instead of failing on the first save.
 mkdirSync(DATA_ROOT, { recursive: true })
+// The downloaded ONNX Runtime is cache, not user state: `--cache` moves it out
+// of the data directory so clearing the cache never touches settings or names.
+// Unset keeps the pre-split layout for standalone engine callers.
+const CACHE_ROOT = args.cache ?? DATA_ROOT
+mkdirSync(CACHE_ROOT, { recursive: true })
 
 /**
  * sherpa-onnx-node and onnxruntime-node each bundle their own ONNX Runtime, and
@@ -70,9 +75,9 @@ mkdirSync(DATA_ROOT, { recursive: true })
  */
 const ortWanted = segmentationAvailable(MODELS)
 let ortReady = false
-if (ortWanted && ortInstalled(DATA_ROOT)) {
+if (ortWanted && ortInstalled(CACHE_ROOT)) {
   try {
-    loadOrt(DATA_ROOT)
+    loadOrt(CACHE_ROOT)
     ortReady = true
   } catch (error) {
     console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)
@@ -84,6 +89,7 @@ const runtime = createRuntime({
   models: MODELS,
   root: ROOT,
   dataRoot: DATA_ROOT,
+  cacheRoot: CACHE_ROOT,
   token: args.token ?? '',
   overlayPath: args.overlay ?? '',
   systemAudioPath: args['system-audio'] ?? '',
@@ -241,7 +247,7 @@ killStaleSidecars(PORT)
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(
-    `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, data=${DATA_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
+    `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, data=${DATA_ROOT}, cache=${CACHE_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
   )
   // macOS keeps the helper warm while the setting is on (it is opt-in there).
   // Then a meeting starts on two tracks without waiting for a cold helper or a
@@ -283,6 +289,7 @@ function shutdown() {
  *   --root <dir>            meeting directories          [default ./meetings]
  *   --data <dir>            settings.json and speakers.json live here
  *                           [default: the parent of --models]
+ *   --cache <dir>           downloaded ONNX Runtime lives here [default: --data]
  *   --port <n>              loopback port                        [default 41871]
  *   --token <value>         shared secret for /start, /stop, /ingest
  *   --overlay <exe>         caption overlay sidecar to launch

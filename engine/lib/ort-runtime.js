@@ -3,7 +3,7 @@
  *
  * `onnxruntime-node` is deliberately not a dependency: its package runs a postinstall
  * script, and pnpm asks the user to approve every such script before a store install
- * can finish. The runtime is unpacked into the data directory on demand instead, so an
+ * can finish. The runtime is unpacked into the cache directory on demand instead, so an
  * install stays free of build scripts and the download rides on the model button that
  * already exists.
  *
@@ -47,8 +47,8 @@ export function recutSupported(platform = process.platform, arch = process.arch)
 }
 
 /** Where the runtime lives: `<data>/ort/<version>/node_modules/<package>`. */
-export function ortRoot(dataRoot) {
-  return join(dataRoot, 'ort', ORT_VERSION)
+export function ortRoot(cacheRoot) {
+  return join(cacheRoot, 'ort', ORT_VERSION)
 }
 
 /** The native binding the loader in `dist` reads; its presence means a usable install. */
@@ -65,9 +65,9 @@ function bindingPath(root) {
   )
 }
 
-/** @param {string} dataRoot @returns {boolean} */
-export function ortInstalled(dataRoot) {
-  const root = ortRoot(dataRoot)
+/** @param {string} cacheRoot @returns {boolean} */
+export function ortInstalled(cacheRoot) {
+  const root = ortRoot(cacheRoot)
   return existsSync(join(root, 'node_modules', NODE_PACKAGE, 'package.json')) && existsSync(bindingPath(root))
 }
 
@@ -75,10 +75,10 @@ export function ortInstalled(dataRoot) {
  * Load the runtime: the downloaded copy first, then a package that an older install
  * still has in `node_modules` (a dev checkout, or a profile that approved the script).
  *
- * @param {string} dataRoot
+ * @param {string} cacheRoot
  */
-export function loadOrt(dataRoot) {
-  if (ortInstalled(dataRoot)) return require(join(ortRoot(dataRoot), 'node_modules', NODE_PACKAGE))
+export function loadOrt(cacheRoot) {
+  if (ortInstalled(cacheRoot)) return require(join(ortRoot(cacheRoot), 'node_modules', NODE_PACKAGE))
   return loadPackage(NODE_PACKAGE)
 }
 
@@ -86,13 +86,13 @@ export function loadOrt(dataRoot) {
  * Download and unpack the runtime, reporting through the same progress channel the
  * model files use.
  *
- * @param {{dataRoot: string, onProgress?: (progress: {label: string, received: number, total: number}) => void}} options
+ * @param {{cacheRoot: string, onProgress?: (progress: {label: string, received: number, total: number}) => void}} options
  * @returns {Promise<string>} the runtime root
  */
-export async function installOrt({ dataRoot, onProgress = () => {} }) {
+export async function installOrt({ cacheRoot, onProgress = () => {} }) {
   if (!recutSupported()) throw new Error('ONNX Runtime is not available for this macOS architecture')
-  if (ortInstalled(dataRoot)) return ortRoot(dataRoot)
-  const root = ortRoot(dataRoot)
+  if (ortInstalled(cacheRoot)) return ortRoot(cacheRoot)
+  const root = ortRoot(cacheRoot)
   const modules = join(root, 'node_modules')
   const staging = join(root, 'staging')
   mkdirSync(modules, { recursive: true })
@@ -118,6 +118,6 @@ export async function installOrt({ dataRoot, onProgress = () => {} }) {
   } finally {
     rmSync(staging, { recursive: true, force: true })
   }
-  if (!ortInstalled(dataRoot)) throw new Error('ONNX Runtime 解压后不完整')
+  if (!ortInstalled(cacheRoot)) throw new Error('ONNX Runtime 解压后不完整')
   return root
 }
