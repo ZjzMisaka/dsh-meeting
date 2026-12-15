@@ -54,10 +54,15 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 スクリプトは繰り返し実行でき、既存ファイルはスキップします。`-WithDiarization`、`-WithSegmentation`、`-WithWhisper` で個別に追加できます。
 
+### Windows
+
+- Windows 10/11 x64 に対応します。字幕ウィンドウには .NET Framework 4.8 が必要です。リリースパッケージにはビルド済みの WPF 製 `.exe` が含まれるため、ローカルでのビルドは不要です。
+- 新規インストールでは「リモート会議」が既定で有効になり、既定の PC 出力を独立したリモートトラックとして保存します。通知や音楽など会議以外の音声もこのトラックに入ります。
+
 ### macOS
 
-- macOS 12 以降でマイク会議と字幕ウィンドウを利用できます。システム音声には macOS 14.2 以降と Core Audio tap が必要です。macOS の新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。
-- Windows は WPF 製 `.exe`、macOS は `sidecar/macos/` の AppKit 製 `MeetingOverlay.app` と Core Audio 製 `SystemAudio.app` を使用します。プロトコルは共通です。
+- macOS 12 以降でマイク会議と字幕ウィンドウを利用できます。システム音声には macOS 14.2 以降と Core Audio tap が必要です。新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。
+- `sidecar/macos/` の AppKit 製 `MeetingOverlay.app` と Core Audio 製 `SystemAudio.app` を使用します。プロトコルは Windows のサイドカーと共通です。
 - 初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` の録音許可を求めます。拒否された場合やヘルパーが準備できていない場合、その会議はマイクのみを録音し、設定に理由と再試行項目が表示されます。許可は「システム設定 → プライバシーとセキュリティ → 音声の録音」で変更できます。
 - macOS では Whisper 精修を利用できず、再分割は Apple Silicon のみに対応します。リアルタイム字幕、翻訳、話者分離、議事録は利用できます。
 - Developer ID を設定していない場合、macOS サイドカーは ad-hoc 署名になります。アップグレード後に権限の再付与が必要になる場合があります。macOS が起動を阻止した場合は「システム設定 → プライバシーとセキュリティ」で許可するか、該当する `.app` に `xattr -dr com.apple.quarantine <パス>` を実行してください。署名の設定は[リリース手順](docs/RELEASING.md)を参照してください。

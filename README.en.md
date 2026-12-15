@@ -54,10 +54,15 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 The script is repeatable and skips files that already exist. Use `-WithDiarization`, `-WithSegmentation` or `-WithWhisper` to add selected components.
 
+### Windows
+
+- Supports Windows 10/11 x64. The overlay requires .NET Framework 4.8; the release package includes the compiled WPF `.exe` sidecars, so no local build is needed.
+- Fresh installs enable Remote meeting by default and save the default computer output as a separate remote track. Notifications, music and other non-meeting audio also enter that track.
+
 ### macOS
 
-- macOS 12 or later supports microphone meetings and the overlay; system audio requires macOS 14.2 or later and a Core Audio tap. Fresh macOS installs keep Remote meeting off until it is enabled in Settings → Audio.
-- Windows uses WPF `.exe` sidecars. macOS uses the AppKit overlay `MeetingOverlay.app` and Core Audio helper `SystemAudio.app` under `sidecar/macos/`; both use the same protocol.
+- macOS 12 or later supports microphone meetings and the overlay; system audio requires macOS 14.2 or later and a Core Audio tap. Fresh installs keep Remote meeting off until it is enabled in Settings → Audio.
+- Uses the AppKit overlay `MeetingOverlay.app` and Core Audio helper `SystemAudio.app` under `sidecar/macos/`, with the same protocol as the Windows sidecars.
 - The first remote-track recording asks for `DSH Meeting System Audio` permission. If permission is denied or the helper is not ready, that meeting records the microphone only and Settings shows the reason and a retry action. Permission is under System Settings → Privacy & Security → Audio Recording.
 - Whisper refinement is not available on macOS; re-cut is limited to Apple Silicon. Live captions, translation, speaker separation and minutes remain available.
 - Without a Developer ID, the macOS sidecars are ad-hoc signed. Permissions may need to be granted again after an upgrade. If macOS blocks an app, allow it under System Settings → Privacy & Security or run `xattr -dr com.apple.quarantine <path>` on the affected `.app`. See [Releasing](docs/RELEASING.md) for signing configuration.

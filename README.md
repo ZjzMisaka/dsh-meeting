@@ -54,10 +54,15 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 脚本可重复执行，已存在的文件会跳过；`-WithDiarization`、`-WithSegmentation`、`-WithWhisper` 用于按需追加。
 
+### Windows
+
+- 支持 Windows 10/11 x64。浮窗依赖 .NET Framework 4.8；发布包已包含编译好的 WPF 侧车 `.exe`，无需本地编译。
+- 新装默认开启「远程会议」，把电脑默认输出保存为独立远程轨。电脑上的通知、音乐等非会议声音也会进入该轨。
+
 ### macOS
 
-- macOS 12 及以上支持麦克风会议与浮窗；系统声音采集需要 macOS 14.2 及以上，并使用 Core Audio tap。macOS 新装默认关闭「远程会议」，可在设置 → 音频中开启。
-- Windows 使用 WPF 编写的 `.exe` 侧车；macOS 使用 `sidecar/macos/` 下的 AppKit 浮窗 `MeetingOverlay.app` 与 Core Audio 助手 `SystemAudio.app`。两者协议相同。
+- macOS 12 及以上支持麦克风会议与浮窗；系统声音采集需要 macOS 14.2 及以上，并使用 Core Audio tap。新装默认关闭「远程会议」，可在设置 → 音频中开启。
+- 使用 `sidecar/macos/` 下的 AppKit 浮窗 `MeetingOverlay.app` 与 Core Audio 助手 `SystemAudio.app`，与 Windows 侧车协议相同。
 - 首次录制远程轨时，macOS 会请求 `DSH Meeting System Audio` 的录制权限。权限被拒绝或助手尚未就绪时，本场只录麦克风，设置中会显示原因和重试入口。授权位置为系统设置 → 隐私与安全性 → 音频录制。
 - macOS 暂不提供 Whisper 精修；精切仅支持 Apple Silicon。实时字幕、翻译、说话人分离和纪要功能不受影响。
 - 未配置 Developer ID 时，macOS 侧车为 ad-hoc 签名。升级后可能需要重新授予麦克风或系统音频权限。若系统阻止打开，可在系统设置 → 隐私与安全性中允许，或对相应 `.app` 执行 `xattr -dr com.apple.quarantine <路径>`。签名与公证配置见[发布说明](docs/RELEASING.md)。

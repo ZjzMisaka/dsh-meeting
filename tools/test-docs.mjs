@@ -29,6 +29,8 @@ for (const name of readmes) {
     assert.equal(text.includes(phrase), false, `${name} contains outdated/changelog wording: ${phrase}`)
   }
   assert.match(text, /\[[^\]]+\]\(docs\/RELEASING\.md\)/, `${name} links to the release reference`)
+  assert.match(text, /^### Windows$/m, `${name} documents the Windows installation path`)
+  assert.match(text, /^### macOS$/m, `${name} documents the macOS installation path`)
 
   // Check every relative Markdown link target so moving details out of README
   // cannot leave a broken reference in any language.
