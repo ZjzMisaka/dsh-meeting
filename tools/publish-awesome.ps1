@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Point the awesome-dsh-plugin entry at a released tarball and open/refresh the PR.
+  Refresh the awesome-dsh-plugin entry (description + stable tarball) and open/update its PR.
 
 .EXAMPLE
   pwsh tools/publish-awesome.ps1 -Version 0.4.2
@@ -85,9 +85,15 @@ if (-not (Test-Path (Join-Path $Repo '.git'))) { throw "Not a git repository: $R
 $yml = Join-Path $Repo 'data\plugins\ZjzMisaka__dsh-meeting.yml'
 if (-not (Test-Path $yml)) { throw "Entry not found: $yml" }
 $tag = "v$Version"
-# The entry follows releases/latest/download/<name>.tgz, an asset name that
-# carries no version, so every release refreshes it without another PR.
-$tarball = "https://github.com/ZjzMisaka/dsh-meeting/releases/latest/download/dsh-meeting-plugin.tgz"
+# The canonical entry metadata stays UTF-8 JSON so this PowerShell script remains
+# ASCII-only and runs in both Windows PowerShell and PowerShell 7.
+$metadataPath = Join-Path $PSScriptRoot 'awesome-entry.json'
+$metadata = [System.IO.File]::ReadAllText($metadataPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+$tarball = [string]$metadata.tarball
+$descriptionEn = [string]$metadata.description.en
+$descriptionZh = [string]$metadata.description.zh
+$yamlSingleQuoted = { param([string]$value) "'" + $value.Replace("'", "''") + "'" }
+$descriptionPattern = '(?ms)^description:\r?\n  en:[^\r\n]*\r?\n  zh:[^\r\n]*'
 
 # Reuse an open dsh-meeting PR when there is one; only create a branch/PR
 # otherwise. The search is retried because a flaky proxy once turned a failed
@@ -131,8 +137,8 @@ if ($updating) { Info "will update open PR #$number (branch $Branch)" }
 else { Info "will open a new PR on branch $Branch" }
 
 if ($DryRun) {
-  if ($updating) { Info "dry run: would point PR #$number at $tarball" }
-  else { Info "dry run: would update $yml to $tarball and open a PR on $Branch" }
+  if ($updating) { Info "dry run: would refresh PR #$number with the current description and stable tarball" }
+  else { Info "dry run: would update $yml (description + stable tarball) and open a PR on $Branch when the entry differs" }
   return
 }
 Set-Location $Repo
@@ -143,18 +149,30 @@ if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
 Info "branch $Branch from upstream/main"
 & git checkout -B $Branch upstream/main | Out-Null
 $text = [System.IO.File]::ReadAllText($yml)
+$newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+$descriptionBlock = "description:$newline  en: $(& $yamlSingleQuoted $descriptionEn)$newline  zh: $(& $yamlSingleQuoted $descriptionZh)"
 $updated = [regex]::Replace($text, 'releases/(?:download/v[^/]+|latest/download)/[^/]+\.tgz', 'releases/latest/download/dsh-meeting-plugin.tgz')
 if ($updated -eq $text -and $text -notmatch [regex]::Escape($tarball)) {
   throw 'Could not find the tarball line to update.'
+}
+if (-not [regex]::IsMatch($updated, $descriptionPattern)) {
+  throw 'Could not find the description block to update.'
+}
+$updated = [regex]::Replace($updated, $descriptionPattern, { param($match) $descriptionBlock })
+if ($updated -eq $text) {
+  Info 'entry already matches the current description and stable tarball; no Awesome PR is needed.'
+  return
 }
 [System.IO.File]::WriteAllText($yml, $updated, (New-Object System.Text.UTF8Encoding($false)))
 
 Info "regenerating README"
 & $Node (Join-Path $Repo 'scripts\generate-readme.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'README generation failed.' }
+# Upstream regenerates these after merge; keep only the entry file in the PR.
+& git checkout -- README.md README.zh.md
 
 & git add data/plugins/ZjzMisaka__dsh-meeting.yml
-& git commit -m "Point ZjzMisaka/dsh-meeting at the stable release asset" | Out-Null
+& git commit -m "Refresh ZjzMisaka/dsh-meeting marketplace entry" | Out-Null
 
 
 
@@ -172,11 +190,11 @@ for ($i = 1; $i -le 5; $i++) {
 }
 if (-not $pushed) { throw 'git push failed.' }
 
-$title = "Point ZjzMisaka/dsh-meeting at the stable release asset"
+$title = "Refresh ZjzMisaka/dsh-meeting marketplace entry"
 # Single-quoted here-string: backticks are markdown code fences here, and a
 # double-quoted string would turn `r into a carriage return in the PR body.
 $body = @'
-Uses `releases/latest/download/dsh-meeting-plugin.tgz` instead of a version-pinned tarball, so future releases need no listing PR. Entry, icon and description are unchanged.
+Updates the English and Chinese description to reflect the current feature set and Windows/macOS support. The install tarball continues to use the stable `releases/latest/download/dsh-meeting-plugin.tgz` asset. Only this plugin's entry is changed.
 '@
 if ($updating) {
   Info "updating PR #$number"

@@ -17,8 +17,11 @@ The publishing machine needs Node, pnpm, an authenticated `gh` CLI and `NPM_TOKE
 4. Waits for the artifact, unpacks it and commits the files under `sidecar/macos/`.
 5. Runs `pnpm pack` and applies `tools/fix-pack-modes.mjs`, which restores executable bits on the macOS bundle directories and `Contents/MacOS/*` entries in the tarball.
 6. Publishes to npm, creates the GitHub release with versioned and unversioned tarballs, and checks the registry version, registry tarball and release asset URL.
+7. Refreshes the `awesome-dsh-plugin` listing when its entry differs from the canonical description or stable tarball. This step opens or updates the marketplace PR; when the entry already matches it creates no PR.
 
 `-Version` defaults to a patch bump. `-DryRun` prints the steps without performing them. `-MacRunId` reuses an existing workflow run and `-SkipBump` resumes without another version bump.
+
+Pass `-AwesomeRepo <path>` when the fork checkout is not at its default location. Pass `-SkipAwesome` to omit the marketplace PR. A marketplace failure does not undo an already published release; rerun `tools/publish-awesome.ps1 -Version <version>` after fixing it.
 
 ## macOS signing
 
@@ -43,4 +46,4 @@ The macOS helper handshake is manifest `protocol: 2`. Bundles with a lower proto
 ## Other release helpers
 
 - `tools/fix-pack-modes.mjs`: repairs executable modes in an already packed tarball; `tools/test-pack-modes.mjs` covers the rewrite.
-- `tools/publish-awesome.ps1`: updates the store entry only when the entry itself changes. The entry points to the unversioned `releases/latest/download/dsh-meeting-plugin.tgz` asset, so normal releases do not need a new tarball PR.
+- `tools/publish-awesome.ps1`: refreshes the marketplace entry's English and Chinese description and stable `releases/latest/download/dsh-meeting-plugin.tgz` URL, generates READMEs only as validation, then commits just the entry file and opens/updates the PR. It is a no-op when upstream already has that content.

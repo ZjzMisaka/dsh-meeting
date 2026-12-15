@@ -34,6 +34,7 @@ Test locations/roles:
 | `tools/test-http-contract.mjs` | engine origin/CORS policy, route matching, paging and JSON body limits |
 | `tools/test-meeting-paths.mjs` | meeting-id traversal refusal, re-cut lookup, transcript normalization and target resolution |
 | `tools/test-docs.mjs` | README tone guardrails, release-reference link and local Markdown targets/headings |
+| `tools/test-awesome-entry.mjs` | marketplace metadata accuracy, stable tarball URL and ASCII-safe PowerShell helper |
 | `tools/test-runtime-state.mjs` | per-runtime state independence, service-owned re-cut/separation state, `/state` field contract, bounded captions and fallback settings |
 | `tools/test-translate-state.mjs` | retry/progress/backfill bookkeeping and manual retranslation job lifecycle without an engine or model |
 | `tools/test-minutes-state.mjs` | minutes request/generation/error handshake, directory scoping and meeting deletion cleanup |

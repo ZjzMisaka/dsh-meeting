@@ -32,7 +32,10 @@ param(
   [string]$MacRunId,
   [string]$Node,
   [string]$Pnpm,
-  [string]$Gh
+  [string]$Gh,
+  # Checkout of the awesome-dsh-plugin fork used for the listing PR.
+  [string]$AwesomeRepo,
+  [switch]$SkipAwesome
 )
 
 $ErrorActionPreference = 'Continue'
@@ -185,8 +188,9 @@ if ($SkipBump) { Info "resuming $pkgName@$Version from package.json (no bump, no
 else { Info "version $($package.version) -> $Version" }
 
 if ($DryRun) {
-  if ($SkipBump) { Info "dry run: would use the macOS sidecars already in the tree, pack, publish $pkgName@$Version to npm and release $tag" }
-  else { Info "dry run: would bump to $Version, build the Windows and macOS sidecars, commit, push, pack, publish $pkgName@$Version to npm and release $tag" }
+  $awesomeStep = if ($SkipAwesome) { ' (Awesome listing PR skipped)' } else { ', then refresh the Awesome listing PR when needed' }
+  if ($SkipBump) { Info "dry run: would use the macOS sidecars already in the tree, pack, publish $pkgName@$Version to npm and release $tag$awesomeStep" }
+  else { Info "dry run: would bump to $Version, build the Windows and macOS sidecars, commit, push, pack, publish $pkgName@$Version to npm and release $tag$awesomeStep" }
   return
 }
 $exists = $false
@@ -551,13 +555,37 @@ if (-not $created) {
 
 # 6. Verify the public asset URL.
 $url = "https://github.com/ZjzMisaka/dsh-meeting/releases/download/$tag/$pkgName-$Version.tgz"
+$assetOk = $false
 for ($i = 1; $i -le 8; $i++) {
   try {
     $headParams = @{ Uri = $url; Method = 'Head'; UseBasicParsing = $true; TimeoutSec = 30 }
     if ($ProxyUrl) { $headParams.Proxy = $ProxyUrl }
     $head = Invoke-WebRequest @headParams
-    if ($head.StatusCode -eq 200) { Info "asset OK: $url"; Info "done"; exit 0 }
+    if ($head.StatusCode -eq 200) {
+      Info "asset OK: $url"
+      $assetOk = $true
+      break
+    }
   } catch {}
   Start-Sleep -Seconds 8
 }
-throw "Release created but the asset URL did not become reachable: $url"
+if (-not $assetOk) { throw "Release created but the asset URL did not become reachable: $url" }
+
+# 7. Refresh the awesome-dsh-plugin listing. The helper is a no-op when the
+# entry already matches, and otherwise updates the stable tarball + description.
+if ($SkipAwesome) {
+  Info 'Awesome listing PR skipped (-SkipAwesome)'
+} else {
+  $awesomeScript = Join-Path $root 'tools\publish-awesome.ps1'
+  $awesomeArgs = @{ Version = $Version; Node = $Node; Gh = $Gh }
+  if ($AwesomeRepo) { $awesomeArgs.Repo = $AwesomeRepo }
+  Info 'refreshing the Awesome listing PR'
+  try {
+    & $awesomeScript @awesomeArgs
+  } catch {
+    Info "warning: release succeeded, but the Awesome listing PR failed: $($_.Exception.Message)"
+    Info "rerun: pwsh tools/publish-awesome.ps1 -Version $Version"
+  }
+}
+Info 'done'
+exit 0

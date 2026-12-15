@@ -27,6 +27,7 @@ const TESTS = [
   { name: 'http-contract', file: 'test-http-contract.mjs' },
   { name: 'meeting-paths', file: 'test-meeting-paths.mjs' },
   { name: 'docs', file: 'test-docs.mjs' },
+  { name: 'awesome-entry', file: 'test-awesome-entry.mjs' },
   { name: 'runtime-state', file: 'test-runtime-state.mjs' },
   { name: 'translate-state', file: 'test-translate-state.mjs' },
   { name: 'minutes-state', file: 'test-minutes-state.mjs' },
