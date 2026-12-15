@@ -1,6 +1,6 @@
 # dsh-meeting
 
-会議プラグイン：画面のフローティング表示でリアルタイム文字起こしと多言語字幕、声紋による話者分離と話者名、時刻アンカーから原文へ戻れる議事録を生成します。
+DeepSeek Harness 向けのローカル会議記録プラグインです。マイクと任意の PC 音声を取り込み、フローティング表示でリアルタイム字幕と多言語翻訳を表示します。トラック別の文字起こしと発言者ラベルを保存し、原文へリンクする議事録を生成します。音声認識と話者分離はローカルで実行し、翻訳と議事録には DSH に設定したモデルを使用します。
 
 [English](README.en.md) | [中文](README.md) | 日本語
 
@@ -87,11 +87,11 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ### macOS
 
-- macOS 12 以降でマイク会議と字幕ウィンドウが使えます。「リモート会議」（システム音声）は macOS 14.2 以降が必要で、Core Audio tap を使い「音声の録音」権限を求めます。macOS の新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。システム音声ヘルパーのポートは `127.0.0.1` のみにバインドし、今回の起動で発行したランダム token・Origin・Host・パスを検証します（Windows と macOS で同じ）。
-- Windows は従来の WPF 製 `.exe` のまま、macOS は `sidecar/macos/` の署名済み `MeetingOverlay.app`（AppKit）と `SystemAudio.app`（Core Audio）を使います。プロトコルと引数は共通です。初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` に音声の録音を尋ねます。拒否された場合や tap の作成に失敗した場合、ヘルパーが起動中の場合は、設定に状態と理由・再試行ボタンが表示され、ツールバーはその会議がマイクのみであることを示します。無音のリモートトラックを正常扱いすることはありません。「システム設定 → プライバシーとセキュリティ → 音声の録音」で有効にしてから再試行してください。
-- macOS では Whisper 精修はまだ提供しません（設定のダウンロード行も表示されません）。再分割は `onnxruntime-node` に darwin/x64 版がないため Apple Silicon のみです。
-- 有料の Apple Developer アカウントがない場合、ワークフローが作る macOS サイドカーは **ad-hoc 署名**（`codesign --sign -`）です。`release.ps1` はこのようなパッケージを既定で警告付きで公開します。正式署名と公証を必須にするときは `-RequireSignedMac` を付けてください。すでに公開された ad-hoc パッケージは npm/pnpm でのインストールに通常 quarantine 属性が付かないためそのまま動くことがあります。macOS が開発元を確認できないと警告・ブロックした場合は「システム設定 → プライバシーとセキュリティ → このまま開く」（macOS 15 以降。それ以前は `.app` を右クリック → 開く）を選ぶか、`sidecar/macos/MeetingOverlay.app` と `sidecar/macos/SystemAudio.app` に `xattr -dr com.apple.quarantine <パス>` を実行してから再試行してください。
-- ad-hoc 署名はビルドごとに変わるため、プラグイン更新後はマイク／システム音声の許可を再取得する必要があります。公証もできません。
+- macOS 12 以降でマイク会議と字幕ウィンドウを利用できます。システム音声の取り込みには macOS 14.2 以降と Core Audio tap が必要です。macOS の新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。システム音声ヘルパーはループバックのみにバインドし、起動ごとのランダム token・Origin・Host・パスを検証します。
+- Windows は WPF 製 `.exe`、macOS は `sidecar/macos/` の AppKit 製 `MeetingOverlay.app` と Core Audio 製 `SystemAudio.app` を使用します。プロトコルは共通です。
+- 初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` の録音許可を求めます。拒否された場合やヘルパーが準備できていない場合、その会議はマイクのみを録音し、設定に理由と再試行項目が表示されます。許可は「システム設定 → プライバシーとセキュリティ → 音声の録音」で変更できます。
+- macOS では Whisper 精修を利用できず、再分割は Apple Silicon のみに対応します。リアルタイム字幕、翻訳、話者分離、議事録は利用できます。
+- Developer ID を設定していない場合、macOS サイドカーは ad-hoc 署名になります。アップグレード後に権限の再付与が必要になる場合があります。macOS が起動を阻止した場合は「システム設定 → プライバシーとセキュリティ」で許可するか、該当する `.app` に `xattr -dr com.apple.quarantine <パス>` を実行してください。署名と公証の設定は[リリース手順](docs/RELEASING.md)を参照してください。
 
 ## 使い方
 
@@ -184,7 +184,7 @@ $DSH_HOME/
     logs/              実行ログ
 ```
 
-`DSH_MEETING_DATA`・`DSH_MEETING_CACHE`・`DSH_MEETING_STATE` でそれぞれのルートを上書きできます。エンジンには `--data`、`--models`/`--cache`、`--root` を渡します。以前のバージョンがプラグインディレクトリに書いたデータは、このバージョンの初回起動時に旧ディレクトリが残っていて移行先に該当項目が無ければコピーされます。旧ファイルは消さず、新しい場所の既存データも上書きしません。data ルートの `.migrated-from-plugin-dir.json` が再インポートを防ぎます。更新で旧プラグインディレクトリがすでに置き換わっていると復元できないため、更新前に旧プラグインディレクトリの `meetings/`、`settings.json`、`speakers.json` をバックアップしてください（モデルもオフラインで残すなら `models/` も）。
+`DSH_MEETING_DATA`・`DSH_MEETING_CACHE`・`DSH_MEETING_STATE` でそれぞれのルートを上書きできます。エンジンには `--data`、`--models`/`--cache`、`--root` を渡します。旧レイアウトからの移行規則とバックアップ手順は[データ形式](docs/DATA_FORMATS.md#migration-from-the-plugin-directory)を参照してください。
 
 ## 精度と制限
 
@@ -203,7 +203,7 @@ $DSH_HOME/
 - **「エンジンが起動していません」と表示され、モデルのダウンロードが `TypeError: Failed to fetch` で失敗する**：エンジンプロセスが落ちていて、ブラウザが `127.0.0.1:41871` に接続できていません。モデル配布元の問題ではありません。プラグインの `logs/` にある当日のログ（`logs/engine-YYYY-MM-DD.log`）を確認してください。ログは日ごとに切り替わり、直近 3 日分だけ残ります。最も多い原因は**ソースディレクトリからのインストール（`link:`）で依存関係が入っていない**ことで、ログに `Cannot find package 'ws'` が出ます。そのディレクトリで `pnpm install --prod` を実行してからプラグインを再起動してください。Release の tarball から入れた場合は発生しません。
 - **GitHub からの tarball ダウンロードがタイムアウトする**：pnpm は DSH プロセスの環境を引き継ぎます。プロキシが必要な環境では、DSH を起動する前に `HTTPS_PROXY` / `HTTP_PROXY` を設定するか、`.npmrc` に `https-proxy` を設定してください。
 - **モデルのダウンロードが失敗・停滞する**：モデルはエンジンが PowerShell 経由（システムプロキシ）で取得します。ブラウザは関与しません。進捗は設定に表示され、失敗理由は `logs/engine-YYYY-MM-DD.log` に書かれます。
-- **長い会議で議事録がタイムアウトする**：議事録は全文を 1 回のモデル呼び出しで作るため、既定の上限は 300 秒です。`DSH_MEETING_MINUTES_TIMEOUT_MS` で延ばせます。画面にはタイムアウトが表示されます。頻発する場合は「議事録の思考」を「高」から「自動／オフ」に下げてください。
+- **長い会議で議事録がタイムアウトする**：候補生成と独立した検証はそれぞれモデルを 1 回呼び出し、既定のタイムアウトは各 300 秒です。`DSH_MEETING_MINUTES_TIMEOUT_MS` で調整できます。検証を利用できない場合やタイムアウトした場合、該当項目は確認待ちに残ります。画面は最大 20 分待機します。頻発する場合は設定で「議事録の思考」のレベルを下げてください。
 
 ## 開発
 
@@ -279,13 +279,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 
 ```powershell
 $env:NPM_TOKEN = '<npm publish token>'
-pwsh tools/release.ps1 -Version 0.4.2 -Notes "今回の変更"
+pwsh tools/release.ps1 -Version 0.4.2 -Notes "release notes"
 ```
 
-- `release.ps1`：Windows のサイドカーを再ビルド → `package.json` を更新 → コミットして push → GitHub Actions の `macos-sidecars` ワークフローを起動（`macos-15-intel` ランナーが universal な 2 つの `.app` をクロスコンパイル・署名・公証）→ artifact をダウンロードして `sidecar/macos/` にコミット → `pnpm pack`（macOS バイナリの実行ビットを修正）→ npm へ公開 → GitHub Release を作成 → registry のバージョン・tarball・Release アセットを検証します。`-Version` を省略するとパッチ番号を自動で上げ、`-DryRun` は手順を表示するだけです。Windows 機に Apple のツールは不要で、`-MacRunId` と `-SkipBump` で再開できます。`MACOS_*` のリポジトリ Secrets がない場合、ワークフローは ad-hoc 署名のアプリを作り、スクリプトはそれを既定で警告付きで公開します。正式署名と公証を必須にするときは `-RequireSignedMac` を付けてください（`-AllowAdHocMac` / `-AllowUnsignedMac` は互換のため引き続き受け付けます）。ビルドを再利用・ダウンロードするときは、manifest のソース commit が現在の macOS ソースと一致しているか、2 つの `.app` バイナリが manifest の SHA-256 と一致するかを検証します。新しい macOS ヘルパーは manifest の `protocol: 2` ハンドシェイクを使います。`protocol` が 2 未満の古い `.app`（今回のソース更新後にまだ再ビルドされていないバンドルを含む）は、`macos-sidecars` ワークフローで新しいバンドルを作るまでホスト側で無効になります。Secret 名と macOS ビルドの詳細は中国語 README を参照してください。
-- `publish-awesome.ps1`：ストアのエントリ自体を変えるときだけ使います。エントリは `releases/latest/download/dsh-meeting-plugin.tgz`（バージョンを含まないアセット名）を指しているため、以降のリリースは自動で反映され、tarball の PR は不要です。
-
-Node（既定では DSH ランタイムの node）・pnpm・ログイン済みの `gh`、および環境変数 `NPM_TOKEN`（npm の publish token）が必要です。
+リリーススクリプトは Windows で実行し、macOS サイドカーは GitHub Actions でビルドします。署名用 Secrets、オプション、検証規則は[リリース手順](docs/RELEASING.md)にまとめています。リリース環境には Node、pnpm、ログイン済みの `gh`、環境変数 `NPM_TOKEN` が必要です。
 
 ## ライセンス
 

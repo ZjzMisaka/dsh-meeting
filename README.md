@@ -1,6 +1,6 @@
 # dsh-meeting
 
-会议插件：屏幕浮窗实时转写与多语字幕、声纹区分并标注说话人、生成带时间锚点可点回原文的会议纪要。
+面向 DeepSeek Harness 的本地会议记录插件。它采集麦克风与可选的电脑音频，在浮窗中显示实时字幕和多语翻译，保存分轨转写与说话人标签，并生成可跳回原文的会议纪要。语音识别与说话人分离在本机运行，翻译和纪要使用 DSH 已配置的模型。
 
 [English](README.en.md) | 中文 | [日本語](README.ja.md)
 
@@ -87,12 +87,11 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 ### macOS
 
-- macOS 12 及以上可运行麦克风会议与浮窗；「远程会议」的系统声音采集需要 macOS 14.2 及以上（使用 Core Audio tap，系统要求授予「音频录制」权限）。macOS 新装默认关闭「远程会议」，需要在设置→音频手动开启；系统声音助手的端口只绑定 `127.0.0.1`，并校验本次启动的随机 token、Origin、Host 与路径（Windows 与 macOS 相同）。
-- Windows 与 macOS 各用自己的原生侧车：Windows 沿用 WPF 的 `.exe`；macOS 使用 `sidecar/macos/` 下的 `MeetingOverlay.app`（AppKit 浮窗）与 `SystemAudio.app`（Core Audio 系统声音），协议与 Windows 版本相同。
-- 第一次录制远程轨时，系统会询问是否允许 `DSH Meeting System Audio` 录制音频。拒绝、未授权或 tap 创建失败时，设置会显示失败原因和重试按钮，工具栏会提示本场仅使用麦克风（不会把全零的远程轨当作正常采集）；到 系统设置 → 隐私与安全性 → 音频录制 中重新打开后点重试。麦克风权限由 DSH 桌面端申请。
-- macOS 上 Whisper 精修暂未提供，设置里不会显示它的下载项；「生成精切」只在 Apple Silicon 上可用（`onnxruntime-node` 没有 darwin/x64 构建）。其余实时字幕、翻译、说话人分离、纪要可用。
-- 没有付费 Apple Developer 账号时，工作流产出的 macOS 侧车是 **ad-hoc 签名**（`codesign --sign -`）；`release.ps1` 默认允许发布这类包并打印提示；要强制要求正式签名与公证时加 `-RequireSignedMac`。已发布的 ad-hoc 包在 npm/pnpm 安装后通常没有 quarantine 属性，插件可能直接运行；若 macOS 仍提示无法验证开发者或阻止打开，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起；更早版本可右键 `.app` → 打开），或对 `sidecar/macos/MeetingOverlay.app` 与 `sidecar/macos/SystemAudio.app` 执行 `xattr -dr com.apple.quarantine <路径>` 后重试。
-- ad-hoc 签名随构建变化：升级插件后麦克风/系统音频权限可能需要重新授权；也无法公证，不会显示已验证开发者。
+- macOS 12 及以上支持麦克风会议与浮窗；系统声音采集需要 macOS 14.2 及以上，并使用 Core Audio tap。macOS 新装默认关闭「远程会议」，可在设置 → 音频中开启。系统声音助手只监听回环地址，并校验每次启动的随机 token、Origin、Host 与路径。
+- Windows 使用 WPF 编写的 `.exe` 侧车；macOS 使用 `sidecar/macos/` 下的 AppKit 浮窗 `MeetingOverlay.app` 与 Core Audio 系统声音助手 `SystemAudio.app`。两者协议相同。
+- 首次录制远程轨时，macOS 会请求 `DSH Meeting System Audio` 的录制权限。权限被拒绝或助手尚未就绪时，本场只录麦克风，设置中会显示原因和重试入口。授权位置为系统设置 → 隐私与安全性 → 音频录制。
+- macOS 暂不提供 Whisper 精修；精切仅支持 Apple Silicon。实时字幕、翻译、说话人分离和纪要功能不受影响。
+- 未配置 Developer ID 时，macOS 侧车为 ad-hoc 签名。升级后可能需要重新授予麦克风或系统音频权限。若系统阻止打开，可在系统设置 → 隐私与安全性中允许，或对相应 `.app` 执行 `xattr -dr com.apple.quarantine <路径>`。签名和公证配置见[发布说明](docs/RELEASING.md)。
 
 ## 使用
 
@@ -185,7 +184,7 @@ $DSH_HOME/
     logs/              运行日志
 ```
 
-可分别用 `DSH_MEETING_DATA`、`DSH_MEETING_CACHE`、`DSH_MEETING_STATE` 覆盖这三个根目录；引擎接收 `--data`、`--models`/`--cache` 与 `--root`。旧版本写在插件目录里的数据，如果新版本第一次启动时旧目录还在且新位置没有对应项，会复制到新位置：不删旧文件，不覆盖已有新数据，并在 data 根写入 `.migrated-from-plugin-dir.json` 防止重复导入。若升级过程已经替换了旧插件目录，旧文件无法从新版本恢复，升级前请先备份旧插件目录里的 `meetings/`、`settings.json`、`speakers.json`（想离线保留模型就一并备份 `models/`）。
+可分别用 `DSH_MEETING_DATA`、`DSH_MEETING_CACHE`、`DSH_MEETING_STATE` 覆盖这三个根目录；引擎接受 `--data`、`--models`/`--cache` 与 `--root`。从旧版升级时，数据迁移规则和备份说明见[数据格式](docs/DATA_FORMATS.md#migration-from-the-plugin-directory)。
 
 ## 精度与限制
 
@@ -201,10 +200,10 @@ $DSH_HOME/
 
 ## 故障排查
 
-- **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：这是引擎进程没起来，浏览器连不上 `127.0.0.1:41871`，不是模型源的问题。先看插件目录下 `logs/` 里当天的 `logs/engine-YYYY-MM-DD.log`（日志按天轮转，只保留最近三天）。最常见的原因是**源码目录安装（`link:`）但没有安装依赖**，日志里会出现 `Cannot find package 'ws'`；在该目录执行一次 `pnpm install --prod` 再重启插件即可。从 Release 的 tarball 安装不会遇到这个问题。
+- **页面显示「会议引擎未启动」，设置里下载模型报 `TypeError: Failed to fetch`**：先确认引擎进程和 `127.0.0.1:41871` 是否可用，并检查 `logs/engine-YYYY-MM-DD.log`（日志按天轮转，只保留最近三天）。源码目录安装（`link:`）最常见的问题是缺依赖，日志会出现 `Cannot find package 'ws'`；在目录中执行 `pnpm install --prod` 后重启插件。Release 的 tarball 已包含依赖。
 - **从 GitHub 下载 tarball 超时**：pnpm 继承的是 DSH 进程的环境；本机需要代理时，在启动 DSH 前设置 `HTTPS_PROXY` / `HTTP_PROXY`，或在 `.npmrc` 里配置 `https-proxy`。
 - **模型下载失败或停滞**：模型由引擎里的 PowerShell 下载（走系统代理），与浏览器无关；进度显示在设置里，失败原因写入 `logs/engine-YYYY-MM-DD.log`。
-- **长会议生成纪要超时**：纪要现在有生成候选和独立核实两次模型调用，每次都把转写作为上下文，默认每次 300 秒，可用环境变量 `DSH_MEETING_MINUTES_TIMEOUT_MS` 调大；核实不可用或超时时，候选条目会降级到待核实区而不会显示为已核实。页面最多等待 20 分钟，会显示「生成超时」而不是一直转圈；如果经常接近上限，可以在设置里把「纪要思考」从「高」降到「自动」或「关闭」。
+- **长会议生成纪要超时**：候选生成和独立核实各调用一次模型，默认超时均为 300 秒，可用 `DSH_MEETING_MINUTES_TIMEOUT_MS` 调整。核实不可用或超时时，相关条目进入待核实区。页面最多等待 20 分钟；如经常接近上限，可在设置中降低「纪要思考」档位。
 
 ## 开发
 
@@ -286,16 +285,10 @@ bash scripts/build-macos-sidecars.sh
 
 ```powershell
 $env:NPM_TOKEN = '<npm publish token>'
-pwsh tools/release.ps1 -Version 0.4.2 -Notes "本次改动"
+pwsh tools/release.ps1 -Version 0.4.2 -Notes "release notes"
 ```
 
-- `release.ps1`：重新编译 Windows 侧车 → 更新 `package.json` → 提交并推送 → 触发 GitHub Actions 的 `macos-sidecars` 工作流（在 `macos-15-intel` runner 上交叉编译、签名、公证两个通用 `.app`）→ 等待并下载 artifact，解包提交 `sidecar/macos/` → `pnpm pack`（修正 tarball 中 macOS 二进制的可执行位）→ 发布到 npm → 创建 GitHub Release（同时挂上带版本号与不带版本号两个 `.tgz`）→ 依次校验 registry 里的版本、registry 的 tarball 和 Release 资产 URL。省略 `-Version` 时自动递增补丁号，`-DryRun` 只打印步骤。
-- 发布机仍然只需要 Windows：Swift 编译在 GitHub 的 macOS runner 上完成，Windows 只负责触发、下载和打包。`-MacRunId <id>` 可以复用一次已经手动触发的工作流运行；失败后可用 `-SkipBump` 续跑。没有配置下面这些 GitHub Secrets 时，工作流只产出 ad-hoc 签名包；`release.ps1` 默认允许发布 ad-hoc 包并打印提示；要强制要求 macOS 侧车**已正式签名且已公证**时加 `-RequireSignedMac`（`-AllowAdHocMac` / `-AllowUnsignedMac` 仍作为兼容参数接受）。复用构建或下载 artifact 时会校验 manifest 的源码 commit 与是否仍匹配当前 macOS 源文件，并校验两个 `.app` 可执行文件的 SHA-256 与 manifest 一致；拒绝版本相同但来源或内容对不上的包。新的 macOS 助手使用 manifest `protocol: 2` 的握手；`protocol` 小于 2 的旧 `.app`（包括本次源码更新后尚未重编的包）会被宿主禁用，必须先重新运行 `macos-sidecars` 工作流生成新包。
-- 在 GitHub 仓库的 Settings → Secrets and variables → Actions 中配置（名称固定）：`MACOS_SIGN_IDENTITY`（如 `Developer ID Application: Name (TEAMID)`）、`MACOS_CERT_P12`（导出的 .p12 的 base64，含证书与私钥）、`MACOS_CERT_PASSWORD`、`MACOS_KEYCHAIN_PASSWORD`（临时钥匙串的任意密码）、`MACOS_NOTARY_KEY_P8`（App Store Connect API 的 .p8，原文或 base64）、`MACOS_NOTARY_KEY_ID`、`MACOS_NOTARY_ISSUER_ID`。工作流定义在 `.github/workflows/macos-sidecars.yml`，签名/公证都只在 macOS runner 上做，凭据不要放进仓库。
-- `tools/fix-pack-modes.mjs`：Windows 上的 `pnpm pack` 会把所有 tar 条目写成 0644（Windows 文件系统没有可执行位），本脚本在打包后把 macOS `.app` 内的目录与 `Contents/MacOS/*` 改成 0755；`release.ps1` 发布的是修正后的 tarball。`tools/test-pack-modes.mjs` 覆盖这一点。
-- `publish-awesome.ps1`：只在要改商店条目时用一次。条目指向 `releases/latest/download/dsh-meeting-plugin.tgz`（资产名不带版本号），以后每次发版都会自动跟上，不需要再为 tarball 提 PR。
-
-依赖 Node（默认使用 DSH 运行时里的 node）、pnpm、已登录的 `gh`，以及环境变量 `NPM_TOKEN`（npm 的 publish token）。
+发布脚本在 Windows 上运行，macOS 侧车由 GitHub Actions 构建。签名密钥、可用参数和校验规则见[发布说明](docs/RELEASING.md)。发布环境需要 Node、pnpm、已登录的 `gh` 与 `NPM_TOKEN`。
 
 ## 许可
 

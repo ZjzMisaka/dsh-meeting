@@ -1,6 +1,6 @@
 # dsh-meeting
 
-Meeting plugin: real-time transcription and multilingual captions in a floating overlay, voiceprint-based speaker separation with labels, and minutes whose time anchors jump back to the original transcript.
+A local meeting recorder for DeepSeek Harness. It captures the microphone and optional computer audio, shows live captions and translations in a floating overlay, stores track-aware transcripts with speaker labels, and creates minutes that link back to the source transcript. Speech recognition and speaker separation run locally; translation and minutes use models configured in DSH.
 
 English | [中文](README.md) | [日本語](README.ja.md)
 
@@ -87,11 +87,11 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 
 ### macOS
 
-- macOS 12 or later runs microphone meetings and the caption overlay. Remote meeting (system audio) needs macOS 14.2 or later, where it uses a Core Audio tap and asks for the Audio Recording permission. Fresh macOS installs keep Remote meeting off until it is enabled in Settings → Audio; the system-audio helper binds its port only to `127.0.0.1` and checks the per-launch random token, Origin, Host and path on both Windows and macOS.
-- Windows keeps its WPF `.exe` sidecars; macOS uses the signed AppKit `MeetingOverlay.app` and Core Audio `SystemAudio.app` under `sidecar/macos/`, with the same protocol and arguments. The first time a remote track is recorded, macOS asks for `DSH Meeting System Audio` to record audio. When permission was denied, the tap failed, or the helper is still starting, Settings shows the state and reason with a retry button, the toolbar marks the meeting as microphone-only, and no all-zero remote track is treated as working; re-enable it in System Settings → Privacy & Security → Audio Recording and retry.
-- Whisper refinement is not offered on macOS yet (its download row is hidden). Re-cut is available on Apple Silicon only, because `onnxruntime-node` has no darwin/x64 binding.
-- Without a paid Apple Developer account the workflow produces **ad-hoc signed** macOS sidecars (`codesign --sign -`); `release.ps1` publishes them by default with a warning; pass `-RequireSignedMac` to require a Developer ID signature and notarization. Already published ad-hoc packages usually carry no quarantine attribute after an npm/pnpm install, so the plugin may run directly; if macOS still warns or blocks it, open System Settings → Privacy & Security → Open Anyway (macOS 15 and later; on older versions right-click the `.app` → Open), or run `xattr -dr com.apple.quarantine <path>` on `sidecar/macos/MeetingOverlay.app` and `sidecar/macos/SystemAudio.app` and try again.
-- Ad-hoc signing identity changes with every build: after a plugin upgrade the microphone/system-audio permissions may need to be granted again, and the apps cannot be notarized.
+- macOS 12 or later supports microphone meetings and the caption overlay; system-audio capture requires macOS 14.2 or later and uses a Core Audio tap. Fresh macOS installs keep Remote meeting off until it is enabled in Settings → Audio. The system-audio helper binds only to loopback and checks the per-launch random token, Origin, Host and path.
+- Windows uses WPF `.exe` sidecars. macOS uses the AppKit overlay `MeetingOverlay.app` and Core Audio helper `SystemAudio.app` under `sidecar/macos/`; both platforms use the same protocol.
+- The first remote-track recording asks macOS for `DSH Meeting System Audio` recording permission. If permission is denied or the helper is not ready, that meeting records the microphone only and Settings shows the reason and a retry action. Permission is under System Settings → Privacy & Security → Audio Recording.
+- Whisper refinement is not available on macOS; re-cut is limited to Apple Silicon. Live captions, translation, speaker separation and minutes remain available.
+- Without a Developer ID, the macOS sidecars are ad-hoc signed. Permissions may need to be granted again after an upgrade. If macOS blocks an app, allow it under System Settings → Privacy & Security or run `xattr -dr com.apple.quarantine <path>` on the affected `.app`. See [Releasing](docs/RELEASING.md) for signing and notarization configuration.
 
 ## Usage
 
@@ -184,7 +184,7 @@ $DSH_HOME/
     logs/              run logs
 ```
 
-`DSH_MEETING_DATA`, `DSH_MEETING_CACHE` and `DSH_MEETING_STATE` override those three roots; the engine receives `--data`, `--models`/`--cache` and `--root`. If the old plugin directory still exists on the first start of this version and a destination item is missing, the legacy data is copied over: the old files stay, existing new data is never replaced, and `.migrated-from-plugin-dir.json` in the data root prevents a second import. An upgrade that already replaced the old plugin directory leaves nothing to copy from, so back up `meetings/`, `settings.json` and `speakers.json` from the old plugin directory before upgrading (include `models/` to keep the models offline).
+`DSH_MEETING_DATA`, `DSH_MEETING_CACHE` and `DSH_MEETING_STATE` override those three roots; the engine accepts `--data`, `--models`/`--cache` and `--root`. See [Data formats](docs/DATA_FORMATS.md#migration-from-the-plugin-directory) for migration rules and backup instructions when upgrading from an older layout.
 
 ## Accuracy and limits
 
@@ -203,7 +203,7 @@ $DSH_HOME/
 - **The page says "Engine is not running" and downloading a model fails with `TypeError: Failed to fetch`**: the engine process is down, so the browser cannot reach `127.0.0.1:41871`; this is not a model-source problem. Check today's log under `logs/` (`logs/engine-YYYY-MM-DD.log`); logs rotate daily and only the last three days are kept. The most common cause is a **source-directory install (`link:`) without dependencies**, which logs `Cannot find package 'ws'`; run `pnpm install --prod` in that directory and restart the plugin. Installing from the release tarball avoids this.
 - **Downloading the tarball from GitHub times out**: pnpm inherits the DSH process environment; if the machine needs a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` before starting DSH, or configure `https-proxy` in `.npmrc`.
 - **Model download fails or stalls**: models are fetched by the engine through PowerShell (system proxy), not by the browser; progress appears in Settings and failures are written to `logs/engine-YYYY-MM-DD.log`.
-- **Minutes time out on a long meeting**: minutes are one model call carrying the whole transcript; the budget is 300 s and can be raised with `DSH_MEETING_MINUTES_TIMEOUT_MS`. The page reports a timeout instead of spinning forever. If it happens often, lower "Minutes reasoning" from high to auto/off.
+- **Minutes time out on a long meeting**: candidate generation and independent verification each call a model, with a default timeout of 300 s. Adjust it with `DSH_MEETING_MINUTES_TIMEOUT_MS`. When verification is unavailable or times out, affected claims stay in the review section. The page waits for at most 20 minutes. If timeouts are frequent, lower the **Minutes reasoning** level in Settings.
 
 ## Development
 
@@ -282,10 +282,7 @@ $env:NPM_TOKEN = '<npm publish token>'
 pwsh tools/release.ps1 -Version 0.4.2 -Notes "what changed"
 ```
 
-- `release.ps1`: rebuilds the Windows sidecars → bumps `package.json` → commits and pushes → triggers the `macos-sidecars` GitHub Actions workflow (a `macos-15-intel` runner cross-compiles, signs and notarizes the two universal `.app` bundles) → downloads the artifact and commits it under `sidecar/macos/` → runs `pnpm pack` (repairing the executable bits of the macOS binaries) → publishes to npm → creates the GitHub release → verifies the registry version, tarball and release asset. Omit `-Version` to bump the patch number; `-DryRun` only prints the steps. The Windows machine still needs no Apple toolchain: the workflow runs on GitHub, and `-MacRunId` / `-SkipBump` let you resume it. Without the optional `MACOS_*` repository secrets the workflow produces ad-hoc signed apps; `release.ps1` publishes them by default with a warning. Pass `-RequireSignedMac` to refuse anything that is not both signed and notarized (`-AllowAdHocMac` / `-AllowUnsignedMac` remain accepted for compatibility). Reusing or downloading a build verifies that the manifest's source commit still matches the current macOS sources and that both app binaries match the SHA-256 hashes recorded in the manifest. The new macOS helper uses the manifest `protocol: 2` handshake; an older `.app` with a lower protocol (including a bundle not rebuilt after this source update) is disabled by the host until the `macos-sidecars` workflow produces a new one. The required secret names and the macOS build notes are in the Chinese README.
-- `publish-awesome.ps1`: only needed when the store entry itself changes. The entry points at `releases/latest/download/dsh-meeting-plugin.tgz` (an asset name without a version), so every future release is picked up automatically and no tarball PR is needed.
-
-Requires Node (the DSH runtime node is used by default), pnpm, a logged-in `gh` and `NPM_TOKEN` (an npm publish token).
+The release script runs on Windows; macOS sidecars are built by GitHub Actions. Signing secrets, options and verification rules are in [Releasing](docs/RELEASING.md). The release environment needs Node, pnpm, an authenticated `gh` CLI and `NPM_TOKEN`.
 
 ## License
 

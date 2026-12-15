@@ -31,6 +31,7 @@ Test locations/roles:
 | File or pattern | Role |
 |---|---|
 | `tools/test-contracts.mjs` | shared constants, file names, platform defaults and single-source invariants |
+| `tools/test-docs.mjs` | README tone guardrails, release-reference link and local Markdown targets/headings |
 | `tools/test-runtime-state.mjs` | per-runtime state independence, service-owned re-cut/separation state, `/state` field contract, bounded captions and fallback settings |
 | `tools/test-client-modules.mjs` | browser-free i18n, formatting, speaker-key and HTTP-boundary contracts |
 | `tools/test-client-bundle.mjs` | checked-in `client.js` equals a fresh build from `src/client.js` |

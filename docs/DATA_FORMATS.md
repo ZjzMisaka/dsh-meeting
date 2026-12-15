@@ -48,3 +48,11 @@ A re-cut reuses the original recording and writes independent transcript, metada
 ## Minutes audit
 
 `minutes.audit.json` records verification status, per-claim outcomes, claim/evidence data and digests for the rendered minutes and transcript snapshot. A reader marks the audit stale when either digest no longer matches. Deterministic citation checks live in `lib/minutes-verify.js`; model calls and file writes live in `host/minutes.js`.
+
+## Migration from the plugin directory
+
+Older installations stored meetings, settings, the speaker name book and models inside the plugin directory. At startup the host copies legacy data to the user data roots when the old directory still exists and the destination item is missing. Existing destination files are never overwritten, old files are left in place, and `.migrated-from-plugin-dir.json` in the data root prevents a second import.
+
+An upgrade that replaces the old plugin directory removes the source before migration can run. Back up `meetings/`, `settings.json` and `speakers.json` from that directory before upgrading; include `models/` only when an offline copy is needed.
+
+The engine exposes the corresponding locations with `--data`, `--models`/`--cache` and `--root`. The host reads `DSH_MEETING_DATA`, `DSH_MEETING_CACHE` and `DSH_MEETING_STATE` for its three roots.

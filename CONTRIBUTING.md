@@ -42,6 +42,12 @@ pnpm check
 - Describe the currently supported legacy cases. Do not narrate earlier implementations, past bugs or planned cleanups; that belongs in the change description or history.
 - If a constraint can be encoded in a test, keep the test and limit the comment to the reason for the invariant.
 
+## Documentation
+
+- The three README files introduce dsh-meeting as it works today. Avoid change-log phrasing such as "now", "new", "previously" or references to the current patch.
+- Keep release mechanics, secret names and signing flags in `docs/RELEASING.md`; README links to it.
+- Update Chinese, English and Japanese README files together. `tools/test-docs.mjs` checks the guarded tone phrases, release link and local Markdown targets.
+
 ## Adding a client module
 
 - Start with a pure module when possible (`format.js`, `speakers.js`, `notice-policy.js`, `resampler.js`).
