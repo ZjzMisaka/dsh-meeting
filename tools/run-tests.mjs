@@ -25,6 +25,12 @@ const TESTS = [
   { name: 'filter', file: 'test-filter.js' },
   { name: 'recut-lang', file: 'test-recut-lang.js' },
   { name: 'recut-segments', file: 'test-recut-segments.js' },
+  {
+    name: 'recut-worker',
+    file: 'test-recut-worker.mjs',
+    needs: ['models'],
+    args: ({ models }) => [models],
+  },
   { name: 'cluster', file: 'test-cluster.js' },
   {
     name: 'timeline',

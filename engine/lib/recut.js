@@ -54,17 +54,28 @@ export const RECUT_DEFAULTS = {
   scanHopSeconds: 2.5,
 }
 
-/** Speech regions for the whole file, from the production VAD. */
-export function speechRegions(models, samples) {
+/**
+ * Speech regions for the whole file, from the production VAD.
+ *
+ * `onProgress` is called after every one-second feed with the processed fraction,
+ * so the worker can report progress without making this synchronous scanner
+ * itself asynchronous.
+ */
+export function speechRegions(models, samples, onProgress = () => {}) {
   const segmenter = createSegmenter({ models })
   const regions = []
   const take = segments => {
     for (const segment of segments) regions.push({ t0: segment.t0, t1: segment.t1 })
   }
+  const total = Math.max(1, Math.ceil(samples.length / RATE))
+  let done = 0
   for (let at = 0; at < samples.length; at += RATE) {
     take(segmenter.feed(samples.subarray(at, Math.min(samples.length, at + RATE))))
+    done += 1
+    onProgress(Math.min(1, done / total))
   }
   take(segmenter.flush())
+  onProgress(1)
   return regions
 }
 

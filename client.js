@@ -2769,6 +2769,7 @@ window.__ModuleLoader__.load({
       onAskDeleteDiarization,
       onRefine,
       onRecut,
+      recutting,
       onStartRetranslate,
       onCopyTranscript,
       onRequestMinutes,
@@ -2810,7 +2811,7 @@ window.__ModuleLoader__.load({
             ? t('reasonRefining')
             : state.diarizing
               ? t('reasonDiarizing')
-              : state.recutting
+              : recutting
                 ? t('reasonRecutting')
                 : state.whisper === false
                   ? t('reasonNoWhisper')
@@ -2829,7 +2830,7 @@ window.__ModuleLoader__.load({
         // child, so it only makes sense once the recording has stopped.
         const recutReason = recording
           ? t('reasonRecording')
-          : state.recutting
+          : recutting
             ? t('reasonRecutting')
             : state.diarizing
               ? t('reasonDiarizing')
@@ -2837,7 +2838,7 @@ window.__ModuleLoader__.load({
                 ? t('reasonRefining')
                 : null
         buttons.push(
-          actionButton(state.recutting ? t('recutting') : hasRecut ? t('recut') : t('recutCreate'), onRecut, {
+          actionButton(recutting ? t('recutting') : hasRecut ? t('recut') : t('recutCreate'), onRecut, {
             key: 'recut',
             disabled: recutReason !== null,
             reason: recutReason,
@@ -4370,6 +4371,12 @@ window.__ModuleLoader__.load({
     /** Engine jobs the page only starts, cancels or retries: refine, re-cut, retranslate. */
     function useJobs(t, viewing, loadMeeting, loadHistory, targets, state, notices) {
       const [refinePending, setRefinePending] = React.useState(null)
+      // The `/recut` response arrives only after the whole job finishes. Keep a
+      // local pending flag so the click immediately reads as busy and cannot
+      // queue a second request while the engine has not reported back yet.
+      const [recutPending, setRecutPending] = React.useState(false)
+      const recutInFlight = React.useRef(false)
+      const recutting = state.recutting === true || recutPending
       const refinePendingAt = refinePending ? refinePending.at : null
       const refinePendingId = refinePending ? refinePending.id : null
       const pushNotice = notices.push
@@ -4489,33 +4496,46 @@ window.__ModuleLoader__.load({
        * (progress arrives through /state) and then jumps to the new meeting.
        */
       const recutNow = async () => {
+        if (recutInFlight.current) return
+        recutInFlight.current = true
+        setRecutPending(true)
         clearNotice('recutNote')
-        const result = await postJson('/recut', viewing ? { id: viewing.id } : {})
-        // A refused re-cut carries the reason in the body, so a non-2xx answer
-        // is reported as a failure rather than parsed as a success.
-        if (!result.ok) {
-          pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
-          return
+        try {
+          const result = await postJson('/recut', viewing ? { id: viewing.id } : {})
+          // A refused re-cut carries the reason in the body, so a non-2xx answer
+          // is reported as a failure rather than parsed as a success.
+          if (!result.ok) {
+            if (result.data && result.data.error === 'already-recutting') {
+              pushNotice(eventNotice('recutNote', t('reasonRecutting'), 'info', { meetingId }))
+              engineRefreshSoon()
+              return
+            }
+            pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
+            return
+          }
+          const payload = result.data
+          if (payload.available === false) {
+            const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
+            pushNotice(eventNotice('recutNote', t(why[payload.reason] ?? 'recutNoModel'), 'warning', { meetingId }))
+            return
+          }
+          if (!payload.id) {
+            pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
+            return
+          }
+          // The page jumps to the new meeting, so the success note is not scoped to
+          // the original or it would be filtered out before it could be read.
+          pushNotice(eventNotice('recutNote', t('recutDone', { id: payload.id }), 'success'))
+          void loadHistory()
+          // Show the result rather than leaving the user to find it in history.
+          void loadMeeting(payload.id)
+        } finally {
+          setRecutPending(false)
+          recutInFlight.current = false
         }
-        const payload = result.data
-        if (payload.available === false) {
-          const why = { restart: 'recutNeedsRestart', 'no-engine': 'recutNoEngine' }
-          pushNotice(eventNotice('recutNote', t(why[payload.reason] ?? 'recutNoModel'), 'warning', { meetingId }))
-          return
-        }
-        if (!payload.id) {
-          pushNotice(eventNotice('recutNote', t('recutFailed'), 'error', { meetingId }))
-          return
-        }
-        // The page jumps to the new meeting, so the success note is not scoped to
-        // the original or it would be filtered out before it could be read.
-        pushNotice(eventNotice('recutNote', t('recutDone', { id: payload.id }), 'success'))
-        void loadHistory()
-        // Show the result rather than leaving the user to find it in history.
-        void loadMeeting(payload.id)
       }
 
-      return { retryTranslations, refineNow, startRetranslate, cancelRetranslate, recutNow }
+      return { retryTranslations, refineNow, startRetranslate, cancelRetranslate, recutNow, recutting }
     }
 
     /** Transcript search, playback, refined rows, and the scroll that follows them. */
@@ -4953,7 +4973,7 @@ window.__ModuleLoader__.load({
           })
         }
       }
-      if (state.recutting) {
+      if (jobs.recutting) {
         const percent = (state.recutProgress && state.recutProgress.percent) || 0
         entries.push({ key: 'recutting', tone: 'progress', text: `${t('recutting')} ${percent}%` })
       }
@@ -5204,6 +5224,7 @@ window.__ModuleLoader__.load({
               onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
               onRefine: jobs.refineNow,
               onRecut: jobs.recutNow,
+              recutting: jobs.recutting,
               onStartRetranslate: jobs.startRetranslate,
               onCopyTranscript: view.copyTranscript,
               onRequestMinutes: minutes.requestMinutes,

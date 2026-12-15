@@ -166,11 +166,17 @@ const detailFor = id =>
 
 const fetchCalls = []
 const fetchBodies = []
+let heldRecut = null
 const fakeFetch = async (url, options = {}) => {
   const path = String(url).replace(/^http:\/\/127\.0\.0\.1:\d+/, '')
   fetchCalls.push(`${options.method ?? 'GET'} ${path}`)
   if (options.body) fetchBodies.push({ path, body: options.body })
   const json = value => ({ ok: true, status: 200, json: async () => value })
+  if (path === '/recut' && heldRecut) {
+    const hold = heldRecut
+    await hold.promise
+    return json(hold.payload)
+  }
   if (path.startsWith('/state') || path.startsWith('/captions')) return json(engineState)
   if (path.startsWith('/settings')) {
     if ((options.method ?? 'GET') !== 'GET' && options.body) Object.assign(settingsPayload, JSON.parse(options.body))
@@ -560,6 +566,47 @@ try {
   tree = render()
   assert.equal(settingsPayload.overlayEnabled, true, 'checking posts the opt-in setting')
   assert.ok(textOf(tree).includes('overlayOn'), 'the footer reflects the re-enabled overlay')
+
+  // A re-cut acknowledges only when the whole job ends. The click still has to
+  // show the busy label immediately and keep a second click from queuing another
+  // request while the first POST is unanswered.
+  let releaseRecut
+  heldRecut = {
+    promise: new Promise(resolve => {
+      releaseRecut = resolve
+    }),
+    payload: { available: false, reason: 'no-model' },
+  }
+  tree = render()
+  await settle()
+  tree = render()
+  let recutButton = buttons(tree).find(item => item.props?.key === 'recut')
+  assert.ok(recutButton, 'the re-cut button is rendered')
+  assert.equal(typeof recutButton.props.onClick, 'function', 'the re-cut button starts clickable')
+  const beforeRecutCalls = fetchCalls.filter(call => call === 'POST /recut').length
+  const startRecut = recutButton.props.onClick
+  startRecut()
+  startRecut()
+  tree = render()
+  await settle()
+  tree = render()
+  recutButton = buttons(tree).find(item => item.props?.key === 'recut')
+  assert.equal(textOf(recutButton).trim(), 'recutting', 'the busy label shows before the engine answers')
+  assert.equal(recutButton.props['aria-disabled'], 'true', 'the re-cut button locks while the POST is in flight')
+  assert.equal(recutButton.props.onClick, undefined, 'a busy re-cut button does not start another request')
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /recut').length - beforeRecutCalls,
+    1,
+    'a double click queues only one re-cut request',
+  )
+  releaseRecut()
+  heldRecut = null
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  recutButton = buttons(tree).find(item => item.props?.key === 'recut')
+  assert.equal(typeof recutButton.props.onClick, 'function', 'the re-cut button unlocks after the answer')
 
   console.log('client render: all assertions passed')
 } catch (error) {

@@ -9,15 +9,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  buildSegments,
-  findChangePoints,
-  segmentationAvailable,
-  speechRegions,
-  transcribeSegments,
-} from './lib/recut.js'
-import { readWav } from './lib/wav.js'
-import { captionId } from './lib/caption.js'
+import { Worker } from 'node:worker_threads'
+import { hostModulesDir } from './lib/deps.js'
+import { segmentationAvailable } from './lib/recut.js'
 import { MEETING_FILES, meetingIdOf, meetingTracks } from './meeting-files.js'
 import { lockedMeetingLanguage } from './settings-store.js'
 
@@ -135,77 +129,22 @@ export function createRecut(runtime) {
       })
     }
     const started = Date.now()
-    let regionCount = 0
-    let pointCount = 0
     try {
+      // Tell the page the job has started before the worker does anything heavy.
+      // The yield also lets the status frame and a `/state` request leave this
+      // event loop before the old synchronous pre-pass used to block it.
+      report('recut-segmenting', 0)
+      await new Promise(resolve => setImmediate(resolve))
       const sourceTracks = meetingTracks(dir)
-      let captions = []
-      if (sourceTracks.length > 0) {
-        // Re-cut every source on its own timeline. Mixing here would undo the
-        // tracking at exactly the stage that is meant to improve recognition.
-        const share = 1 / sourceTracks.length
-        for (const [index, track] of sourceTracks.entries()) {
-          const base = index * share
-          const { samples } = readWav(track.path)
-          const regions = speechRegions(runtime.models, samples)
-          regionCount += regions.length
-          // A source with no speech (often a silent remote track) needs no
-          // segmentation scan or recognition at all.
-          if (regions.length === 0) {
-            report('recut-segmenting', base + share * 0.5)
-            report('recut-transcribing', base + share * 0.98)
-            continue
-          }
-          report('recut-segmenting', base + share * 0.04)
-          const points = await findChangePoints({
-            models: runtime.models,
-            cacheRoot: runtime.cacheRoot,
-            samples,
-            onProgress: fraction => report('recut-segmenting', base + share * (0.04 + fraction * 0.46)),
-          })
-          pointCount += points.length
-          const segments = buildSegments(regions, points)
-          const own = await transcribeSegments({
-            models: runtime.models,
-            samples,
-            segments,
-            language,
-            pinLanguage,
-            onProgress: fraction => report('recut-transcribing', base + share * (0.5 + fraction * 0.48)),
-          })
-          for (const caption of own) caption.source = track.source
-          captions.push(...own)
-        }
-        const rank = source => (source === 'mic' ? 0 : 1)
-        captions.sort((a, b) => a.t0 - b.t0 || rank(a.source) - rank(b.source) || a.t1 - b.t1)
-        captions = captions.map((caption, index) => ({
-          ...caption,
-          seq: index + 1,
-          id: captionId(index + 1),
-        }))
-      } else {
-        const { samples } = readWav(join(dir, MEETING_FILES.audio))
-        const regions = speechRegions(runtime.models, samples)
-        regionCount = regions.length
-        report('recut-segmenting', 0.04)
-        const points = await findChangePoints({
-          models: runtime.models,
-          cacheRoot: runtime.cacheRoot,
-          samples,
-          onProgress: fraction => report('recut-segmenting', 0.04 + fraction * 0.46),
-        })
-        pointCount = points.length
-        const segments = buildSegments(regions, points)
-        captions = await transcribeSegments({
-          models: runtime.models,
-          samples,
-          segments,
-          language,
-          pinLanguage,
-          onProgress: fraction => report('recut-transcribing', 0.5 + fraction * 0.48),
-        })
-      }
-      if (captions.length === 0) throw new Error('the re-cut produced no captions')
+      const { captions, regionCount, pointCount } = await runRecutWorker({
+        models: runtime.models,
+        cacheRoot: runtime.cacheRoot,
+        tracks: sourceTracks.map(track => ({ source: track.source, path: track.path })),
+        audioPath: join(dir, MEETING_FILES.audio),
+        language,
+        pinLanguage,
+        onProgress: report,
+      })
 
       rmSync(tmpDir, { recursive: true, force: true })
       mkdirSync(tmpDir, { recursive: true })
@@ -248,4 +187,56 @@ export function createRecut(runtime) {
   }
 
   return service
+}
+
+/**
+ * Run a re-cut on a worker thread. The worker sends only coarse progress and the
+ * finished captions back, so this thread stays available for `/state`, recording
+ * and the rest of the HTTP surface while the VAD and recognisers work.
+ */
+function runRecutWorker({ models, cacheRoot, tracks, audioPath, language, pinLanguage, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./lib/recut-worker.js', import.meta.url), {
+      workerData: {
+        models,
+        cacheRoot,
+        tracks,
+        audioPath,
+        language,
+        pinLanguage,
+        hostModules: hostModulesDir(),
+      },
+    })
+    let settled = false
+    const finish = async (settle, value) => {
+      if (settled) return
+      settled = true
+      // Stop the worker before settling: its native model files must be released
+      // before the caller can finish and clean up the job's sandbox.
+      try {
+        await worker.terminate()
+      } catch {}
+      settle(value)
+    }
+    worker.on('message', message => {
+      if (!message || typeof message !== 'object') return
+      if (message.type === 'progress') {
+        onProgress(message.phase, message.fraction)
+        return
+      }
+      if (message.type === 'done') {
+        void finish(resolve, message.result)
+        return
+      }
+      if (message.type === 'error') {
+        const error = new Error(message.message || 're-cut worker failed')
+        if (message.stack) error.stack = message.stack
+        void finish(reject, error)
+      }
+    })
+    worker.on('error', error => void finish(reject, error))
+    worker.on('exit', code => {
+      if (!settled) void finish(reject, new Error(`re-cut worker exited (${code}) without a result`))
+    })
+  })
 }
