@@ -22,7 +22,7 @@ export const recordingRoutes = [
       readJsonBody(req, res, payload => {
         const { state } = ctx
         if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
-        if (state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         // A recording owns the microphone and the CPU; a heavy Whisper pass
         // alongside it would degrade the live captions and the meeting's state.
@@ -52,7 +52,7 @@ export const recordingRoutes = [
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
         const { state } = ctx
-        if (state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
         if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
         if (!diarizationAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'diarization-model-missing' })
@@ -71,7 +71,7 @@ export const recordingRoutes = [
     pattern: '/diarize/delete',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        if (ctx.state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : ctx.state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
         ctx.diarization.clear(dir)
@@ -127,7 +127,7 @@ function startOrStop(ctx, req, res, params, url) {
   if (ctx.token && url.searchParams.get('token') !== ctx.token) return sendJson(req, res, 403, { error: 'bad-token' })
   if (url.pathname === '/start') {
     if (state.refining) return sendJson(req, res, 409, { error: 'refining' })
-    if (state.diarizing) return sendJson(req, res, 409, { error: 'diarizing' })
+    if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'diarizing' })
     if (!modelStatus(ctx.models).core) return sendJson(req, res, 400, { error: 'models-missing' })
     ctx.capture.start()
   } else {

@@ -120,6 +120,23 @@ function expectedFor(settings, source) {
  */
 export function createDiarization(runtime) {
   const service = {}
+  let active = false
+  let activeDir = null
+  let runRevision = 0
+  let progress = null
+
+  /** Whether a separation pass is currently running. */
+  service.isActive = () => active
+  /** Immutable view of this service's job activity and progress. */
+  service.view = () => ({ active, dir: activeDir, revision: runRevision, progress })
+  /**
+   * Clear job flags before a new meeting starts. The last active directory and
+   * revision are retained because the page scopes old notices by them.
+   */
+  service.resetJob = () => {
+    active = false
+    progress = null
+  }
 
   /** The live meeting's captions come from memory; a saved one is re-read. */
   service.captionsFor = dir => (dir === runtime.state.dir ? runtime.state.captions : readMeetingCaptions(dir))
@@ -282,13 +299,13 @@ export function createDiarization(runtime) {
           groups,
         }
         completedCaptions += own.length
-        state.diarizeProgress = { done: Math.min(totalCaptions, completedCaptions), total: totalCaptions, source }
+        progress = { done: Math.min(totalCaptions, completedCaptions), total: totalCaptions, source }
         runtime.broadcast({
           type: 'status',
           status: state.status,
           dir,
           diarizing: true,
-          progress: state.diarizeProgress,
+          progress,
         })
         continue
       }
@@ -299,7 +316,7 @@ export function createDiarization(runtime) {
         { wavPath, forceSpeakers: expected > 1 ? expected : 0 },
         (done, total) => {
           const fraction = total > 0 ? Math.min(1, done / total) : 0
-          state.diarizeProgress = {
+          progress = {
             done: Math.min(totalCaptions, completedCaptions + Math.round(fraction * own.length)),
             total: totalCaptions,
             source,
@@ -309,7 +326,7 @@ export function createDiarization(runtime) {
             status: state.status,
             dir,
             diarizing: true,
-            progress: state.diarizeProgress,
+            progress,
           })
         },
       )
@@ -383,7 +400,7 @@ export function createDiarization(runtime) {
    */
   service.start = async dir => {
     const { state } = runtime
-    if (state.diarizing) return { error: 'busy' }
+    if (active) return { error: 'busy' }
     if (!diarizationAvailable(runtime.models)) return { error: 'models-missing' }
     const captions = service.captionsFor(dir)
     if (!captions.length) return { error: 'no-captions' }
@@ -396,13 +413,13 @@ export function createDiarization(runtime) {
       return { error: 'no-audio' }
     }
     const started = Date.now()
-    state.diarizing = true
-    state.diarizeDir = dir
-    state.diarizeRev = (state.diarizeRev ?? 0) + 1
+    active = true
+    activeDir = dir
+    runRevision += 1
     state.speakerQuality = null
     state.speakerTracks = null
-    state.diarizeProgress = { done: 0, total: captions.length }
-    runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress: state.diarizeProgress })
+    progress = { done: 0, total: captions.length }
+    runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress })
     try {
       if (sources.length > 0) return await service.startTracked(dir, captions, sources)
 
@@ -468,8 +485,8 @@ export function createDiarization(runtime) {
       runtime.broadcast({ type: 'diarization', dir, failed: true })
       return { error: 'failed' }
     } finally {
-      state.diarizing = false
-      state.diarizeProgress = null
+      active = false
+      progress = null
       runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: false })
     }
   }

@@ -326,6 +326,10 @@ try {
     writeFileSync(join(dir, 'transcript.jsonl'), legacyCaptions.map(c => JSON.stringify(c)).join('\n') + '\n')
     const result = await service.start(dir)
     assert.equal(result.ok, true)
+    assert.equal(service.isActive(), false, 'the job releases its active flag after finishing')
+    assert.equal(service.view().progress, null, 'progress is cleared when the job finishes')
+    assert.equal(service.view().dir, dir, 'the last job directory remains for notice scoping')
+    assert.equal(service.view().revision, 1, 'a started pass advances the job revision')
     assert.deepEqual(
       legacyCaptions.map(c => c.speaker),
       [1, 2],

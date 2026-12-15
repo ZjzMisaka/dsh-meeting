@@ -38,6 +38,7 @@ function viewFor(ctx) {
     translation: ctx.translate.view(),
     retranslate: ctx.translate.retranslateView(),
     recut: ctx.recut.view(),
+    speakerJob: ctx.diarization.view(),
     overlayLines: ctx.overlayLineCount(),
     caps: ctx.caps,
   })

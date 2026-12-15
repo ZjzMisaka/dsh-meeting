@@ -1,5 +1,6 @@
 /** Engine state ownership and the pure /state projection used by the status route. */
 import assert from 'node:assert/strict'
+import { createDiarization } from '../engine/diarization.js'
 import { createRecut } from '../engine/recut-job.js'
 import { createRuntimeState } from '../engine/runtime-state.js'
 import { buildStateView } from '../engine/state-view.js'
@@ -24,6 +25,11 @@ assert.equal(second.remoteAudio.status, 'off')
 const recut = createRecut({})
 assert.deepEqual(recut.view(), { active: false, progress: null })
 assert.equal(recut.isActive(), false)
+assert.equal('recutting' in first, false, 're-cut job state is owned by its service')
+const diarization = createDiarization({})
+assert.deepEqual(diarization.view(), { active: false, dir: null, revision: 0, progress: null })
+assert.equal(diarization.isActive(), false)
+assert.equal('diarizing' in first, false, 'speaker-separation job state is owned by its service')
 
 // The projection is a complete snapshot of what /state promises the page. Pin
 // field names: a removal or rename is a client-visible contract change.
@@ -33,10 +39,6 @@ state.dir = '/meetings/20260101-000000'
 state.startedAt = 123
 state.seq = 9
 state.captions = [{ id: 's0001' }, { id: 's0002' }, { id: 's0003' }, { id: 's0004' }, { id: 's0005' }]
-state.diarizing = true
-state.diarizeDir = state.dir
-state.diarizeRev = 2
-state.diarizeProgress = { done: 1, total: 2 }
 state.speakerCount = 3
 state.speakerQuality = { accepted: true }
 state.speakerTracks = { mic: 2 }
@@ -94,6 +96,7 @@ const view = buildStateView({
   translation,
   retranslate,
   recut: { active: true, progress: { phase: 'recut-segmenting', percent: 50 } },
+  speakerJob: { active: true, dir: state.dir, revision: 2, progress: { done: 1, total: 2 } },
   overlayLines: 3,
   caps: { stateCaptionWindow: 3 },
 })
@@ -165,6 +168,10 @@ assert.equal(view.expectedSpeakers, 2)
 assert.equal(view.translateContext, 3)
 assert.equal(view.remoteMeeting, true)
 assert.equal(view.speakers, 3)
+assert.equal(view.diarizing, true)
+assert.equal(view.diarizeDir, state.dir)
+assert.equal(view.diarizeRev, 2)
+assert.deepEqual(view.diarizeProgress, { done: 1, total: 2 })
 assert.equal(view.recutting, true)
 assert.deepEqual(view.recutProgress, { phase: 'recut-segmenting', percent: 50 })
 assert.deepEqual(view.translation, translation)
@@ -184,6 +191,7 @@ const minimal = buildStateView({
   translation: null,
   retranslate: null,
   recut: { active: false, progress: null },
+  speakerJob: { active: false, dir: null, revision: 0, progress: null },
   overlayLines: 3,
   caps: { stateCaptionWindow: 300 },
 })

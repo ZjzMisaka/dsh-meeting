@@ -95,10 +95,10 @@ export function createCapture(runtime) {
   service.start = () => {
     const { state, settings } = runtime
     if (state.status === 'recording') return
-    // A post-meeting pass owns `refining`/`diarizing`; starting a recording now
+    // A post-meeting pass owns refinement/speaker separation; starting a recording now
     // would clear those flags while the job is still writing, so the HTTP route
     // refuses it first and this guard covers the WebSocket control frame too.
-    if (state.refining || state.diarizing) return
+    if (state.refining || runtime.diarization.isActive()) return
     if (!modelStatus(runtime.models).core) {
       state.modelError = '缺少语音识别模型'
       return
@@ -112,7 +112,7 @@ export function createCapture(runtime) {
     state.startedAt = Date.now()
     state.captions = []
     state.seq = 0
-    state.diarizing = false
+    runtime.diarization.resetJob()
     state.refining = false
     state.refineSkipped = null
     state.speakerCount = 0
@@ -120,7 +120,6 @@ export function createCapture(runtime) {
     state.speakerTracks = null
     state.clientStats = null
     state.diarizationRev = 0
-    state.diarizeProgress = null
     state.translationRev = 0
     state.translateProgress = null
     state.progress = null

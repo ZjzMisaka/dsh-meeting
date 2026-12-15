@@ -18,17 +18,13 @@ export function createRecordingState() {
   }
 }
 
-/** Speaker separation progress and its last result. */
-export function createDiarizationState() {
+/** The last speaker-separation result; job activity lives in the diarization service. */
+export function createSpeakerResultState() {
   return {
-    diarizing: false,
-    diarizeDir: null,
-    diarizeRev: 0,
     speakerCount: 0,
     speakerQuality: null,
     speakerTracks: null,
     diarizationRev: 0,
-    diarizeProgress: null,
   }
 }
 
@@ -88,7 +84,7 @@ export function createTranslateState() {
 export function createRuntimeState() {
   return {
     ...createRecordingState(),
-    ...createDiarizationState(),
+    ...createSpeakerResultState(),
     ...createRefinementState(),
     ...createModelState(),
     ...createMinutesState(),
