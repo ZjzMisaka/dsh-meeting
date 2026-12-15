@@ -1,6 +1,7 @@
 /**
- * The post-meeting switches: defaults, on-disk load/save, and the normalisation
- * a patch has to go through.
+ * Settings persistence: on-disk load/save, migrations, and the normalisation
+ * every patch has to pass through. Fresh-install defaults live in
+ * `lib/contracts.js` so the browser bundle can share them.
  *
  * The file carries its own format version, independent of the plugin release.
  * A new version migrates older files in order before normalising them; adding a
@@ -15,59 +16,15 @@
 import { closeSync, copyFileSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { DEFAULT_SETTINGS, defaultSettingsForPlatform } from '../lib/contracts.js'
+
+export { DEFAULT_SETTINGS }
 
 /**
  * Current format version of settings.json. Version 1 is the unversioned file
  * shipped before settings moved out of the plugin directory.
  */
 export const SETTINGS_VERSION = 2
-
-/**
- * Post-meeting switches; editable from the panel and persisted under the DSH
- * data directory (`--data`). `settingsVersion` is file metadata, not a switch:
- * it is deliberately absent here so a PATCH cannot change the format version.
- */
-export const DEFAULT_SETTINGS = {
-  refine: false,
-  refineMaxMinutes: 30,
-  threads: 14,
-  translateTo: [],
-  autoMinutes: true,
-  minRms: 0.002,
-  expectedSpeakers: 0,
-  micExpectedSpeakers: 0,
-  remoteExpectedSpeakers: 0,
-  // Display only: recording, transcription, translation and minutes keep
-  // working when the floating captions are switched off. Fresh installs show
-  // the overlay, exactly as before; an explicit false is kept on disk.
-  overlayEnabled: true,
-  overlayScale: 1,
-  overlayDrag: false,
-  overlayLines: 3,
-  meetingLanguage: 'auto',
-  minutesModel: 'auto',
-  minutesLanguage: 'auto',
-  minutesEffort: 'auto',
-  minutesPrompt: '',
-  translateModel: 'auto',
-  translateEffort: 'off',
-  translateContext: 2,
-  // Retranslation is a separate, manual pass: a thinking model is allowed here,
-  // and the budget is the estimated output tokens of one request.
-  retranslateModel: 'auto',
-  retranslateEffort: 'auto',
-  retranslateBudget: 8000,
-  // New installs capture the computer output as well as the microphone. A saved
-  // choice (including an explicit false) still overrides this default.
-  remoteMeeting: true,
-  // The browser's own voice processing is tuned for calls, not for recognition: its
-  // noise suppressor gates quiet audio to digital silence. The default keeps the echo
-  // canceller and the automatic gain (which still feeds the engine's level gate) and
-  // drops only the suppressor; `raw` turns every stage off for a microphone whose
-  // gain is set by hand.
-  micProcessing: 'clean',
-  micDeviceId: '',
-}
 
 const EFFORTS = ['auto', 'off', 'low', 'high', 'max']
 /** The capture modes the page understands; anything else falls back to `clean`. */
@@ -88,9 +45,8 @@ export function normalizeEffort(value, fallback) {
 /**
  * The meeting-language lock, or null when the meeting is multi-language (`auto`).
  *
- * Two passes recognise a meeting — the live one and the re-cut — and both must
- * honour the same lock. It lives here so neither can drift: the re-cut used to
- * ignore the setting entirely and recognise everything as `auto`.
+ * The live pass and the re-cut both call this so a locked meeting keeps the same
+ * recognition language in either version.
  *
  * @param {{meetingLanguage?: unknown}} settings
  * @returns {string|null}
@@ -115,9 +71,8 @@ export function normalizeBudget(value, fallback) {
 /**
  * The speaker hint is clamped to what the diarizer can honour (0 = no hint).
  *
- * Load and PATCH both call this: a PATCH used to store the raw value, so the
- * clamp only took effect after a restart and `/settings` could echo a number the
- * next boot would silently change.
+ * Load and PATCH both call this, so the value returned by `/settings` is already
+ * the effective value the next load will see.
  *
  * @param {unknown} value
  * @returns {number}
@@ -127,8 +82,8 @@ export function normalizeExpectedSpeakers(value) {
 }
 
 /**
- * The capture mode: `clean` (echo cancellation only), `raw` (nothing), `call`
- * (everything, which is what every release before this one did).
+ * The capture mode: `clean` keeps echo cancellation and automatic gain, `raw`
+ * disables browser processing, and `call` enables every browser DSP stage.
  *
  * @param {unknown} value
  * @returns {string}
@@ -182,10 +137,6 @@ const normalizeModel = (value, fallback) => {
 
 const normalizeOverlayLines = (value, fallback) => normalizeInteger(value, fallback, 2, 5)
 
-/** Fields whose default depends on a fresh-install platform choice, nothing else. */
-const defaultsFor = platform =>
-  platform === 'darwin' ? { ...DEFAULT_SETTINGS, remoteMeeting: false } : DEFAULT_SETTINGS
-
 /**
  * Validate and normalise every known field from the merged document. Unknown
  * fields are intentionally not copied: a switch removed by this release stops
@@ -196,7 +147,7 @@ const defaultsFor = platform =>
  * @returns {Record<string, unknown>} the settings without `settingsVersion`
  */
 function normalizeValues(stored, platform = process.platform) {
-  const defaults = defaultsFor(platform)
+  const defaults = defaultSettingsForPlatform(platform)
   const merged = { ...defaults, ...(isPlainObject(stored) ? stored : {}) }
   return {
     refine: normalizeBoolean(merged.refine, defaults.refine),

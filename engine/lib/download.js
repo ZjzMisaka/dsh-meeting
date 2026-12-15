@@ -56,10 +56,10 @@ export async function downloadFile(url, target, report) {
 /**
  * Why this downloaded file is not what was asked for, or null when it looks usable.
  *
- * A proxy, a captive portal or a redirect can answer 200 with an HTML page; the
- * installer used to rename that into place and then count it as installed forever.
- * Contents are not hashed — these URLs are not pinned — so the check is the size and
- * the first bytes: an empty body, or one that opens like markup.
+ * A proxy, a captive portal or a redirect can answer 200 with an HTML page.
+ * Such a file must never be renamed into place and then treated as installed.
+ * Contents are not hashed — these URLs are not pinned — so the check is the size
+ * and the first bytes: an empty body, or one that opens like markup.
  *
  * @param {string} path
  * @param {string} name

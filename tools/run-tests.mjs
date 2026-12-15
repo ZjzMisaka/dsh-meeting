@@ -11,6 +11,7 @@
  *
  *   node tools/run-tests.mjs                   # everything that needs no fixture
  *   node tools/run-tests.mjs --models models    # plus the checks that need a model
+ *   node tools/run-tests.mjs --no-models        # deterministic CI run, never load local models
  *   node tools/run-tests.mjs --only cluster     # one test, while iterating
  */
 import { spawnSync } from 'node:child_process'
@@ -22,6 +23,10 @@ const TOOLS = dirname(fileURLToPath(import.meta.url))
 
 /** @type {{name: string, file: string, needs?: string[], args?: (fixtures: object) => string[]}[]} */
 const TESTS = [
+  { name: 'contracts', file: 'test-contracts.mjs' },
+  { name: 'runtime-state', file: 'test-runtime-state.mjs' },
+  { name: 'client-modules', file: 'test-client-modules.mjs' },
+  { name: 'client-bundle', file: 'test-client-bundle.mjs' },
   { name: 'filter', file: 'test-filter.js' },
   { name: 'recut-lang', file: 'test-recut-lang.js' },
   { name: 'recut-segments', file: 'test-recut-segments.js' },
@@ -39,7 +44,7 @@ const TESTS = [
     args: ({ models, samples }) => [samples, models],
   },
   { name: 'client', file: 'test-client.cjs' },
-  { name: 'notices', file: 'test-notices.cjs' },
+  { name: 'notices', file: 'test-notices.mjs' },
   { name: 'minutes-title', file: 'test-minutes-title.js' },
   { name: 'minutes-verify', file: 'test-minutes-verify.js' },
   { name: 'client-render', file: 'test-client-render.js' },
@@ -53,7 +58,7 @@ const TESTS = [
   { name: 'pack-modes', file: 'test-pack-modes.mjs' },
   { name: 'minutes-target', file: 'test-minutes-target.js' },
   { name: 'minutes-write', file: 'test-minutes-write.js' },
-  { name: 'remote-mixer', file: 'test-remote-mixer.cjs' },
+  { name: 'remote-mixer', file: 'test-remote-mixer.mjs' },
   { name: 'tracks-unit', file: 'test-tracks-unit.mjs' },
   { name: 'tracked-speakers', file: 'test-tracked-speakers.mjs' },
   {
@@ -62,7 +67,7 @@ const TESTS = [
     needs: ['models'],
     args: ({ models }) => [models],
   },
-  { name: 'resampler', file: 'test-resampler.cjs' },
+  { name: 'resampler', file: 'test-resampler.mjs' },
   { name: 'sidecar-dsp', file: 'test-sidecar-dsp.mjs', needs: ['sidecar'] },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },
@@ -78,7 +83,7 @@ const option = flag => {
 }
 const REPO = join(TOOLS, '..')
 const fixtures = {
-  models: option('--models') ?? join(REPO, 'models'),
+  models: argv.includes('--no-models') ? '' : (option('--models') ?? join(REPO, 'models')),
   samples: option('--samples') ?? join(REPO, 'samples', 'test-two-speakers.wav'),
   sidecar: join(REPO, 'sidecar', 'SystemAudio.exe'),
 }

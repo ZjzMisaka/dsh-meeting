@@ -12,6 +12,7 @@
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
 import { segmentationAvailable } from './lib/recut.js'
 import { loadOrt, ortInstalled } from './lib/ort-runtime.js'
@@ -36,7 +37,7 @@ const args = parseArgs(process.argv.slice(2))
 setHostModules(args['host-modules'] ?? process.env.DSH_HOST_MODULES)
 const { WebSocketServer, WebSocket } = loadPackage('ws')
 
-const PORT = Number(args.port ?? 41871)
+const PORT = Number(args.port ?? DEFAULT_ENGINE_PORT)
 const MODELS = args.models
 const ROOT = args.root ?? join(process.cwd(), 'meetings')
 
@@ -127,7 +128,7 @@ const routeTable = flattenRoutes([
  * @param {import('node:http').ServerResponse} res
  */
 function handleRequest(req, res) {
-  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
+  const url = new URL(req.url ?? '/', `http://${ENGINE_HOST}:${PORT}`)
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       ...corsHeadersFor(req),
@@ -173,7 +174,7 @@ const wss = new WebSocketServer({
   verifyClient: ({ req }) => !req.headers.origin || Boolean(allowedOrigin(req)),
 })
 wss.on('connection', (socket, req) => {
-  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`)
+  const url = new URL(req.url ?? '/', `http://${ENGINE_HOST}:${PORT}`)
   if (runtime.token && url.searchParams.get('token') !== runtime.token) return socket.close(1008, 'bad token')
   const trackInfo = parseTrackQuery(url.searchParams.has('tracks') ? url.searchParams.get('tracks') : null)
   if (!trackInfo.ok) return socket.close(1008, 'bad tracks')
@@ -245,9 +246,9 @@ migrateMinutes(ROOT)
 // with its parent, so a previous overlay can still be on screen here.
 killStaleSidecars(PORT)
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, ENGINE_HOST, () => {
   console.log(
-    `[engine] listening on http://127.0.0.1:${PORT} (models=${MODELS}, data=${DATA_ROOT}, cache=${CACHE_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
+    `[engine] listening on http://${ENGINE_HOST}:${PORT} (models=${MODELS}, data=${DATA_ROOT}, cache=${CACHE_ROOT}, meetings=${ROOT}, host_modules=${hostModulesDir() || 'none'})`,
   )
   // macOS keeps the helper warm while the setting is on (it is opt-in there).
   // Then a meeting starts on two tracks without waiting for a cold helper or a

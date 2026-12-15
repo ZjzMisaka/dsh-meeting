@@ -48,7 +48,6 @@ try {
   const modes = new Map()
   let offset = 0
   while (offset + 512 <= fixed.length) {
-    const block = fixed[offset]
     if (fixed.subarray(offset, offset + 512).every(byte => byte === 0)) break
     const nameEnd = fixed.indexOf(0, offset)
     const name = fixed.subarray(offset, nameEnd).toString('utf8')

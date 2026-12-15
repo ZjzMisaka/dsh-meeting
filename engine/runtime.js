@@ -32,64 +32,13 @@ import {
   writeFinalTranscript,
 } from './meeting-files.js'
 import { loadNameBook, rememberName, saveNameBook } from './name-book.js'
+import { createRuntimeState } from './runtime-state.js'
 import { createCapabilities } from './capability-cache.js'
 import { createTranslate } from './translate.js'
 import { createCapture } from './capture.js'
 import { createDiarization } from './diarization.js'
 import { createRecut } from './recut-job.js'
 import { createSidecars } from './sidecars.js'
-
-/**
- * Live engine state.
- *
- * `status`, `dir`, `captions` and `seq` are the recording itself; the rest are
- * per-job progress and result fields that a running pass fills in (`progress`,
- * `modelError`, `download`, `clientStats` and friends are created on first use
- * rather than declared here, so this list is not the full key set).
- */
-function createState() {
-  return {
-    status: 'idle',
-    dir: null,
-    startedAt: null,
-    captions: [],
-    seq: 0,
-    diarizing: false,
-    /** The meeting the current (or last) diarization was aimed at, so notices can be scoped. */
-    diarizeDir: null,
-    /** Bumped for every diarization attempt, so a repeated warning can be told apart. */
-    diarizeRev: 0,
-    refining: false,
-    /** The meeting being refined right now, and a counter bumped when a pass ends. */
-    refineDir: null,
-    refineRev: 0,
-    recutting: false,
-    recutProgress: null,
-    speakerCount: 0,
-    speakerQuality: null,
-    speakerTracks: null,
-    tracks: [],
-    diarizationRev: 0,
-    diarizeProgress: null,
-    refineSkipped: null,
-    llmRoutes: [],
-    minutesRequest: 0,
-    minutesRequestDir: null,
-    minutesGenerating: false,
-    minutesError: null,
-    remoteAudioPort: null,
-    // Per-launch secret the browser must present to the system-audio helper.
-    // Never persisted; rotated every time the helper is started.
-    remoteAudioToken: null,
-    // off | unavailable | starting | ready | failed (+ optional reason)
-    remoteAudio: { status: 'off' },
-    translateRetry: 0,
-    translateProgress: null,
-    backfillUntil: null,
-    retranslate: null,
-    retranslateRev: 0,
-  }
-}
 
 /**
  * Build one engine runtime.
@@ -132,7 +81,9 @@ export function createRuntime(options) {
     ortReady: options.ortReady === true,
     ortWanted: options.ortWanted === true,
 
-    state: createState(),
+    // Fields are grouped by owning service in runtime-state.js and still merged
+    // into one flat object for the incremental service migration.
+    state: createRuntimeState(),
     settings: loadSettingsForRuntime(settingsFile),
 
     // Recording handles, replaced as a meeting starts and stops.

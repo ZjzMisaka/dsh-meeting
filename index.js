@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_ENGINE_PORT } from './lib/contracts.js'
 import { macOSAtLeast, sidecarPaths, systemAudioProtocolSafe } from './lib/platform.js'
 import { createEngineClient } from './host/engine-client.js'
 import { createEngineProcess } from './host/engine-process.js'
@@ -21,7 +22,7 @@ import { migrateLegacyData } from './host/data-migration.js'
 export const name = 'dsh-meeting-plugin'
 export const inject = ['tools', 'llm']
 
-const PORT = 41871
+const PORT = DEFAULT_ENGINE_PORT
 const ROOT = dirname(fileURLToPath(import.meta.url))
 
 /**
@@ -77,9 +78,8 @@ export function apply(ctx) {
     overlay: sidecars.overlay,
     systemAudio,
   }
-  // Import-time setup used to write logs beside the plugin code. The logger is
-  // now built from the state directory once per apply; its directory has to
-  // exist before the first line is written.
+  // Build the logger from the state directory once per apply; its directory has
+  // to exist before the first line is written.
   const logging = createLogging({ logDir: resolved.logs })
   mkdirSync(paths.dataRoot, { recursive: true })
   mkdirSync(paths.cacheRoot, { recursive: true })

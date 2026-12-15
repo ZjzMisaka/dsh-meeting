@@ -98,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 1. サイドバーの **会議 → 新しい会議** を押す（初回はマイク許可）；
 2. 話すとフローティング字幕が流れ、訳文が下に並ぶ；
 3. **⚙ 設定 → 翻訳先** で複数選択。録音中に追加した言語はそれ以降の発話だけが対象で、会議後に追加した言語は自動で補完されません。文字起こしタブの **再翻訳** で会議全体を補ってください；
-4. **停止** を押すと、任意の Whisper 精修のあと議事録が生成されます（話者分離は手動です）；
+4. **停止** を押すと、自動議事録が有効なら議事録が生成されます。自動精修が有効で会議が長さ上限以内なら、先に任意の Whisper 精修が実行されます（既定はオフ。**精修** から手動でも実行できます）。話者分離は手動です；
 5. 話者を分けたいときは文字起こしタブの **話者を分ける** を押します。マイクの行は「マイク側話者 N」、リモート会議の行は「リモート話者 N」になり、グループ分け・番号・名前・統合はいずれもトラックごとに独立しています。自動モードで片方の信頼度が低いときは、そのトラックだけ結果を保存せず通知し、もう片方は保存します。設定の「マイクの想定人数」「リモートの想定人数」で人数を指定できます（`1` はそのトラック全体を 1 話者に割り当て）。結果を消すには **話者を削除**、やり直すには **もう一度分ける**；
 6. **議事録** タブで確認。時刻を押すと文字起こしの該当行へジャンプ。自動議事録がオフの場合は **議事録を生成** で作成・再生成できます。生成中はボタンが **生成中…** になり押せなくなります；
 7. 精度を上げたいときは **精修**。保存済みの会議を開いてからも精修できます。精修結果は各行の「精」ボタンの後ろにあり、「精修を表示」で全文表示できます。
@@ -207,14 +207,19 @@ $DSH_HOME/
 
 ## 開発
 
-まとめて実行（`node` と `pnpm` が必要。DSH のランタイムに両方入っています）：
+チェックを実行（Node 24 と pnpm 11 が必要。DSH のランタイムに両方入っています）：
 
 ```powershell
+pnpm build:client   # src/client.js と src/client/* から公開エントリ client.js をビルド
+pnpm check          # eslint + prettier --check + モデル不要の決定論的テスト
+pnpm test:offline   # モデル不要のテストのみ
 pnpm test           # tools/run-tests.mjs：すべてのアサート検査。models/ やサイドカーが無ければ該当するものはスキップ
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check .、コミット前に実行
 ```
+
+モジュール境界・コメント・テストの約束は [CONTRIBUTING.md](CONTRIBUTING.md)、[アーキテクチャ](docs/ARCHITECTURE.md)、[データ形式](docs/DATA_FORMATS.md)、[開発とテスト](docs/DEVELOPMENT.md) を参照してください。ルートの `client.js` は生成物なので手で編集しません。
 
 `tools/run-tests.mjs` はモデルディレクトリの指定や 1 件だけの実行もできます：
 
@@ -264,11 +269,11 @@ powershell -ExecutionPolicy Bypass -File scripts\build-sidecar.ps1
 
 ### UI 言語の追加
 
-1. `client.js` の `DICT` に辞書を追加（キーは `en` と同一）；
+1. `src/client/i18n.js` の `DICT` に辞書を追加（キーと `{プレースホルダー}` は `en` と同一）；
 2. `locale/<tag>.json` に `meta.title` と `meta.description` を追加；
 3. 必要なら `README.<tag>.md` を追加。
 
-キーがずれると `tools/test-client.cjs` が失敗します。
+変更後は `pnpm build:client` を実行します。`tools/test-client-modules.mjs` がキーとプレースホルダーの不一致を、`tools/test-client-bundle.mjs` が古いバンドルを検出します。
 
 ## リリース（メンテナ向け）
 

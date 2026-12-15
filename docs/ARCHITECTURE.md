@@ -1,0 +1,94 @@
+# Architecture
+
+This file describes ownership and dependency direction. Feature details and user-facing behaviour belong in the README files.
+
+## Runtime topology
+
+```text
+DSH host process
+  index.js ── host/* ── HTTP/JSON + WebSocket ── engine process
+     │            │                               engine/server.js
+     │            └─ DSH tools + LLM calls           ├─ routes/*
+     └─ ctx.effect disposers                         ├─ runtime services
+                                                     └─ native sidecars
+
+DSH web page
+  client.js (built artifact) ── REST/WS on loopback ── engine
+       ▲
+  src/client.js + src/client/*
+```
+
+- `index.js` is the host entry. It resolves state, cache and meeting paths, starts the engine, wires translation/minutes loops and registers `meeting_*` tools. It contains no domain algorithm.
+- `client.js` is the browser bundle loaded through `window.__ModuleLoader__.load`. Its module ID must equal the package name. Its source is `src/client.js` plus `src/client/*`; build it with `pnpm build:client`. The bundle must run again on every evaluation because the loader invalidates the old factory for HMR.
+- `engine/server.js` is the engine process: argument parsing, HTTP dispatch, the `/ingest` WebSocket and shutdown. It composes `engine/runtime.js`; it does not own meeting formats or job logic.
+- `engine/routes/*` are transport adapters. They validate request shape, call runtime services and format responses. New business logic should not be added to a route unless it is genuinely HTTP-specific.
+- `engine/runtime.js` is currently the composition root and shared state container for routes. Initial state is grouped by owning service in `engine/runtime-state.js`, and the `/state` projection is a pure function in `engine/state-view.js`. Known debt: those groups are still merged into one flat `state` object written directly by routes/services. New background work should expose a narrow service API instead of adding more ad-hoc flags.
+- Native sidecars (`sidecar/*.cs`, `sidecar/macos/**/*.swift`) capture computer audio and draw the overlay. They are separate processes with their own authenticated protocol.
+
+## Shared contracts
+
+`lib/contracts.js` is the single source for:
+
+- loopback host and default port;
+- capture source IDs, per-source WAV names and `tracks.json`;
+- meeting directory file names and re-cut-related minutes names;
+- fresh-install settings defaults and the macOS platform override.
+
+It is pure data so both Node and the browser bundle can import it. Network response shapes and the full meeting snapshot still rely on documentation and tests rather than a runtime schema. Add a contract test before changing any field that crosses a process or survives on disk.
+
+Other shared modules:
+
+- `lib/minutes-verify.js`: deterministic citation checks, audit/digest helpers, prompts and rendering for verified minutes.
+- `lib/cjk.js`: language-neutral CJK text helpers.
+- `lib/paths.js` and `lib/platform.js`: Node-only path/platform resolution for the host.
+
+## Engine services
+
+`createRuntime(options)` constructs one runtime for one process. It currently exposes services by name:
+
+| Service | Responsibility |
+|---|---|
+| `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement |
+| `translate` | translation queue, retries and manual retranslation state |
+| `diarization` | background speaker clustering per source track |
+| `recut` | whole-meeting re-segmentation in a worker and atomic replacement of `recut/` |
+| `sidecars` | overlay and system-audio child processes, readiness and token state |
+| `capabilities` | model/runtime availability reported to the page |
+| `store`, `names`, `settingsStore` | narrow adapters over meeting files, the speaker name book and settings persistence |
+
+Concurrency rules:
+
+- CPU-heavy ONNX/Whisper work runs in worker threads or separate processes; HTTP handlers should not block on it.
+- Long background jobs publish progress through `runtime.broadcast` and `/state`, not through a request held open until completion.
+- Engine files use temporary paths and replace/rename for settings, minutes and re-cut output where a crash could otherwise leave a partial result.
+
+## Host responsibilities
+
+`host/engine-process.js` spawns, monitors and stops the engine. `host/engine-client.js` is the only HTTP/JSON client used by host loops; its base URL uses the shared host/port contract. `host/llm.js` wraps DSH model discovery and calls. `host/translate-loop.js`, `host/retranslate-loop.js` and `host/minutes.js` run host-side jobs against the engine API. `host/tools.js` exposes transcript/minutes tools to DSH.
+
+Every timer, socket and child process is registered through `ctx.effect`. The disposer sets `lifecycle.disposed`; loops check it before re-arming timers or starting another HTTP request. Do not create import-time side effects in host modules.
+
+## Client responsibilities
+
+`src/client.js` is still the assembly point for the React page, hooks and audio capture. Pure pieces have been extracted under `src/client/`:
+
+- `i18n.js`: three dictionaries and translator fallback;
+- `format.js`, `speakers.js`: display and speaker-key helpers;
+- `api.js`: the browser HTTP boundary, injectable for tests;
+- `notice-policy.js`: notice lifetime/signature rules;
+- `resampler.js`, `capture-worklet.js`: audio resampling and the worklet source;
+- `text-view.js`: transcript highlights, translation lines, minutes markdown and skip-reason rendering with injected React/theme dependencies;
+- `initial-settings.js`: the subset shown before `/settings` answers, derived from shared defaults.
+
+The page receives React from the DSH loader factory through `require('react')`. Extracted modules must not add their own bare runtime imports. The root bundle must remain a self-contained non-module script.
+
+## Compatibility boundaries
+
+These are public contracts and require an explicit migration rather than a cleanup rename:
+
+- DSH bundle metadata in `package.json`, root exports and the client module ID;
+- loopback port default and endpoint paths consumed by host tools, tests and the page;
+- meeting directory layout, JSONL fields, speaker keys and settings file version;
+- native sidecar API and the macOS manifest protocol/hash checks.
+
+See [DATA_FORMATS.md](DATA_FORMATS.md) for persistent formats and [DEVELOPMENT.md](DEVELOPMENT.md) for checks and test layout.

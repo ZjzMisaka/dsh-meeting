@@ -1,5 +1,5 @@
 /**
- * Browser-free check for the band-limited resampler in client.js.
+ * Browser-free check for the band-limited resampler module used by the client.
  *
  * The block between its `── resampler ──` markers is evaluated exactly as it ships,
  * then fed tones at the rates an audio graph actually reports (48 kHz, 44.1 kHz).
@@ -7,15 +7,11 @@
  * passband tone at its amplitude while rejecting everything above the 8 kHz Nyquist
  * that would otherwise fold back into the speech band.
  *
- *   node tools/test-resampler.cjs
+ *   node tools/test-resampler.mjs
  */
-const fs = require('node:fs')
-const path = require('node:path')
+import { RESAMPLE_TAPS, createResampler } from '../src/client/resampler.js'
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
-const match = source.match(/\/\/ ── resampler ──[^\n]*\n([\s\S]*?)\/\/ ── \/resampler ──/)
-if (!match) throw new Error('resampler block not found in client.js')
-const dsp = new Function(`${match[1]}\nreturn { createResampler, RESAMPLE_TAPS }`)()
+const dsp = { createResampler, RESAMPLE_TAPS }
 
 /**
  * Run `seconds` of one tone (or a DC level when `tone` is 0) through a fresh

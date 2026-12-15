@@ -1,0 +1,50 @@
+# Data formats
+
+Persistent names and settings defaults are defined in `lib/contracts.js`. The tables below describe their meaning; the contract test in `tools/test-contracts.mjs` pins the exported names and defaults.
+
+## Meeting directory
+
+Each meeting is a local-time directory id, `YYYYMMDD-HHMMSS`, under the configured meetings root. A re-cut lives at `<original-id>/recut/`.
+
+| Path | Purpose |
+|---|---|
+| `audio.wav` | 16 kHz mono compatibility mix; retained for older readers and tools |
+| `mic.wav` | independent microphone track |
+| `remote.wav` | independent computer-output track when remote meeting capture is on |
+| `tracks.json` | track manifest used to distinguish tracked meetings from the legacy single-stream format |
+| `transcript.jsonl` | live captions written while recording |
+| `transcript.final.jsonl` | final captions including source, source-local speaker and refinement fields |
+| `transcript.whisper.jsonl` | intermediate Whisper refinement output when present |
+| `meta.json` | meeting metadata, including the original meeting of a re-cut |
+| `translations.json` | persisted translations keyed by caption |
+| `speakers.json` | speaker clustering/quality report |
+| `speaker-names.json` | per-source speaker names |
+| `minutes.md` | rendered minutes |
+| `minutes.audit.json` | structured verification/audit record and content/transcript digests |
+
+Do not rename these files in a cleanup. Add a new format plus a reader fallback, and keep compatibility fixtures in tests.
+
+## Tracks and speaker keys
+
+- Capture source IDs are `mic` and `remote`, in that channel order.
+- A legacy single-stream caption has no `source`; tracked captions always carry one.
+- Speaker numbers are local to a source. The canonical UI/audit key is `<source>:<number>` for tracked captions and `<number>` for legacy captions.
+- Names and merges apply only within the same source; `mic:1` and `remote:1` are different speakers.
+
+The key helpers in `src/client/speakers.js` are deliberately mirrored by engine audit helpers; tests cover both sides. Do not normalize a missing source to `mic`.
+
+## Re-cuts
+
+A re-cut reuses the original recording and writes independent transcript, metadata, speaker, translation and minutes files under `recut/`. The directory is replaced only after a successful pass. Routes address it with the composite id `<meeting-id>/recut`.
+
+## Settings
+
+- Defaults live in `DEFAULT_SETTINGS` in `lib/contracts.js`.
+- `settingsVersion` is file metadata and is added by `engine/settings-store.js`.
+- Version 1 is the unversioned file format. The ordered migration chain runs before normalisation, so unknown/retired keys are dropped and defaults fill missing fields.
+- On macOS a fresh install defaults `remoteMeeting` to `false`; other platforms default to `true`. Explicit saved values win on every platform.
+- Writes use a temporary file and atomic rename. A migration/normalisation backup is kept as `settings.json.bak`; unreadable JSON is kept as `settings.json.corrupt`.
+
+## Minutes audit
+
+`minutes.audit.json` records verification status, per-claim outcomes, claim/evidence data and digests for the rendered minutes and transcript snapshot. A reader marks the audit stale when either digest no longer matches. Deterministic citation checks live in `lib/minutes-verify.js`; model calls and file writes live in `host/minutes.js`.

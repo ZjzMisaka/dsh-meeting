@@ -63,10 +63,8 @@ export function migrateMinutes(root) {
 /**
  * The language hint a re-cut recognises with, and whether it is a lock.
  *
- * Mirrors the live pass: a locked meeting language wins over the detected one,
- * and with `auto` the engine's own language hint applies. The re-cut used to
- * ignore the setting and always recognise as `auto`, so a locked meeting came
- * out worse after a re-cut than it did while recording.
+ * The live pass and the re-cut share the rule: a locked meeting language wins,
+ * and with `auto` the engine's own language hint applies.
  *
  * @param {{settings?: object, runtimeLanguage?: string}} options
  * @returns {{language: string, pinLanguage: boolean}}
@@ -131,8 +129,8 @@ export function createRecut(runtime) {
     const started = Date.now()
     try {
       // Tell the page the job has started before the worker does anything heavy.
-      // The yield also lets the status frame and a `/state` request leave this
-      // event loop before the old synchronous pre-pass used to block it.
+      // The yield lets the status frame and a `/state` request leave this event
+      // loop before the worker starts loading models.
       report('recut-segmenting', 0)
       await new Promise(resolve => setImmediate(resolve))
       const sourceTracks = meetingTracks(dir)

@@ -8,6 +8,7 @@
  */
 import { LANG_NAME } from './llm.js'
 import { backoff } from './util.js'
+import { ENGINE_HOST } from '../lib/contracts.js'
 
 /** Attempts allowed per caption before it is reported as failed. */
 const MAX_ATTEMPTS = 3
@@ -372,7 +373,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     if (!SocketImpl) return
     let socket
     try {
-      socket = new SocketImpl(`ws://127.0.0.1:${port}/ingest`)
+      socket = new SocketImpl(`ws://${ENGINE_HOST}:${port}/ingest`)
     } catch {
       // Best-effort: the 2s poll still translates, so a failed handshake only costs
       // latency. Retry once the engine is up.

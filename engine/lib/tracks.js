@@ -6,15 +6,9 @@
  * mixed `audio.wav` is still written for older features, but it is never the
  * source of a tracked meeting's speech or speaker labels.
  */
+import { TRACK_FILES, TRACK_IDS, TRACKS_FILE } from '../../lib/contracts.js'
 
-/** The only capture sources, in their on-wire channel order. */
-export const TRACK_IDS = ['mic', 'remote']
-
-/** The independent mono recording each source owns. */
-export const TRACK_FILES = { mic: 'mic.wav', remote: 'remote.wav' }
-
-/** The manifest that tells a meeting apart from the pre-track format. */
-export const TRACKS_FILE = 'tracks.json'
+export { TRACK_FILES, TRACK_IDS, TRACKS_FILE }
 
 /**
  * Read the optional `tracks` query parameter.

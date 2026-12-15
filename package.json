@@ -2,6 +2,7 @@
   "name": "dsh-meeting-plugin",
   "version": "0.6.4",
   "type": "module",
+  "packageManager": "pnpm@11.28.5",
   "description": "Meeting capture, live captions overlay, transcript and minutes for DeepSeek Harness",
   "keywords": [
     "dsh-plugin",
@@ -39,7 +40,10 @@
     "ws": "^8.23.1"
   },
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
     "test": "node tools/run-tests.mjs",
+    "test:offline": "node tools/run-tests.mjs --no-models",
+    "check": "eslint . && prettier --check . && node tools/run-tests.mjs --no-models",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -70,6 +74,7 @@
   "devDependencies": {
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@eslint/js": "^10.0.1",
+    "esbuild": "0.27.2",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",

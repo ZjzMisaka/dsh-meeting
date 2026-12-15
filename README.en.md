@@ -98,7 +98,7 @@ The script is idempotent: existing files are skipped. It is handy for offline se
 1. Click **Meeting** in the sidebar → **New meeting**; the first time it asks for microphone access.
 2. Speak. The overlay scrolls the latest captions, with translated lines underneath.
 3. Pick translation targets under **⚙ Settings → Translation targets** (multiple allowed). A language added while recording only covers what is said after it; a language added after the meeting is not backfilled — press **Retranslate** on the transcript tab to cover the whole meeting.
-4. Press **Stop**: the optional Whisper pass runs, then the minutes are written. Speaker separation is manual.
+4. Press **Stop**: automatic minutes are generated when enabled. If automatic refinement is enabled and the meeting is within its length limit, the optional Whisper pass runs first (off by default; **Refine** also works manually). Speaker separation is manual.
 5. To label speakers, press **Separate speakers** in the transcript action bar. Microphone captions become “Microphone speaker N” and remote-meeting captions become “Remote-end speaker N”; grouping, numbering, names and merges are separate per track. In automatic mode a weak track is rejected with a notice while the other track is still saved. Set “Microphone expected speakers” and “Remote expected speakers” to force counts (1 assigns that whole track to one speaker), press **Delete speakers** to remove results, and **Separate again** to re-run.
 6. Open the **Minutes** tab; clicking a timestamp jumps back to that line in the transcript. If automatic minutes are off, press **Generate minutes** there to create or refresh them; the button shows **Generating…** and is disabled while a run is in flight, so one meeting never generates twice at once.
 7. For higher accuracy press **Refine**; a saved meeting can be refined the same way. The refined line hides behind a per-row “R” button; “Show refined” expands all of them.
@@ -207,14 +207,19 @@ $DSH_HOME/
 
 ## Development
 
-Run the checks in one command (needs `node` and `pnpm`; the DSH runtime ships both):
+Run the checks (Node 24 and pnpm 11; the DSH runtime ships both):
 
 ```powershell
+pnpm build:client   # build the public client.js entry from src/client.js and src/client/*
+pnpm check          # eslint + prettier --check + deterministic model-free tests
+pnpm test:offline   # model-free tests only
 pnpm test           # tools/run-tests.mjs: all asserting checks, model/sidecar-dependent ones skipped when missing
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check ., run this before committing
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [Architecture](docs/ARCHITECTURE.md), [Data formats](docs/DATA_FORMATS.md) and [Development and tests](docs/DEVELOPMENT.md) for module boundaries, comments and testing conventions. The root `client.js` is generated and must not be edited by hand.
 
 `tools/run-tests.mjs` also takes a different model directory, or one test at a time:
 
@@ -264,11 +269,11 @@ The script uses the .NET Framework compiler that ships with Windows (no SDK need
 
 ### Adding a UI language
 
-1. Add a dictionary to `DICT` in `client.js` with the same keys as `en`;
+1. Add a dictionary to `DICT` in `src/client/i18n.js` with the same keys and `{placeholders}` as `en`;
 2. Add `locale/<tag>.json` with `meta.title` and `meta.description`;
 3. Add `README.<tag>.md` if you want a translated readme.
 
-`tools/test-client.cjs` fails when the dictionaries drift apart.
+Run `pnpm build:client` afterwards. `tools/test-client-modules.mjs` rejects key or placeholder drift, and `tools/test-client-bundle.mjs` rejects a stale bundle.
 
 ## Release (maintainers)
 

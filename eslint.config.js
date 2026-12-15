@@ -15,6 +15,8 @@ export default [
       'docs/**',
       'sidecar/**',
       'tools/loopback-spike/**',
+      // Built from src/client.js by scripts/build-client.mjs.
+      'client.js',
     ],
   },
   js.configs.recommended,
@@ -36,7 +38,7 @@ export default [
   },
   {
     // The browser half runs in the page, not in Node.
-    files: ['client.js'],
+    files: ['src/client.js', 'src/client/**/*.js'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -51,11 +53,8 @@ export default [
       'no-empty': ['error', { allowEmptyCatch: true }],
       'no-constant-condition': ['error', { checkLoops: false }],
       'no-control-regex': 'off',
-      // The `let payload = {}` + try/parse + return-400 pattern is repeated at
-      // every route; the dedup pass replaces those with one body reader, which
-      // empties this rule's report. It stays a warning until then.
-      'no-useless-assignment': 'warn',
-      eqeqeq: ['warn', 'smart'],
+      'no-useless-assignment': 'error',
+      eqeqeq: ['error', 'smart'],
     },
   },
   prettier,

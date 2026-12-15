@@ -286,7 +286,7 @@ const port = await new Promise(resolve => engine.listen(0, '127.0.0.1', () => re
 
 // —— Host copy: same code, test port, no engine child ——
 const hostSource = readFileSync(join(ROOT, 'index.js'), 'utf8')
-const patched = hostSource.replace('const PORT = 41871', `const PORT = ${port}`)
+const patched = hostSource.replace('const PORT = DEFAULT_ENGINE_PORT', `const PORT = ${port}`)
 assert.notEqual(patched, hostSource, 'the test port patch must apply')
 writeFileSync(
   join(hostDir, 'package.json'),

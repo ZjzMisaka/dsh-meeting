@@ -1,19 +1,14 @@
 /**
- * Browser-free check for the source-track worklet inside client.js.
+ * Browser-free check for the source-track worklet source used by the client.
  *
  * The worklet source is a template string in the client bundle; this script
  * evaluates that exact string with a minimal AudioWorkletProcessor mock. The
  * old mixer combined both sources and limited the sum here; the new contract is
  * two raw channels on one clock, with drop-induced gaps kept as silence.
  *
- *   node tools/test-remote-mixer.cjs
+ *   node tools/test-remote-mixer.mjs
  */
-const fs = require('node:fs')
-const path = require('node:path')
-
-const source = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
-const match = source.match(/const code = `\n([\s\S]*?)`\n/)
-if (!match) throw new Error('worklet code not found in client.js')
+import { CAPTURE_WORKLET_SOURCE } from '../src/client/capture-worklet.js'
 
 let outputs = []
 class MockProcessor {
@@ -27,7 +22,7 @@ let Registered = null
 global.registerProcessor = (name, processor) => {
   Registered = processor
 }
-eval(match[1])
+eval(CAPTURE_WORKLET_SOURCE)
 if (!Registered) throw new Error('worklet processor was not registered')
 
 const pcmChunk = (samples, value) => new Int16Array(samples).fill(value).buffer

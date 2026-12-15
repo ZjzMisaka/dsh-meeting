@@ -3,10 +3,9 @@
  * the engine can run it on a worker thread.
  *
  * Reading the recording, running the whole-file VAD, scanning the segmentation
- * model and re-transcribing every segment used to share the engine's only
- * thread. On a slower machine that left `/state` and every other request waiting
- * behind the job. The worker owns all of that here; the engine keeps answering
- * and only receives progress messages and the finished captions.
+ * model and re-transcribing every segment would otherwise occupy the engine's
+ * only thread and stall `/state`. The worker owns all CPU work; the engine keeps
+ * answering and receives only progress messages and the finished captions.
  */
 import { captionId } from './caption.js'
 import { buildSegments, findChangePoints, speechRegions, transcribeSegments } from './recut.js'

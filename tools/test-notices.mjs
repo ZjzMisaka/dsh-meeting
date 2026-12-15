@@ -1,23 +1,15 @@
 /**
- * Browser-free check for the notice policy in client.js.
+ * Browser-free check for the notice policy module used by the client bundle.
  *
  * The block between its `── notices ──` markers decides how long each kind of
  * message stays on screen. What it must guarantee: success and info fade after
  * their window, warnings linger longer, progress and confirmations never expire,
  * and an error stays until it is dismissed or its condition changes.
  *
- *   node tools/test-notices.cjs
+ *   node tools/test-notices.mjs
  */
-const fs = require('node:fs')
-const path = require('node:path')
-const assert = require('node:assert/strict')
-
-const source = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
-const match = source.match(/\/\/ ── notices ──[^\n]*\n([\s\S]*?)\/\/ ── \/notices ──/)
-if (!match) throw new Error('notices block not found in client.js')
-const policy = new Function(`${match[1]}\nreturn { NOTICE_TTL, noticeTtl, noticeExpired, noticeSignature }`)()
-
-const { NOTICE_TTL, noticeTtl, noticeExpired, noticeSignature } = policy
+import assert from 'node:assert/strict'
+import { NOTICE_TTL, noticeExpired, noticeSignature, noticeTtl } from '../src/client/notice-policy.js'
 
 // The lifetimes are the contract; changing a number must be a deliberate edit.
 assert.equal(NOTICE_TTL.progress, 0, 'progress lives until its job ends')

@@ -8,27 +8,11 @@
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
+import { MEETING_FILES, TRACKS_FILE } from '../lib/contracts.js'
 import { MINUTES_AUDIT_VERSION, textDigest, transcriptDigest } from '../lib/minutes-verify.js'
-import { normalizeSource, TRACK_FILES, TRACK_IDS, TRACKS_FILE } from './lib/tracks.js'
+import { normalizeSource, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 
-/**
- * The on-disk contract of one meeting directory, and the only place these names
- * are spelled out. Every writer and reader goes through it, so a rename cannot
- * leave one side reading an old file.
- */
-export const MEETING_FILES = {
-  audio: 'audio.wav',
-  tracks: TRACKS_FILE,
-  transcript: 'transcript.jsonl',
-  finalTranscript: 'transcript.final.jsonl',
-  whisperTranscript: 'transcript.whisper.jsonl',
-  meta: 'meta.json',
-  translations: 'translations.json',
-  speakers: 'speakers.json',
-  speakerNames: 'speaker-names.json',
-  minutes: 'minutes.md',
-  minutesAudit: 'minutes.audit.json',
-}
+export { MEETING_FILES }
 
 /** A top-level meeting id is a timestamp; a re-cut is the `recut/` child of one. */
 const MEETING_ID = /^[0-9]{8}-[0-9]{6}$/

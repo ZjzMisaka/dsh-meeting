@@ -9,5 +9,7 @@ docs
 *.svg
 *.exe
 *.wav
+# Rewritten by the macOS sidecar workflow with compact array formatting.
+sidecar/macos/macos-manifest.json
 pnpm-lock.yaml
 LICENSE

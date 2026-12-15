@@ -2,7 +2,9 @@
 import { readWav } from '../engine/lib/wav.js'
 import WebSocket from 'ws'
 
-const [, , wavPath, port = '41871', token = '', speed = '1'] = process.argv
+import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
+
+const [, , wavPath, port = String(DEFAULT_ENGINE_PORT), token = '', speed = '1'] = process.argv
 if (!wavPath) {
   console.error('usage: node send-wav.js <wav> [port] [token] [speed]')
   process.exit(2)
@@ -10,8 +12,8 @@ if (!wavPath) {
 const { samples, sampleRate } = readWav(wavPath)
 if (sampleRate !== 16000) throw new Error(`expected 16 kHz, got ${sampleRate}`)
 
-const url = `ws://127.0.0.1:${port}/ingest${token ? `?token=${token}` : ''}`
-await fetch(`http://127.0.0.1:${port}/start`, { method: 'POST' }).catch(() => {})
+const url = `ws://${ENGINE_HOST}:${port}/ingest${token ? `?token=${token}` : ''}`
+await fetch(`http://${ENGINE_HOST}:${port}/start`, { method: 'POST' }).catch(() => {})
 const socket = new WebSocket(url)
 socket.on('open', async () => {
   console.log(`connected ${url}, streaming ${(samples.length / 16000).toFixed(1)}s at ${speed}x`)

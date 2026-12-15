@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 1. 点击左侧栏 **会议** → **开始新会议**，首次会请求麦克风权限；
 2. 说话时，屏幕底部浮窗滚动显示字幕，可同时给出多种语言的译文；
 3. 在 **⚙ 设置 → 翻译目标** 里勾选需要的语言（可多选）；录制中新加的语言只对之后说的话生效，会后新加的语言不会自动补 —— 用转写页的 **重新翻译** 补全整场；
-4. 点击 **停止**：可选的 Whisper 精修会自动运行，然后生成纪要（说话人分离需手动触发）；
+4. 点击 **停止**：如已开始自动纪要，会议随后生成纪要；若开启了自动精修且会议长度在上限内，会先运行可选的 Whisper 精修（默认关闭，也可随时点「精修」；说话人分离需手动触发）；
 5. 需要区分说话人时，点转写页工具栏的 **区分说话人**：完成后麦克风轨显示「麦克风发言人 N」，远程会议轨显示「远程端发言人 N」；两条轨分组、编号、改名和合并互不相通。可信度不足时只忽略那一轨并提示，另一轨照常保存；结果不满意可点 **删除区分**，或调整设置里的「麦克风预计人数 / 远程预计人数」后 **重新区分**；
 6. 打开 **纪要** 页签查看结果，点击时间戳可跳回转写中的对应句子；
 7. 需要更高精度时，点 **精修**；打开历史会议后同样可以精修。精修结果在每行的「精」按钮后面，勾选「显示精修」可一次展开全文；
@@ -118,7 +118,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 
 | 键 | 默认 | 作用 |
 |---|---|---|
-| `refine` | `false` | 允许会后精修；页面通过「精修」触发（当前会议或打开的历史会议） |
+| `refine` | `false` | 开启停止后的自动精修；默认关闭。页面上的「精修」按钮可手动触发（当前会议或打开的历史会议） |
 | `refineMaxMinutes` | `30` | 自动精修的长度上限 |
 | `threads` | `14` | Whisper 使用的 CPU 线程数 |
 | `translateTo` | `[]` | 翻译目标；默认为空，在设置里按需勾选 |
@@ -208,14 +208,19 @@ $DSH_HOME/
 
 ## 开发
 
-一键检查（需要 `node` 与 `pnpm`，DSH 运行时里两个都有）：
+一次检查（需要 Node 24 与 pnpm 11；DSH 运行时里两个都有）：
 
 ```powershell
+pnpm build:client   # 把 src/client.js 与 src/client/* 构建成公开入口 client.js
+pnpm check          # eslint + prettier --check + 无模型离线测试
+pnpm test:offline   # 只跑确定性的无模型测试
 pnpm test           # tools/run-tests.mjs：全部断言检查，缺 models/ 或侧车的自动跳过
 pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # prettier --check .，提交前跑这个
 ```
+
+模块边界、注释与测试约定见 [CONTRIBUTING.md](CONTRIBUTING.md)、[架构说明](docs/ARCHITECTURE.md)、[数据格式](docs/DATA_FORMATS.md) 和 [开发与测试说明](docs/DEVELOPMENT.md)。根 `client.js` 是生成产物，不能直接手改。
 
 `tools/run-tests.mjs` 也能指定模型目录或只跑一个：
 
@@ -271,11 +276,11 @@ bash scripts/build-macos-sidecars.sh
 
 ### 新增界面语言
 
-1. 在 `client.js` 的 `DICT` 中加一份字典（键与 `en` 保持一致）；
+1. 在 `src/client/i18n.js` 的 `DICT` 中加一份字典（键和 `{占位符}` 与 `en` 保持一致）；
 2. 新增 `locale/<tag>.json`，填写 `meta.title` 与 `meta.description`；
 3. 如需翻译文档，再加 `README.<tag>.md`。
 
-`tools/test-client.cjs` 会校验各语言字典的键是否一致。
+改完运行 `pnpm build:client`；`tools/test-client-modules.mjs` 会校验键和占位符一致，`tools/test-client-bundle.mjs` 会拒绝过期的打包结果。
 
 ## 发布（维护者）
 

@@ -1,0 +1,64 @@
+# Development
+
+## Toolchain
+
+- Node.js 24 (the DSH runtime ships a compatible Node).
+- pnpm 11.28.5, pinned by `packageManager` and `pnpm-lock.yaml`.
+- The quality workflow runs on Windows because the WPF sidecar build and native DSP test require it. Individual browser-free JavaScript tests can run on other platforms; macOS-only native bundles are built by the dedicated workflow.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm check
+```
+
+`pnpm check` is the read-only quality gate: ESLint, Prettier and `pnpm test:offline`. The offline suite never loads local model files. Use `pnpm build:client` after changing anything under `src/client/`; `pnpm test:offline` includes a bundle-freshness test.
+
+## Test entry points
+
+`tools/run-tests.mjs` is the single runner for assertion-based checks:
+
+```powershell
+pnpm test:offline                         # deterministic; model checks are skipped
+pnpm test                                 # may run checks against models/ when present
+node tools/run-tests.mjs --models D:\models
+node tools/run-tests.mjs --only contracts
+```
+
+Checks needing models declare `needs: ['models']`. Checks needing a Windows native binary declare `needs: ['sidecar']`. Rehearsal scripts such as `tools/test-diarize.js` and `tools/test-refine.js` print model output and are intentionally outside the asserting runner.
+
+Test locations/roles:
+
+| File or pattern | Role |
+|---|---|
+| `tools/test-contracts.mjs` | shared constants, file names, platform defaults and single-source invariants |
+| `tools/test-runtime-state.mjs` | per-runtime state independence, `/state` field contract, bounded captions and fallback settings |
+| `tools/test-client-modules.mjs` | browser-free i18n, formatting, speaker-key and HTTP-boundary contracts |
+| `tools/test-client-bundle.mjs` | checked-in `client.js` equals a fresh build from `src/client.js` |
+| `tools/test-client.cjs`, `tools/test-client-render.js` | loader/wiring and offline rendered page regression |
+| `tools/test-notices.mjs`, `tools/test-resampler.mjs`, `tools/test-remote-mixer.mjs` | extracted client behaviour tested directly |
+| `tools/test-settings-version.mjs`, `tools/test-mic-settings.mjs`, `tools/test-overlay-setting.mjs` | settings migrations/defaults/patches |
+| `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
+| `tools/test-*.mjs` / `tools/test-*.js` | domain, engine, host and protocol checks |
+
+## Test-driven change pattern
+
+1. Add or adjust a test and watch it fail for the intended reason.
+2. Make the smallest implementation change that passes it.
+3. Rebuild the client when its source changed.
+4. Run the focused test, then `pnpm check`.
+
+For a UI bug, first see whether a pure helper can cover the rule; otherwise extend the offline render test. For an endpoint change, add/extend the engine or host contract test rather than testing only a route helper.
+
+## Client source layout
+
+`src/client.js` is the DSH loader entry and the remaining page assembly. Pure modules are in `src/client/`, including `text-view.js` whose React element factory and theme values are injected. New pure logic belongs in its own module with a direct unit test. Component view extraction should preserve the single-argument `require('react')` factory contract and the top-level loader registration; do not introduce native ESM/import maps into the shipped browser bundle.
+
+The generated bundle is intentionally unminified so stack traces and the existing structural checks remain meaningful.
+
+## Native checks and manual work
+
+- `pnpm exec powershell -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1` rebuilds the Windows sidecars.
+- The macOS helper bundles are built and signed by `.github/workflows/macos-sidecars.yml`.
+- `tools/test-engine-host.mjs`, `tools/test-engine-restart.mjs` and `tools/test-translate-loop.js` exercise real host/engine protocol flows and are part of the offline suite.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for ownership rules and [DATA_FORMATS.md](DATA_FORMATS.md) for persistent compatibility constraints.

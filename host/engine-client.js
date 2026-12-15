@@ -5,6 +5,7 @@
  * the per-endpoint timeouts and the "404 means this engine is older" rule live in
  * one place instead of at every call site.
  */
+import { ENGINE_HOST } from '../lib/contracts.js'
 
 /** Sentinel `withDeadline` resolves with when the deadline wins. */
 export const TIMED_OUT = Symbol('timed-out')
@@ -56,7 +57,7 @@ export const withDeadline = (value, ms) =>
  * @param {{port: number, log: (message: string) => void}} options
  */
 export function createEngineClient({ port, log }) {
-  const base = `http://127.0.0.1:${port}`
+  const base = `http://${ENGINE_HOST}:${port}`
   let legacyQueueWarned = false
   let retranslateMissing = false
 
