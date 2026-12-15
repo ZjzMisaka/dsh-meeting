@@ -43,14 +43,6 @@ export function createRefinementState() {
   }
 }
 
-/** Whole-meeting re-cut progress. */
-export function createRecutState() {
-  return {
-    recutting: false,
-    recutProgress: null,
-  }
-}
-
 /** Model catalogue last sent to connected pages. */
 export function createModelState() {
   return { llmRoutes: [] }
@@ -98,7 +90,6 @@ export function createRuntimeState() {
     ...createRecordingState(),
     ...createDiarizationState(),
     ...createRefinementState(),
-    ...createRecutState(),
     ...createModelState(),
     ...createMinutesState(),
     ...createRemoteAudioState(),

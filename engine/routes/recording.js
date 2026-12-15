@@ -23,7 +23,7 @@ export const recordingRoutes = [
         const { state } = ctx
         if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
         if (state.diarizing) return sendJson(req, res, 409, { error: 'already-diarizing' })
-        if (state.recutting) return sendJson(req, res, 409, { error: 'already-recutting' })
+        if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         // A recording owns the microphone and the CPU; a heavy Whisper pass
         // alongside it would degrade the live captions and the meeting's state.
         if (state.status === 'recording') return sendJson(req, res, 409, { error: 'meeting-recording' })
@@ -84,7 +84,7 @@ export const recordingRoutes = [
     pattern: '/recut',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, async payload => {
-        if (ctx.state.recutting) return sendJson(req, res, 409, { error: 'already-recutting' })
+        if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         const target = ctx.store.resolveTarget(payload)
         if (!target) return sendJson(req, res, 400, { error: 'no-meeting' })
         // A re-cut lives in its original's recut/ child; asking to re-cut either

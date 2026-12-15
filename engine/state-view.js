@@ -13,6 +13,7 @@ export function buildStateView({
   support,
   translation,
   retranslate,
+  recut,
   overlayLines,
   caps,
 }) {
@@ -29,8 +30,8 @@ export function buildStateView({
     speakerQuality: state.speakerQuality,
     speakerTracks: state.speakerTracks ?? null,
     diarizationRev: state.diarizationRev ?? 0,
-    recutting: state.recutting,
-    recutProgress: state.recutProgress ?? null,
+    recutting: recut.active,
+    recutProgress: recut.progress ?? null,
     refining: state.refining,
     refineDir: state.refineDir ?? null,
     refineRev: state.refineRev ?? 0,

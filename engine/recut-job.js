@@ -81,6 +81,13 @@ export function recutLanguage({ settings, runtimeLanguage = 'auto' }) {
  */
 export function createRecut(runtime) {
   const service = {}
+  let active = false
+  let progress = null
+
+  /** Whether a worker is currently re-cutting a meeting. */
+  service.isActive = () => active
+  /** Immutable view of this service's activity and last progress. */
+  service.view = () => ({ active, progress })
 
   /**
    * Re-cut a finished meeting into its own `recut/` child directory.
@@ -107,15 +114,15 @@ export function createRecut(runtime) {
       runtimeLanguage: runtime.language,
     })
 
-    state.recutting = true
-    state.recutProgress = { phase: 'recut-segmenting', percent: 0 }
+    active = true
+    progress = { phase: 'recut-segmenting', percent: 0 }
     // The page refetches state on every status message, and a meeting has
     // hundreds of segments but only about fifty distinct percentages, so only a
     // change in the number is worth telling it about.
     let lastPercent = -1
     const report = (phase, fraction) => {
       const percent = Math.max(1, Math.min(99, Math.round(fraction * 100)))
-      state.recutProgress = { phase, percent }
+      progress = { phase, percent }
       if (percent === lastPercent) return
       lastPercent = percent
       runtime.broadcast({
@@ -123,7 +130,7 @@ export function createRecut(runtime) {
         status: state.status,
         dir: state.dir,
         recutting: true,
-        progress: state.recutProgress,
+        progress,
       })
     }
     const started = Date.now()
@@ -178,8 +185,8 @@ export function createRecut(runtime) {
       rmSync(tmpDir, { recursive: true, force: true })
       throw error
     } finally {
-      state.recutting = false
-      state.recutProgress = null
+      active = false
+      progress = null
       runtime.broadcast({ type: 'status', status: state.status, dir: state.dir, recutting: false, progress: null })
     }
   }

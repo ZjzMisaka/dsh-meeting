@@ -37,6 +37,7 @@ function viewFor(ctx) {
     },
     translation: ctx.translate.view(),
     retranslate: ctx.translate.retranslateView(),
+    recut: ctx.recut.view(),
     overlayLines: ctx.overlayLineCount(),
     caps: ctx.caps,
   })

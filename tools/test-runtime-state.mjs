@@ -1,5 +1,6 @@
 /** Engine state ownership and the pure /state projection used by the status route. */
 import assert from 'node:assert/strict'
+import { createRecut } from '../engine/recut-job.js'
 import { createRuntimeState } from '../engine/runtime-state.js'
 import { buildStateView } from '../engine/state-view.js'
 
@@ -18,6 +19,12 @@ assert.deepEqual(second.captions, [])
 assert.deepEqual(second.tracks, [])
 assert.equal(second.remoteAudio.status, 'off')
 
+// A long-running service owns its own activity/progress fields. The flat `/state`
+// fields are a projection, not shared storage another module may mutate.
+const recut = createRecut({})
+assert.deepEqual(recut.view(), { active: false, progress: null })
+assert.equal(recut.isActive(), false)
+
 // The projection is a complete snapshot of what /state promises the page. Pin
 // field names: a removal or rename is a client-visible contract change.
 const state = createRuntimeState()
@@ -34,8 +41,6 @@ state.speakerCount = 3
 state.speakerQuality = { accepted: true }
 state.speakerTracks = { mic: 2 }
 state.diarizationRev = 4
-state.recutting = true
-state.recutProgress = { phase: 'recut-segmenting', percent: 50 }
 state.refining = true
 state.refineDir = state.dir
 state.refineRev = 5
@@ -88,6 +93,7 @@ const view = buildStateView({
   support,
   translation,
   retranslate,
+  recut: { active: true, progress: { phase: 'recut-segmenting', percent: 50 } },
   overlayLines: 3,
   caps: { stateCaptionWindow: 3 },
 })
@@ -159,6 +165,8 @@ assert.equal(view.expectedSpeakers, 2)
 assert.equal(view.translateContext, 3)
 assert.equal(view.remoteMeeting, true)
 assert.equal(view.speakers, 3)
+assert.equal(view.recutting, true)
+assert.deepEqual(view.recutProgress, { phase: 'recut-segmenting', percent: 50 })
 assert.deepEqual(view.translation, translation)
 assert.deepEqual(view.retranslate, retranslate)
 assert.equal(view.translationRev, undefined, 'internal revision stays out of the visible snapshot')
@@ -175,6 +183,7 @@ const minimal = buildStateView({
   support,
   translation: null,
   retranslate: null,
+  recut: { active: false, progress: null },
   overlayLines: 3,
   caps: { stateCaptionWindow: 300 },
 })
