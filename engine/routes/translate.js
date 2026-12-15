@@ -32,8 +32,7 @@ export const translateRoutes = [
           applied++
         }
         if (applied > 0) {
-          state.translationRev = (state.translationRev ?? 0) + 1
-          for (const caption of touched) caption.trRev = state.translationRev
+          ctx.translate.recordLiveTranslation(touched)
         }
         if (state.dir && applied > 0) ctx.translate.saveLive()
         ctx.broadcast({ type: 'translations', items })
@@ -51,9 +50,7 @@ export const translateRoutes = [
     pattern: '/translate/retry',
     handler: (ctx, req, res) => {
       // The host watches this token and clears its attempt bookkeeping on the next tick.
-      ctx.state.translateRetry = (ctx.state.translateRetry ?? 0) + 1
-      ctx.state.translateProgress = null
-      return sendJson(req, res, 200, { retry: ctx.state.translateRetry })
+      return sendJson(req, res, 200, { retry: ctx.translate.retry() })
     },
   },
   // —— Manual retranslation: the engine owns the job, the host owns the model ——
@@ -68,23 +65,9 @@ export const translateRoutes = [
     pattern: '/translate/retranslate/start',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        const { state } = ctx
-        if (state.retranslate?.active) return sendJson(req, res, 409, { error: 'already-running' })
-        const built = ctx.translate.buildJob(payload)
-        if (built.error) return sendJson(req, res, built.status ?? 400, { error: built.error })
-        state.retranslate = built.job
-        // The manual pass supersedes the automatic one for this meeting: its
-        // failure list is what the page was showing, and it is about to be redone.
-        if (built.job.dir === state.dir) {
-          state.backfillUntil = null
-          state.translateProgress = null
-        }
-        state.retranslateRev = (state.retranslateRev ?? 0) + 1
-        console.log(
-          `[engine] retranslating ${built.job.meetingId}: ${built.job.total} captions → ${built.job.langs.join(',')}`,
-        )
-        ctx.broadcast({ type: 'retranslate', rev: 0 })
-        return sendJson(req, res, 202, ctx.translate.retranslateView())
+        const started = ctx.translate.beginRetranslation(payload)
+        if (started.error) return sendJson(req, res, started.status ?? 400, { error: started.error })
+        return sendJson(req, res, 202, started.view)
       })
     },
   },
@@ -139,12 +122,11 @@ export const translateRoutes = [
                 reason: String(item.reason ?? '').slice(0, 120),
               }))
           : []
-        state.translateProgress = {
+        const failedCount = ctx.translate.recordProgress({
           dir: typeof payload.dir === 'string' ? payload.dir : state.dir,
           failed,
-          at: Date.now(),
-        }
-        return sendJson(req, res, 200, { failed: failed.length })
+        })
+        return sendJson(req, res, 200, { failed: failedCount })
       })
     },
   },

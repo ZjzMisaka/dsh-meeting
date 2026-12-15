@@ -26,6 +26,7 @@ const TESTS = [
   { name: 'contracts', file: 'test-contracts.mjs' },
   { name: 'docs', file: 'test-docs.mjs' },
   { name: 'runtime-state', file: 'test-runtime-state.mjs' },
+  { name: 'translate-state', file: 'test-translate-state.mjs' },
   { name: 'client-modules', file: 'test-client-modules.mjs' },
   { name: 'client-bundle', file: 'test-client-bundle.mjs' },
   { name: 'filter', file: 'test-filter.js' },

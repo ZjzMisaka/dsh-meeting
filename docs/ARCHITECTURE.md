@@ -22,7 +22,7 @@ DSH web page
 - `client.js` is the browser bundle loaded through `window.__ModuleLoader__.load`. Its module ID must equal the package name. Its source is `src/client.js` plus `src/client/*`; build it with `pnpm build:client`. The bundle must run again on every evaluation because the loader invalidates the old factory for HMR.
 - `engine/server.js` is the engine process: argument parsing, HTTP dispatch, the `/ingest` WebSocket and shutdown. It composes `engine/runtime.js`; it does not own meeting formats or job logic.
 - `engine/routes/*` are transport adapters. They validate request shape, call runtime services and format responses. New business logic should not be added to a route unless it is genuinely HTTP-specific.
-- `engine/runtime.js` is currently the composition root and shared state container for routes. Initial recording/result state lives in `engine/runtime-state.js`, and the `/state` projection is a pure function in `engine/state-view.js`. The re-cut and speaker-separation services own their activity/progress fields behind `isActive()`/`view()`; other job groups are still merged into the flat `state` object while they migrate. New background work should expose a narrow service API instead of adding more ad-hoc flags.
+- `engine/runtime.js` is currently the composition root and shared state container for routes. Initial recording/result state lives in `engine/runtime-state.js`, and the `/state` projection is a pure function in `engine/state-view.js`. The re-cut, speaker-separation and translation services own their job/retry/backfill fields behind service APIs; remaining job groups are still merged into the flat `state` object while they migrate. New background work should expose a narrow service API instead of adding more ad-hoc flags.
 - Native sidecars (`sidecar/*.cs`, `sidecar/macos/**/*.swift`) capture computer audio and draw the overlay. They are separate processes with their own authenticated protocol.
 
 ## Shared contracts
@@ -49,7 +49,7 @@ Other shared modules:
 | Service | Responsibility |
 |---|---|
 | `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement |
-| `translate` | translation queue, retries and manual retranslation state |
+| `translate` | translation queue, retries, automatic backfill window and manual retranslation job state |
 | `diarization` | background speaker clustering per source track, owns separation activity/progress, and applies speaker reports |
 | `recut` | whole-meeting re-segmentation in a worker, owns re-cut activity/progress, and atomically replaces `recut/` |
 | `sidecars` | overlay and system-audio child processes, readiness and token state |

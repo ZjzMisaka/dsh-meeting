@@ -13,7 +13,6 @@ import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { readWav, WavWriter } from './lib/wav.js'
-import { BACKFILL_WINDOW_MS } from './lib/translate-gate.js'
 import { normalizeSource, pcm16Channels, speakerKey, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 import {
   MEETING_FILES,
@@ -120,13 +119,10 @@ export function createCapture(runtime) {
     state.speakerTracks = null
     state.clientStats = null
     state.diarizationRev = 0
-    state.translationRev = 0
-    state.translateProgress = null
     state.progress = null
-    // The previous meeting's backfill window belongs to the previous meeting, and a
-    // retranslation of it would be writing while a new one is being recorded.
-    state.backfillUntil = null
-    if (state.retranslate?.active) runtime.translate.cancel('a new meeting started')
+    // A new recording closes the previous meeting's automatic backfill window and
+    // cancels any manual retranslation still writing for that meeting.
+    runtime.translate.resetForNewMeeting()
     state.receivedSamples = 0
     state.firstChunkLogged = false
     state.tracks = []
@@ -207,7 +203,7 @@ export function createCapture(runtime) {
     // The only window in which the host may still fill gaps on its own. It is
     // bounded, and it is not re-opened by a restart: a restored meeting has no
     // window, so opening an old one never starts spending tokens.
-    state.backfillUntil = state.captions.length > 0 ? Date.now() + BACKFILL_WINDOW_MS : null
+    runtime.translate.markStopped(state.captions.length > 0)
     runtime.broadcast({ type: 'status', status: 'idle', dir: state.dir })
     console.log(`[engine] meeting stopped (${state.captions.length} captions)`)
     runtime.sidecars.ensureOverlay(false)

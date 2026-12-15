@@ -65,17 +65,6 @@ export function createRemoteAudioState() {
   }
 }
 
-/** Translation retry/backfill cursors and the manual retranslation job. */
-export function createTranslateState() {
-  return {
-    translateRetry: 0,
-    translateProgress: null,
-    backfillUntil: null,
-    retranslate: null,
-    retranslateRev: 0,
-  }
-}
-
 /**
  * Return an independent state object for one runtime. Every array/object field
  * that is safe to preallocate is created fresh; a second runtime must not see
@@ -89,6 +78,5 @@ export function createRuntimeState() {
     ...createModelState(),
     ...createMinutesState(),
     ...createRemoteAudioState(),
-    ...createTranslateState(),
   }
 }

@@ -87,6 +87,7 @@ const capabilities = {
 }
 const support = { platform: 'win32', arch: 'x64', whisper: true, recut: true, overlay: true, systemAudio: true }
 const translation = { pending: 2, failed: 1 }
+translation.retry = 4
 const retranslate = { active: false, total: 0, done: 0, failed: 0 }
 const view = buildStateView({
   state,
@@ -168,6 +169,7 @@ assert.equal(view.expectedSpeakers, 2)
 assert.equal(view.translateContext, 3)
 assert.equal(view.remoteMeeting, true)
 assert.equal(view.speakers, 3)
+assert.equal(view.translateRetry, 4)
 assert.equal(view.diarizing, true)
 assert.equal(view.diarizeDir, state.dir)
 assert.equal(view.diarizeRev, 2)

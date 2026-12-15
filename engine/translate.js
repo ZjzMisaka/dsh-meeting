@@ -7,7 +7,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
+import { BACKFILL_WINDOW_MS, autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
 import { MEETING_FILES, meetingIdOf, readMeetingCaptions, validatedMeetingDir } from './meeting-files.js'
 import { normalizeBudget, normalizeContext, normalizeTargets } from './settings-store.js'
 
@@ -66,6 +66,47 @@ export function applyTranslations(dir, captions) {
  */
 export function createTranslate(runtime) {
   const service = {}
+  let retryToken = 0
+  let translateProgress = null
+  let backfillUntil = null
+  let translationRev = 0
+  let retranslateJob = null
+  let retranslateRevision = 0
+
+  /** Advance the token watched by the host, clearing the previous failure list. */
+  service.retry = () => {
+    retryToken += 1
+    translateProgress = null
+    return retryToken
+  }
+  /** Store the latest automatic-translation failure summary for the current page. */
+  service.recordProgress = ({ dir, failed = [] }) => {
+    translateProgress = { dir, failed, at: Date.now() }
+    return failed.length
+  }
+  /** Open the bounded automatic backfill window when a meeting with captions stops. */
+  service.markStopped = hasCaptions => {
+    backfillUntil = hasCaptions ? Date.now() + BACKFILL_WINDOW_MS : null
+  }
+  /** Reset live-meeting translation state and cancel a manual job for the previous meeting. */
+  service.resetForNewMeeting = () => {
+    translationRev = 0
+    translateProgress = null
+    backfillUntil = null
+    if (retranslateJob?.active) service.cancel('a new meeting started')
+  }
+  /** The revision shown by the caption polling endpoint. */
+  service.translationRevision = () => translationRev
+  /** Advance the revision and mark the captions whose translations changed. */
+  service.recordLiveTranslation = touched => {
+    translationRev += 1
+    for (const caption of touched) caption.trRev = translationRev
+    return translationRev
+  }
+  /** Whether a manual retranslation is currently running. */
+  service.isRetranslating = () => retranslateJob?.active === true
+  /** Directory of the current or last manual retranslation, for delete protection. */
+  service.retranslateDirectory = () => retranslateJob?.dir ?? null
 
   /**
    * When each target language was turned on. A line spoken before that never gets
@@ -91,10 +132,9 @@ export function createTranslate(runtime) {
   service.view = () => {
     const { state, settings } = runtime
     const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
-    const progress =
-      state.translateProgress && state.translateProgress.dir === state.dir ? state.translateProgress : null
+    const progress = translateProgress && translateProgress.dir === state.dir ? translateProgress : null
     const failedById = new Map((progress?.failed ?? []).map(item => [item.id, item]))
-    const mode = autoMode({ status: state.status, backfillUntil: state.backfillUntil, now: Date.now() })
+    const mode = autoMode({ status: state.status, backfillUntil, now: Date.now() })
     let missing = 0
     let pending = 0
     let waiting = 0
@@ -115,13 +155,13 @@ export function createTranslate(runtime) {
       dir: state.dir,
       targets,
       mode,
-      backfillUntil: state.backfillUntil ?? null,
+      backfillUntil: backfillUntil ?? null,
       pending,
       waiting,
       missing,
       failed: failed.length,
       failedItems: failed.slice(0, 20),
-      retry: state.translateRetry ?? 0,
+      retry: retryToken,
     }
   }
 
@@ -160,7 +200,7 @@ export function createTranslate(runtime) {
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
       overlayLines: runtime.overlayLineCount(),
-      retry: state.translateRetry ?? 0,
+      retry: retryToken,
       counts: { pending: view.pending, waiting: view.waiting, failed: view.failed, missing: view.missing },
       captions: [...picked.values()]
         .sort((a, b) => a.caption.seq - b.caption.seq)
@@ -190,9 +230,8 @@ export function createTranslate(runtime) {
   service.applyTo = applyTranslations
 
   service.retranslateView = () => {
-    const { state } = runtime
-    const job = state.retranslate
-    if (!job) return { active: false, dir: null, total: 0, done: 0, failed: 0, rev: state.retranslateRev ?? 0 }
+    const job = retranslateJob
+    if (!job) return { active: false, dir: null, total: 0, done: 0, failed: 0, rev: retranslateRevision }
     return {
       active: job.active === true,
       canceled: job.canceled === true,
@@ -277,10 +316,33 @@ export function createTranslate(runtime) {
     }
   }
 
+  /**
+   * Start one manual retranslation, or return the reason it could not start.
+   * The service owns the current job so routes never assign job state directly.
+   */
+  service.beginRetranslation = payload => {
+    const { state } = runtime
+    if (retranslateJob?.active) return { error: 'already-running', status: 409 }
+    const built = service.buildJob(payload)
+    if (built.error) return built
+    retranslateJob = built.job
+    // A manual pass supersedes automatic backfill for this live meeting.
+    if (retranslateJob.dir === state.dir) {
+      backfillUntil = null
+      translateProgress = null
+    }
+    retranslateRevision += 1
+    console.log(
+      `[engine] retranslating ${retranslateJob.meetingId}: ${retranslateJob.total} captions → ${retranslateJob.langs.join(',')}`,
+    )
+    runtime.broadcast({ type: 'retranslate', rev: 0 })
+    return { view: service.retranslateView() }
+  }
+
   /** Apply one batch of model output; a line only leaves the queue once all its languages landed. */
   service.applyResults = entries => {
     const { state } = runtime
-    const job = state.retranslate
+    const job = retranslateJob
     if (!job || !job.active) return { applied: 0, done: 0 }
     const applied = []
     for (const entry of Array.isArray(entries) ? entries : []) {
@@ -299,14 +361,15 @@ export function createTranslate(runtime) {
     if (applied.length === 0) return { applied: 0, done: job.done }
     job.updatedAt = Date.now()
     job.rev += 1
-    state.retranslateRev = (state.retranslateRev ?? 0) + 1
+    retranslateRevision += 1
     if (job.dir === state.dir) {
       // The live meeting: keep the overlay and the transcript in step.
-      state.translationRev = (state.translationRev ?? 0) + 1
+      const touched = []
       for (const entry of applied) {
         const caption = state.captions.find(item => item.id === entry.id)
-        if (caption) caption.trRev = state.translationRev
+        if (caption) touched.push(caption)
       }
+      service.recordLiveTranslation(touched)
       service.saveLive()
       runtime.broadcast({ type: 'translations', items: applied })
     } else {
@@ -323,8 +386,7 @@ export function createTranslate(runtime) {
 
   /** Lines the host gave up on: they leave the queue and stay visible as failures. */
   service.reportFailures = entries => {
-    const { state } = runtime
-    const job = state.retranslate
+    const job = retranslateJob
     if (!job || !job.active) return 0
     let count = 0
     for (const entry of Array.isArray(entries) ? entries : []) {
@@ -347,8 +409,7 @@ export function createTranslate(runtime) {
   }
 
   service.finish = () => {
-    const { state } = runtime
-    const job = state.retranslate
+    const job = retranslateJob
     if (!job || !job.active) return false
     job.active = false
     job.finishedAt = Date.now()
@@ -362,8 +423,7 @@ export function createTranslate(runtime) {
   }
 
   service.cancel = reason => {
-    const { state } = runtime
-    const job = state.retranslate
+    const job = retranslateJob
     if (!job || !job.active) return false
     job.active = false
     job.canceled = true
@@ -377,8 +437,8 @@ export function createTranslate(runtime) {
 
   /** The next slice of work, oldest first; `pending` narrows to what the line still owes. */
   service.queue = limit => {
-    const { state, settings } = runtime
-    const job = state.retranslate
+    const { settings } = runtime
+    const job = retranslateJob
     if (!job || !job.active) return { ...service.retranslateView(), items: [] }
     // A host that died mid-call leaves the job active forever; stop crediting it.
     if (Date.now() - job.updatedAt > 10 * 60 * 1000) {

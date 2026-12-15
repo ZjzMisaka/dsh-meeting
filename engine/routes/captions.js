@@ -21,7 +21,7 @@ export const captionRoutes = [
       return sendJson(req, res, 200, {
         status: state.status,
         captions: state.captions.filter(c => c.seq >= since).slice(0, 50),
-        rev: state.translationRev ?? 0,
+        rev: ctx.translate.translationRevision(),
         updated: updated.map(c => ({ id: c.id, translations: c.translations })),
       })
     },

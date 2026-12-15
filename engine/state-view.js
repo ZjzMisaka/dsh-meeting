@@ -58,7 +58,7 @@ export function buildStateView({
     translateModel: settings.translateModel ?? 'auto',
     translateEffort: settings.translateEffort ?? 'off',
     translateContext: Number(settings.translateContext ?? 2),
-    translateRetry: state.translateRetry ?? 0,
+    translateRetry: translation?.retry ?? 0,
     translation,
     retranslateModel: settings.retranslateModel ?? 'auto',
     retranslateEffort: settings.retranslateEffort ?? 'auto',
