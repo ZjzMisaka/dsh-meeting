@@ -124,7 +124,7 @@ export const meetingRoutes = [
         // Speaker separation and refinement write into the same directory; a
         // delete mid-write would make the job fail against a removed tree.
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'stop the speaker separation first' })
-        if (state.refining) return sendJson(req, res, 409, { error: 'stop the refinement first' })
+        if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'stop the refinement first' })
         const deleted = []
         const failed = []
         for (const id of ids) {

@@ -40,6 +40,9 @@ function viewFor(ctx) {
     recut: ctx.recut.view(),
     speakerJob: ctx.diarization.view(),
     minutes: ctx.minutes.view(),
+    refinement: ctx.refinement.view(),
+    remoteAudioState: ctx.sidecars.view(),
+    downloadState: ctx.download.view(),
     overlayLines: ctx.overlayLineCount(),
     caps: ctx.caps,
   })

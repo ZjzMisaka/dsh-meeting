@@ -28,31 +28,9 @@ export function createSpeakerResultState() {
   }
 }
 
-/** Whisper refinement progress and skip/failure notice. */
-export function createRefinementState() {
-  return {
-    refining: false,
-    refineDir: null,
-    refineRev: 0,
-    refineSkipped: null,
-    progress: null,
-  }
-}
-
 /** Model catalogue last sent to connected pages. */
 export function createModelState() {
   return { llmRoutes: [] }
-}
-
-/** Loopback system-audio helper handshake; the token exists only in memory. */
-export function createRemoteAudioState() {
-  return {
-    remoteAudioPort: null,
-    // Per-launch secret the browser must present to the helper. Rotated when it starts.
-    remoteAudioToken: null,
-    // off | unavailable | starting | ready | failed (+ optional reason)
-    remoteAudio: { status: 'off' },
-  }
 }
 
 /**
@@ -64,8 +42,6 @@ export function createRuntimeState() {
   return {
     ...createRecordingState(),
     ...createSpeakerResultState(),
-    ...createRefinementState(),
     ...createModelState(),
-    ...createRemoteAudioState(),
   }
 }

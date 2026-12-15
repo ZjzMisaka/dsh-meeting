@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createDiarization } from '../engine/diarization.js'
 import { createMinutesService } from '../engine/minutes-state.js'
 import { createRecut } from '../engine/recut-job.js'
+import { createRefinementService } from '../engine/refine-state.js'
 import { createRuntimeState } from '../engine/runtime-state.js'
 import { buildStateView } from '../engine/state-view.js'
 
@@ -10,16 +11,15 @@ const first = createRuntimeState()
 const second = createRuntimeState()
 assert.equal(first.status, 'idle')
 assert.deepEqual(first.captions, [])
-assert.equal(first.remoteAudio.status, 'off')
 assert.notEqual(first.captions, second.captions, 'a second runtime must not share caption storage')
 assert.notEqual(first.tracks, second.tracks, 'a second runtime must not share its track list')
-assert.notEqual(first.remoteAudio, second.remoteAudio, 'a second runtime must not share remote audio state')
 first.captions.push({ id: 's0001' })
 first.tracks.push('mic')
-first.remoteAudio.status = 'ready'
 assert.deepEqual(second.captions, [])
 assert.deepEqual(second.tracks, [])
-assert.equal(second.remoteAudio.status, 'off')
+for (const field of ['remoteAudioPort', 'remoteAudioToken', 'remoteAudio']) {
+  assert.equal(field in first, false, `${field} is owned by the sidecar service`)
+}
 
 // A long-running service owns its own activity/progress fields. The flat `/state`
 // fields are a projection, not shared storage another module may mutate.
@@ -34,6 +34,17 @@ assert.equal('diarizing' in first, false, 'speaker-separation job state is owned
 for (const field of ['minutesRequest', 'minutesRequestDir', 'minutesGenerating', 'minutesError']) {
   assert.equal(field in first, false, `${field} is owned by the minutes service`)
 }
+for (const field of ['refining', 'refineDir', 'refineRev', 'refineSkipped', 'progress']) {
+  assert.equal(field in first, false, `${field} is owned by the refinement service`)
+}
+assert.equal('download' in first, false, 'download state is owned by the download service')
+assert.deepEqual(createRefinementService().view(), {
+  active: false,
+  dir: null,
+  revision: 0,
+  skipped: null,
+  progress: null,
+})
 
 // The projection is a complete snapshot of what /state promises the page. Pin
 // field names: a removal or rename is a client-visible contract change.
@@ -47,18 +58,9 @@ state.speakerCount = 3
 state.speakerQuality = { accepted: true }
 state.speakerTracks = { mic: 2 }
 state.diarizationRev = 4
-state.refining = true
-state.refineDir = state.dir
-state.refineRev = 5
-state.refineSkipped = null
-state.progress = { phase: 'refining', percent: 30 }
-state.download = null
 state.translateRetry = 2
 state.translationRev = 7
 state.remoteMeeting = undefined
-state.remoteAudioPort = 43000
-state.remoteAudioToken = 'secret'
-state.remoteAudio = { status: 'ready' }
 state.tracks = ['mic']
 state.llmRoutes = [{ provider: 'fake', models: [] }]
 
@@ -92,6 +94,13 @@ const retranslate = { active: false, total: 0, done: 0, failed: 0 }
 const minutes = createMinutesService()
 minutes.request(state.dir)
 minutes.recordGenerated({ dir: state.dir, currentDir: state.dir, error: 'failed' })
+const refinement = {
+  active: true,
+  dir: state.dir,
+  revision: 5,
+  skipped: null,
+  progress: { phase: 'refining', percent: 30 },
+}
 const view = buildStateView({
   state,
   settings,
@@ -102,6 +111,9 @@ const view = buildStateView({
   recut: { active: true, progress: { phase: 'recut-segmenting', percent: 50 } },
   speakerJob: { active: true, dir: state.dir, revision: 2, progress: { done: 1, total: 2 } },
   minutes: minutes.view(),
+  refinement,
+  remoteAudioState: { port: 43000, token: 'secret', audio: { status: 'ready' } },
+  downloadState: null,
   overlayLines: 3,
   caps: { stateCaptionWindow: 3 },
 })
@@ -199,6 +211,9 @@ const minimal = buildStateView({
   recut: { active: false, progress: null },
   speakerJob: { active: false, dir: null, revision: 0, progress: null },
   minutes: createMinutesService().view(),
+  refinement: createRefinementService().view(),
+  remoteAudioState: { port: null, token: null, audio: { status: 'off' } },
+  downloadState: null,
   overlayLines: 3,
   caps: { stateCaptionWindow: 300 },
 })

@@ -21,7 +21,7 @@ export const recordingRoutes = [
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
         const { state } = ctx
-        if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'already-refining' })
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         // A recording owns the microphone and the CPU; a heavy Whisper pass
@@ -53,7 +53,7 @@ export const recordingRoutes = [
       readJsonBody(req, res, payload => {
         const { state } = ctx
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
-        if (state.refining) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'already-refining' })
         if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
         if (!diarizationAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'diarization-model-missing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
@@ -126,7 +126,7 @@ function startOrStop(ctx, req, res, params, url) {
   const { state } = ctx
   if (ctx.token && url.searchParams.get('token') !== ctx.token) return sendJson(req, res, 403, { error: 'bad-token' })
   if (url.pathname === '/start') {
-    if (state.refining) return sendJson(req, res, 409, { error: 'refining' })
+    if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'refining' })
     if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'diarizing' })
     if (!modelStatus(ctx.models).core) return sendJson(req, res, 400, { error: 'models-missing' })
     ctx.capture.start()

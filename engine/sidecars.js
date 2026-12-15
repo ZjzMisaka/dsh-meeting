@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -90,14 +90,29 @@ export function killStaleSidecars(port) {
  */
 export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
   const service = {}
+  let remoteAudioPort = null
+  let remoteAudioToken = null
+  let remoteAudio = { status: 'off' }
 
   /** Publish the helper state the page uses to decide whether remote capture is usable. */
   const setRemoteAudio = (status, reason) => {
-    runtime.state.remoteAudio = {
+    remoteAudio = {
       status,
       ...(reason ? { reason: String(reason).slice(0, 300) } : {}),
     }
   }
+  /** Remote capture handshake fields projected into `/state`. */
+  service.view = () => ({ port: remoteAudioPort, token: remoteAudioToken, audio: remoteAudio })
+  service.remoteAudioStatus = () => remoteAudio.status
+  /** Only the currently launched helper's random token may report readiness. */
+  service.acceptsToken = supplied => {
+    if (typeof supplied !== 'string' || typeof remoteAudioToken !== 'string' || !remoteAudioToken) return false
+    const a = Buffer.from(supplied, 'utf8')
+    const b = Buffer.from(remoteAudioToken, 'utf8')
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+  /** Record a status report from the authenticated helper. */
+  service.updateRemoteAudio = (status, reason) => setRemoteAudio(status, reason)
 
   /**
    * Start or stop the overlay sidecar, which draws the live captions.
@@ -154,8 +169,8 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
     const isDarwin = process.platform === 'darwin'
     const pidFile = isDarwin ? darwinPidFile(runtime.port) : ''
     if (!runtime.systemAudioPath || !existsSync(runtime.systemAudioPath)) {
-      state.remoteAudioPort = null
-      state.remoteAudioToken = null
+      remoteAudioPort = null
+      remoteAudioToken = null
       setRemoteAudio('unavailable', 'helper-missing')
       return
     }
@@ -171,7 +186,7 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
         try {
           rmSync(pidFile, { force: true })
         } catch {}
-        child = spawn(
+        child = spawnProcess(
           '/usr/bin/open',
           [
             '-n',
@@ -192,15 +207,15 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
         )
         runtime.systemAudioPidFile = pidFile
       } else {
-        child = spawn(
+        child = spawnProcess(
           runtime.systemAudioPath,
           ['--port', String(runtime.port + 1), '--engine-port', String(runtime.port), '--token', token],
           { stdio: 'ignore', windowsHide: true },
         )
       }
       runtime.systemAudioProcess = child
-      state.remoteAudioPort = runtime.port + 1
-      state.remoteAudioToken = token
+      remoteAudioPort = runtime.port + 1
+      remoteAudioToken = token
       // macOS reports starting -> ready/failed from the helper itself. The
       // Windows helper's protocol is unchanged, so it is usable as soon as the
       // process exists, exactly as before.
@@ -209,8 +224,8 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
       child.on('error', error => {
         if (runtime.systemAudioProcess !== child) return
         runtime.systemAudioProcess = null
-        state.remoteAudioPort = null
-        state.remoteAudioToken = null
+        remoteAudioPort = null
+        remoteAudioToken = null
         if (isDarwin) {
           runtime.systemAudioPidFile = null
           try {
@@ -225,15 +240,15 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
       child.on('exit', code => {
         if (runtime.systemAudioProcess !== child) return
         runtime.systemAudioProcess = null
-        state.remoteAudioPort = null
-        state.remoteAudioToken = null
+        remoteAudioPort = null
+        remoteAudioToken = null
         if (isDarwin) {
           runtime.systemAudioPidFile = null
           try {
             rmSync(pidFile, { force: true })
           } catch {}
         }
-        const reported = state.remoteAudio
+        const reported = remoteAudio
         // Keep a more specific failure the helper already reported (denied
         // permission, missing OS support, a tap error) instead of replacing it
         // with a generic exit code.
@@ -250,8 +265,8 @@ export function createSidecars(runtime, { spawnProcess = spawn } = {}) {
         runtime.broadcast({ type: 'status', status: state.status, dir: state.dir })
       })
     } else if (!running) {
-      state.remoteAudioPort = null
-      state.remoteAudioToken = null
+      remoteAudioPort = null
+      remoteAudioToken = null
       if (runtime.systemAudioProcess) {
         const child = runtime.systemAudioProcess
         runtime.systemAudioProcess = null

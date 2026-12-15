@@ -35,6 +35,9 @@ Test locations/roles:
 | `tools/test-runtime-state.mjs` | per-runtime state independence, service-owned re-cut/separation state, `/state` field contract, bounded captions and fallback settings |
 | `tools/test-translate-state.mjs` | retry/progress/backfill bookkeeping and manual retranslation job lifecycle without an engine or model |
 | `tools/test-minutes-state.mjs` | minutes request/generation/error handshake, directory scoping and meeting deletion cleanup |
+| `tools/test-refine-state.mjs` | refinement reservation, monotonic progress, skip/failure records and revision |
+| `tools/test-download-state.mjs` | model-download busy flag, progress, completion and failure |
+| `tools/test-system-audio-state.mjs` | sidecar-owned remote-audio handshake, token revocation and helper readiness states |
 | `tools/test-client-modules.mjs` | browser-free i18n, formatting, speaker-key and HTTP-boundary contracts |
 | `tools/test-client-bundle.mjs` | checked-in `client.js` equals a fresh build from `src/client.js` |
 | `tools/test-client.cjs`, `tools/test-client-render.js` | loader/wiring and offline rendered page regression |

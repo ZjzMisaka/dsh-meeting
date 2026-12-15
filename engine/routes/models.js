@@ -15,7 +15,7 @@ export const modelRoutes = [
     method: 'POST',
     pattern: '/models/download',
     handler: (ctx, req, res) => {
-      if (ctx.state.download && ctx.state.download.active) return sendJson(req, res, 409, { error: 'busy' })
+      if (ctx.download.isActive()) return sendJson(req, res, 409, { error: 'busy' })
       readJsonBody(req, res, want => {
         const installed = modelStatus(ctx.models)
         // The re-cut needs the segmentation model and its ONNX runtime; the panel
@@ -30,18 +30,18 @@ export const modelRoutes = [
         if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) {
           return sendJson(req, res, 400, { error: 'nothing-to-download' })
         }
-        ctx.state.download = { active: true, label: '准备中', received: 0, total: 0 }
+        ctx.download.begin()
         sendJson(req, res, 202, { started: true })
         downloadModels({
           models: ctx.models,
           cacheRoot: ctx.cacheRoot,
           want: plan,
           onProgress: progress => {
-            ctx.state.download = { active: true, ...progress }
+            ctx.download.progress(progress)
           },
         })
           .then(() => {
-            ctx.state.download = { active: false, label: '完成', received: 0, total: 0, done: true }
+            ctx.download.complete()
             // The files just appeared; the cached `/state` answer is now wrong.
             ctx.capabilities.invalidate()
             // A runtime that arrived with this download is usable immediately; loading
@@ -50,7 +50,7 @@ export const modelRoutes = [
             console.log('[engine] models downloaded:', JSON.stringify(modelStatus(ctx.models)))
           })
           .catch(error => {
-            ctx.state.download = { active: false, label: error.message, received: 0, total: 0, failed: true }
+            ctx.download.fail(error.message)
             // A failed download can still have written some files (it unzips and
             // renames as it goes), so the answer is uncertain either way.
             ctx.capabilities.invalidate()

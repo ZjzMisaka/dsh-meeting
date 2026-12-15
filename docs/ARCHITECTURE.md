@@ -22,7 +22,7 @@ DSH web page
 - `client.js` is the browser bundle loaded through `window.__ModuleLoader__.load`. Its module ID must equal the package name. Its source is `src/client.js` plus `src/client/*`; build it with `pnpm build:client`. The bundle must run again on every evaluation because the loader invalidates the old factory for HMR.
 - `engine/server.js` is the engine process: argument parsing, HTTP dispatch, the `/ingest` WebSocket and shutdown. It composes `engine/runtime.js`; it does not own meeting formats or job logic.
 - `engine/routes/*` are transport adapters. They validate request shape, call runtime services and format responses. New business logic should not be added to a route unless it is genuinely HTTP-specific.
-- `engine/runtime.js` is currently the composition root and shared state container for routes. Initial recording/result state lives in `engine/runtime-state.js`, and the `/state` projection is a pure function in `engine/state-view.js`. The re-cut, speaker-separation, translation and minutes services own their job/request fields behind service APIs; remaining job groups are still merged into the flat `state` object while they migrate. New background work should expose a narrow service API instead of adding more ad-hoc flags.
+- `engine/runtime.js` is currently the composition root and shared state container for routes. Initial recording state lives in `engine/runtime-state.js`, and the `/state` projection is a pure function in `engine/state-view.js`. Re-cut, speaker separation, translation, minutes, refinement, remote-audio and download job state are owned by their services and exposed through views. Remaining flat fields describe the active recording session, its last speaker summary, and the published LLM route cache; they are shared projections rather than independent job flags. New background work should expose a narrow service API instead of adding more ad-hoc fields.
 - Native sidecars (`sidecar/*.cs`, `sidecar/macos/**/*.swift`) capture computer audio and draw the overlay. They are separate processes with their own authenticated protocol.
 
 ## Shared contracts
@@ -53,7 +53,9 @@ Other shared modules:
 | `diarization` | background speaker clustering per source track, owns separation activity/progress, and applies speaker reports |
 | `recut` | whole-meeting re-segmentation in a worker, owns re-cut activity/progress, and atomically replaces `recut/` |
 | `minutes` | request/result handshake between the page and the host-owned minutes model call: request directory, generating flag, and last error |
-| `sidecars` | overlay and system-audio child processes, readiness and token state |
+| `refinement` | Whisper pass reservation, progress, skip/failure record and completion revision |
+| `download` | model-download busy flag, label, byte progress and result |
+| `sidecars` | overlay and system-audio child processes; owns the remote-audio port, per-launch token and readiness object |
 | `capabilities` | model/runtime availability reported to the page |
 | `store`, `names`, `settingsStore` | narrow adapters over meeting files, the speaker name book and settings persistence |
 

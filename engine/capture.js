@@ -97,7 +97,7 @@ export function createCapture(runtime) {
     // A post-meeting pass owns refinement/speaker separation; starting a recording now
     // would clear those flags while the job is still writing, so the HTTP route
     // refuses it first and this guard covers the WebSocket control frame too.
-    if (state.refining || runtime.diarization.isActive()) return
+    if (runtime.refinement.isActive() || runtime.diarization.isActive()) return
     if (!modelStatus(runtime.models).core) {
       state.modelError = '缺少语音识别模型'
       return
@@ -112,14 +112,12 @@ export function createCapture(runtime) {
     state.captions = []
     state.seq = 0
     runtime.diarization.resetJob()
-    state.refining = false
-    state.refineSkipped = null
     state.speakerCount = 0
     state.speakerQuality = null
     state.speakerTracks = null
     state.clientStats = null
     state.diarizationRev = 0
-    state.progress = null
+    runtime.refinement.resetForNewMeeting()
     // A new recording closes the previous meeting's automatic backfill window and
     // cancels any manual retranslation still writing for that meeting.
     runtime.translate.resetForNewMeeting()
@@ -135,7 +133,7 @@ export function createCapture(runtime) {
     appendFileSync(join(dir, MEETING_FILES.transcript), '')
     // Spawn before the status broadcast so the first /state for this meeting
     // already carries remoteAudioPort for the page to connect to.
-    if (process.platform === 'darwin' && runtime.state.remoteAudio?.status === 'failed') {
+    if (process.platform === 'darwin' && runtime.sidecars.remoteAudioStatus() === 'failed') {
       // A previous helper may still be exiting after a reported failure. Start a
       // fresh one for this meeting rather than reusing the failed process.
       runtime.sidecars.ensureSystemAudio(false)
@@ -214,7 +212,7 @@ export function createCapture(runtime) {
     if (state.captions.length > 0) {
       // The finalize pass starts 50 ms from now; claiming the refine flag here
       // closes the window in which a manual /refine could race its writer.
-      state.refining = true
+      runtime.refinement.reserve()
       const dir = state.dir
       const captions = state.captions.slice()
       // Speaker separation is a manual action now; only the optional Whisper pass runs here.
@@ -376,17 +374,25 @@ export function createCapture(runtime) {
   /** Whisper rewrite of the current meeting, shared by the automatic pass and /refine. */
   service.runWhisperRefine = async (dir, captions) => {
     const { state, settings } = runtime
-    state.refining = true
-    state.refineDir = dir
-    state.refineSkipped = null
-    state.progress = { phase: 'refining', percent: 0, elapsed: 0 }
-    runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
+    runtime.refinement.begin(dir)
+    runtime.broadcast({
+      type: 'status',
+      status: 'idle',
+      dir,
+      refining: true,
+      progress: runtime.refinement.view().progress,
+    })
     try {
       const reportProgress = fraction => {
         const percent = Math.min(99, Math.round(fraction * 100))
-        if (percent <= ((state.progress && state.progress.percent) ?? 0)) return
-        state.progress = { phase: 'refining', percent }
-        runtime.broadcast({ type: 'status', status: 'idle', dir, refining: true, progress: state.progress })
+        if (!runtime.refinement.setProgress(percent)) return
+        runtime.broadcast({
+          type: 'status',
+          status: 'idle',
+          dir,
+          refining: true,
+          progress: runtime.refinement.view().progress,
+        })
       }
       const run = (samples, own, onProgress) =>
         transcribeByLanguage({
@@ -436,18 +442,15 @@ export function createCapture(runtime) {
       console.log(`[engine] whisper ${segments.length} segments, refined ${merged.changed} captions`)
     } catch (error) {
       console.error('[engine] whisper refine failed:', error.message)
-      state.refineSkipped = { code: 'failed', dir }
+      runtime.refinement.fail(dir)
     } finally {
-      state.refining = false
-      state.refineDir = null
-      state.refineRev = (state.refineRev ?? 0) + 1
-      state.progress = null
+      runtime.refinement.finish()
       runtime.broadcast({
         type: 'status',
         status: 'idle',
         dir,
         refining: false,
-        skipped: state.refineSkipped,
+        skipped: runtime.refinement.view().skipped,
         speakers: state.speakerCount,
         progress: null,
       })
@@ -458,7 +461,7 @@ export function createCapture(runtime) {
   service.finalize = async (dir, captions) => {
     const { state, settings } = runtime
     const started = Date.now()
-    state.refineSkipped = null
+    runtime.refinement.clearSkipped()
     try {
       // Memory is capped for a long meeting; the transcript on disk is complete,
       // so the final file must be written from it rather than from the window.
@@ -466,34 +469,34 @@ export function createCapture(runtime) {
       const source = saved.length > 0 ? saved : captions
       const duration = source.length ? source[source.length - 1].t1 : 0
       const maxSeconds = Number(settings.refineMaxMinutes ?? 30) * 60
-      if (settings.refine === false) state.refineSkipped = { code: 'off', dir }
-      else if (!whisperAvailable(runtime.models)) state.refineSkipped = { code: 'no-model', dir }
+      if (settings.refine === false) runtime.refinement.skip({ code: 'off', dir })
+      else if (!whisperAvailable(runtime.models)) runtime.refinement.skip({ code: 'no-model', dir })
       else if (duration > maxSeconds) {
-        state.refineSkipped = {
+        runtime.refinement.skip({
           code: 'too-long',
           dir,
           minutes: Math.round(duration / 60),
           max: Number(settings.refineMaxMinutes),
-        }
+        })
       }
-      if (!state.refineSkipped) {
+      if (!runtime.refinement.view().skipped) {
         // runWhisperRefine writes transcript.final.jsonl itself, from the refined
         // captions, so the skip path below is the only other writer.
         await service.runWhisperRefine(dir, source)
       } else {
         writeFinalTranscript(dir, source)
-        console.log(`[engine] refine skipped: ${JSON.stringify(state.refineSkipped)}`)
+        console.log(`[engine] refine skipped: ${JSON.stringify(runtime.refinement.view().skipped)}`)
       }
     } catch (error) {
       console.error('[engine] finalize failed:', error.message)
     } finally {
-      state.refining = false
+      runtime.refinement.release()
       runtime.broadcast({
         type: 'status',
         status: 'idle',
         dir,
         refining: false,
-        skipped: state.refineSkipped,
+        skipped: runtime.refinement.view().skipped,
         speakers: state.speakerCount,
       })
       console.log(`[engine] finalized in ${((Date.now() - started) / 1000).toFixed(1)}s`)
