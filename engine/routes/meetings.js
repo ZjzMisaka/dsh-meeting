@@ -141,8 +141,7 @@ export const meetingRoutes = [
             const under = path => typeof path === 'string' && (path === dir || path.startsWith(dir + sep))
             // A job writing into a deleted directory would fail on every batch.
             if (under(ctx.translate.retranslateDirectory())) ctx.translate.cancel('the meeting was deleted')
-            if (under(state.minutesRequestDir)) state.minutesRequestDir = null
-            if (under(state.minutesError?.dir)) state.minutesError = null
+            ctx.minutes.forgetMeeting(dir)
             if (state.dir === dir) {
               state.dir = null
               state.captions = []

@@ -44,16 +44,6 @@ export function createModelState() {
   return { llmRoutes: [] }
 }
 
-/** Manual/automatic minutes request tracking. */
-export function createMinutesState() {
-  return {
-    minutesRequest: 0,
-    minutesRequestDir: null,
-    minutesGenerating: false,
-    minutesError: null,
-  }
-}
-
 /** Loopback system-audio helper handshake; the token exists only in memory. */
 export function createRemoteAudioState() {
   return {
@@ -76,7 +66,6 @@ export function createRuntimeState() {
     ...createSpeakerResultState(),
     ...createRefinementState(),
     ...createModelState(),
-    ...createMinutesState(),
     ...createRemoteAudioState(),
   }
 }

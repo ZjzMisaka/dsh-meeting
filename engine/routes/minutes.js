@@ -45,8 +45,8 @@ export const minuteRoutes = [
     pattern: '/minutes/generating',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        ctx.state.minutesGenerating = payload.generating === true
-        return sendJson(req, res, 200, { generating: ctx.state.minutesGenerating })
+        const generating = ctx.minutes.setGenerating(payload.generating === true)
+        return sendJson(req, res, 200, { generating })
       })
     },
   },
@@ -56,16 +56,14 @@ export const minuteRoutes = [
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
         const { state } = ctx
-        if (state.minutesGenerating) return sendJson(req, res, 409, { error: 'already-generating' })
+        if (ctx.minutes.isGenerating()) return sendJson(req, res, 409, { error: 'already-generating' })
         const id = payload.id ? String(payload.id) : null
         const dir = id ? ctx.store.meetingDir(id) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
         // The request target is the one thing the page can get wrong; leave it in
         // the log so a minutes file landing in the wrong directory is diagnosable.
         console.log(`[engine] minutes request: ${id ?? 'current meeting'} -> ${dir}`)
-        state.minutesRequest = (state.minutesRequest ?? 0) + 1
-        state.minutesRequestDir = dir
-        state.minutesError = null
+        ctx.minutes.request(dir)
         return sendJson(req, res, 202, { requested: true, dir })
       })
     },
@@ -75,17 +73,11 @@ export const minuteRoutes = [
     pattern: '/minutes/generated',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        const { state } = ctx
-        if (!payload.dir || payload.dir === state.minutesRequestDir) state.minutesRequestDir = null
-        if (typeof payload.error === 'string' && payload.error) {
-          state.minutesError = {
-            dir: payload.dir ?? state.dir,
-            message: payload.error.slice(0, 300),
-            at: Date.now(),
-          }
-        } else if (!payload.dir || state.minutesError?.dir === payload.dir) {
-          state.minutesError = null
-        }
+        ctx.minutes.recordGenerated({
+          dir: payload.dir ?? null,
+          error: payload.error ?? null,
+          currentDir: ctx.state.dir,
+        })
         return sendJson(req, res, 200, { ok: true })
       })
     },

@@ -34,6 +34,7 @@ import {
 import { loadNameBook, rememberName, saveNameBook } from './name-book.js'
 import { createRuntimeState } from './runtime-state.js'
 import { createCapabilities } from './capability-cache.js'
+import { createMinutesService } from './minutes-state.js'
 import { createTranslate } from './translate.js'
 import { createCapture } from './capture.js'
 import { createDiarization } from './diarization.js'
@@ -157,6 +158,7 @@ export function createRuntime(options) {
   // The capability probes `/state` reports, cached so a poll is not six stats.
   runtime.capabilities = createCapabilities(runtime.models, runtime.cacheRoot)
 
+  runtime.minutes = createMinutesService()
   runtime.translate = createTranslate(runtime)
   runtime.sidecars = createSidecars(runtime)
   runtime.diarization = createDiarization(runtime)

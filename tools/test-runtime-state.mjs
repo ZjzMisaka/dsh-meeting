@@ -1,6 +1,7 @@
 /** Engine state ownership and the pure /state projection used by the status route. */
 import assert from 'node:assert/strict'
 import { createDiarization } from '../engine/diarization.js'
+import { createMinutesService } from '../engine/minutes-state.js'
 import { createRecut } from '../engine/recut-job.js'
 import { createRuntimeState } from '../engine/runtime-state.js'
 import { buildStateView } from '../engine/state-view.js'
@@ -30,6 +31,9 @@ const diarization = createDiarization({})
 assert.deepEqual(diarization.view(), { active: false, dir: null, revision: 0, progress: null })
 assert.equal(diarization.isActive(), false)
 assert.equal('diarizing' in first, false, 'speaker-separation job state is owned by its service')
+for (const field of ['minutesRequest', 'minutesRequestDir', 'minutesGenerating', 'minutesError']) {
+  assert.equal(field in first, false, `${field} is owned by the minutes service`)
+}
 
 // The projection is a complete snapshot of what /state promises the page. Pin
 // field names: a removal or rename is a client-visible contract change.
@@ -49,10 +53,6 @@ state.refineRev = 5
 state.refineSkipped = null
 state.progress = { phase: 'refining', percent: 30 }
 state.download = null
-state.minutesRequest = 1
-state.minutesRequestDir = state.dir
-state.minutesGenerating = false
-state.minutesError = { dir: state.dir, message: 'failed' }
 state.translateRetry = 2
 state.translationRev = 7
 state.remoteMeeting = undefined
@@ -89,6 +89,9 @@ const support = { platform: 'win32', arch: 'x64', whisper: true, recut: true, ov
 const translation = { pending: 2, failed: 1 }
 translation.retry = 4
 const retranslate = { active: false, total: 0, done: 0, failed: 0 }
+const minutes = createMinutesService()
+minutes.request(state.dir)
+minutes.recordGenerated({ dir: state.dir, currentDir: state.dir, error: 'failed' })
 const view = buildStateView({
   state,
   settings,
@@ -98,6 +101,7 @@ const view = buildStateView({
   retranslate,
   recut: { active: true, progress: { phase: 'recut-segmenting', percent: 50 } },
   speakerJob: { active: true, dir: state.dir, revision: 2, progress: { done: 1, total: 2 } },
+  minutes: minutes.view(),
   overlayLines: 3,
   caps: { stateCaptionWindow: 3 },
 })
@@ -194,6 +198,7 @@ const minimal = buildStateView({
   retranslate: null,
   recut: { active: false, progress: null },
   speakerJob: { active: false, dir: null, revision: 0, progress: null },
+  minutes: createMinutesService().view(),
   overlayLines: 3,
   caps: { stateCaptionWindow: 300 },
 })

@@ -39,6 +39,7 @@ function viewFor(ctx) {
     retranslate: ctx.translate.retranslateView(),
     recut: ctx.recut.view(),
     speakerJob: ctx.diarization.view(),
+    minutes: ctx.minutes.view(),
     overlayLines: ctx.overlayLineCount(),
     caps: ctx.caps,
   })
