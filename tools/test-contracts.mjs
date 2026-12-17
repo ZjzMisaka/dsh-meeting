@@ -32,6 +32,7 @@ assert.deepEqual(Object.keys(MEETING_FILES), [
   'transcript',
   'finalTranscript',
   'whisperTranscript',
+  'aiCorrections',
   'meta',
   'translations',
   'speakers',
@@ -72,6 +73,10 @@ assert.deepEqual(Object.keys(DEFAULT_SETTINGS), [
   'translateModel',
   'translateEffort',
   'translateContext',
+  'aiCorrect',
+  'aiCorrectModel',
+  'aiCorrectEffort',
+  'aiCorrectPrompt',
   'retranslateModel',
   'retranslateEffort',
   'retranslateBudget',
@@ -81,6 +86,8 @@ assert.deepEqual(Object.keys(DEFAULT_SETTINGS), [
 ])
 assert.equal(Object.isFrozen(DEFAULT_SETTINGS), true)
 assert.equal(DEFAULT_SETTINGS.refine, false, 'automatic refinement is opt-in')
+assert.equal(DEFAULT_SETTINGS.aiCorrect, false, 'AI correction is opt-in')
+assert.equal(DEFAULT_SETTINGS.aiCorrectEffort, 'off', 'AI correction defaults to no extra thinking')
 assert.equal(DEFAULT_SETTINGS.remoteMeeting, true, 'Windows/Linux fresh installs default remote audio on')
 assert.equal(defaultSettingsForPlatform('win32'), DEFAULT_SETTINGS)
 assert.equal(defaultSettingsForPlatform('darwin').remoteMeeting, false, 'macOS fresh installs default remote audio off')

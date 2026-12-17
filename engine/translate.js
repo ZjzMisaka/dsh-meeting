@@ -1,12 +1,19 @@
 /**
- * Translation: the automatic queue the host drains, the per-meeting translation
- * file, and the manual retranslation job.
+ * Translation and live AI correction: the automatic queue the host drains, the
+ * per-meeting display sidecars, and the manual retranslation job.
  *
  * A job keeps its own copy of the captions, so it can run while the page looks
  * at another meeting; a new recording cancels it outright.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+  aiSettingsSignature,
+  applyAiCorrections,
+  diffText,
+  normalizeRevisedText,
+  saveAiCorrections,
+} from './lib/ai-correction.js'
 import { BACKFILL_WINDOW_MS, autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
 import { MEETING_FILES, meetingIdOf, readMeetingCaptions, validatedMeetingDir } from './meeting-files.js'
 import { normalizeBudget, normalizeContext, normalizeTargets } from './settings-store.js'
@@ -72,6 +79,8 @@ export function createTranslate(runtime) {
   let translationRev = 0
   let retranslateJob = null
   let retranslateRevision = 0
+  /** Captions spoken before correction was switched on are left alone. */
+  let aiSince = runtime.settings.aiCorrect === true ? 0 : Infinity
 
   /** Advance the token watched by the host, clearing the previous failure list. */
   service.retry = () => {
@@ -115,9 +124,10 @@ export function createTranslate(runtime) {
    */
   service.epoch = epochsFor([], runtime.settings.translateTo, new Map(), Date.now())
 
-  /** Advance the epochs after a settings change; a new target starts now. */
-  service.retarget = previousTargets => {
+  /** Advance the epochs after a settings change; a new target or switch starts now. */
+  service.retarget = (previousTargets, previousAiCorrect = runtime.settings.aiCorrect) => {
     service.epoch = epochsFor(previousTargets, runtime.settings.translateTo, service.epoch, Date.now())
+    if (previousAiCorrect !== true && runtime.settings.aiCorrect === true) aiSince = Date.now()
   }
 
   /**
@@ -172,6 +182,8 @@ export function createTranslate(runtime) {
     const newest = Math.max(1, Math.min(40, Number(url.searchParams.get('newest') ?? 8) || 8))
     const targets = Array.isArray(settings.translateTo) ? settings.translateTo : []
     const contextCount = normalizeContext(settings.translateContext, 2)
+    const aiEnabled = settings.aiCorrect === true
+    const aiSignature = aiSettingsSignature(settings)
     const view = service.view()
     const captions = state.captions
     const pending = []
@@ -180,7 +192,15 @@ export function createTranslate(runtime) {
     if (view.mode !== 'off') {
       for (const caption of captions) {
         const missing = autoMissing(caption, targets, service.epoch)
-        if (missing.length > 0) pending.push({ caption, missing })
+        // AI correction is a live-display feature. It starts when the switch was
+        // turned on and never runs over an already saved meeting by itself.
+        const correct = aiEnabled && view.mode === 'live' && Number(caption.at ?? 0) >= aiSince && !caption.ai
+        // A new revision must refresh every eligible translation too: even one
+        // already produced from the raw wording belongs to the old text. The
+        // empty-translations clone asks "which targets could this line have?"
+        // rather than "which ones are still missing?".
+        const requested = correct ? autoMissing({ ...caption, translations: {} }, targets, service.epoch) : missing
+        if (missing.length > 0 || correct) pending.push({ caption, missing: requested, correct })
       }
     }
     // Oldest first for the backfill, but always keep the newest ones: those are the
@@ -199,6 +219,11 @@ export function createTranslate(runtime) {
       targets,
       translateModel: settings.translateModel ?? 'auto',
       translateEffort: settings.translateEffort ?? 'off',
+      aiCorrect: aiEnabled,
+      aiCorrectModel: settings.aiCorrectModel ?? 'auto',
+      aiCorrectEffort: settings.aiCorrectEffort ?? 'off',
+      aiCorrectPrompt: settings.aiCorrectPrompt ?? '',
+      aiSignature,
       overlayLines: runtime.overlayLineCount(),
       retry: retryToken,
       counts: { pending: view.pending, waiting: view.waiting, failed: view.failed, missing: view.missing },
@@ -208,8 +233,14 @@ export function createTranslate(runtime) {
           id: item.caption.id,
           seq: item.caption.seq,
           lang: item.caption.lang,
-          text: item.caption.text,
+          // Translation uses the accepted revision when there is one; the raw
+          // wording is still carried separately so a correction is always
+          // diffed against, and never overwrites, what was actually recognised.
+          text: item.caption.ai?.text || item.caption.text,
+          rawText: item.caption.text,
           missing: item.missing,
+          correct: item.correct === true,
+          aiRev: item.caption.aiRevision ?? 0,
           context: translationContext(captions, item.caption, contextCount),
         })),
     }
@@ -226,8 +257,80 @@ export function createTranslate(runtime) {
     }
   }
 
-  /** Merge a saved meeting's translations.json into its captions. */
-  service.applyTo = applyTranslations
+  /** Merge a saved meeting's translations and AI revisions into its captions. */
+  service.applyTo = (dir, captions) => {
+    applyTranslations(dir, captions)
+    applyAiCorrections(dir, captions)
+  }
+
+  /**
+   * Store one completed live AI revision, optionally together with the
+   * translations produced by the same call.
+   *
+   * The raw caption text is never edited. A response is accepted only for the
+   * current settings fingerprint and caption version, so a late answer from a
+   * previous model/prompt/target set cannot overwrite newer wording.
+   */
+  service.applyAiResults = payload => {
+    const { state, settings } = runtime
+    const signature = typeof payload?.signature === 'string' ? payload.signature : ''
+    if (payload?.dir !== state.dir || settings.aiCorrect !== true || signature !== aiSettingsSignature(settings)) {
+      return { applied: 0, ids: [], translations: 0, stale: true }
+    }
+    const entries = Array.isArray(payload?.items) ? payload.items : []
+    const byId = new Map(state.captions.map(caption => [caption.id, caption]))
+    const allowed = new Set(Array.isArray(settings.translateTo) ? settings.translateTo : [])
+    const applied = []
+    const touched = []
+    let translationCount = 0
+    for (const entry of entries) {
+      const caption = byId.get(entry?.id)
+      if (!caption || typeof entry.baseText !== 'string' || entry.baseText !== caption.text) continue
+      const baseRevision = Number(entry.baseAiRevision ?? 0) || 0
+      if ((caption.aiRevision ?? 0) !== baseRevision) continue
+      const text = normalizeRevisedText(entry.text, caption.text)
+      if (!text) continue
+      const at = Date.now()
+      caption.ai = {
+        text,
+        diff: diffText(caption.text, text),
+        changed: text !== caption.text,
+        model: typeof payload.model === 'string' ? payload.model.slice(0, 256) : 'auto',
+        signature,
+        at,
+      }
+      caption.aiRevision = baseRevision + 1
+      if (entry.translations && typeof entry.translations === 'object' && !Array.isArray(entry.translations)) {
+        for (const [lang, value] of Object.entries(entry.translations)) {
+          if (!allowed.has(lang) || lang === caption.lang || typeof value !== 'string') continue
+          const trimmed = value.trim()
+          if (!trimmed) continue
+          caption.translations = { ...(caption.translations ?? {}), [lang]: trimmed }
+          translationCount += 1
+        }
+      }
+      applied.push(caption.id)
+      touched.push(caption)
+    }
+    if (applied.length > 0) {
+      service.recordLiveTranslation(touched)
+      if (translationCount > 0) service.saveLive()
+      try {
+        saveAiCorrections(state.dir, state.captions)
+      } catch (error) {
+        console.error('[engine] cannot persist AI corrections:', error.message)
+      }
+      runtime.broadcast({
+        type: 'ai',
+        items: touched.map(caption => ({
+          id: caption.id,
+          ai: caption.ai,
+          translations: caption.translations ?? {},
+        })),
+      })
+    }
+    return { applied: applied.length, ids: applied, translations: translationCount, stale: false }
+  }
 
   service.retranslateView = () => {
     const job = retranslateJob
@@ -272,6 +375,7 @@ export function createTranslate(runtime) {
     } else {
       captions = readMeetingCaptions(dir)
       applyTranslations(dir, captions)
+      applyAiCorrections(dir, captions)
     }
     const items = new Map()
     const order = []
@@ -455,7 +559,7 @@ export function createTranslate(runtime) {
         id,
         seq: item.seq,
         lang: item.caption.lang,
-        text: item.caption.text,
+        text: item.caption.ai?.text || item.caption.text,
         langs: [...item.pending],
         context: translationContext(job.captions, item.caption, contextCount),
       })

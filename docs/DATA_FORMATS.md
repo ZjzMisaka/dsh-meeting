@@ -17,12 +17,15 @@ Each meeting is a local-time directory id, `YYYYMMDD-HHMMSS`, under the configur
 | `transcript.whisper.jsonl` | intermediate Whisper refinement output when present |
 | `meta.json` | meeting metadata, including the original meeting of a re-cut |
 | `translations.json` | persisted translations keyed by caption |
+| `ai-corrections.json` | versioned display-only AI revisions keyed by caption, with the raw text kept separately in the transcript |
 | `speakers.json` | speaker clustering/quality report |
 | `speaker-names.json` | per-source speaker names |
 | `minutes.md` | rendered minutes |
 | `minutes.audit.json` | structured verification/audit record and content/transcript digests |
 
 Do not rename these files in a cleanup. Add a new format plus a reader fallback, and keep compatibility fixtures in tests.
+
+AI corrections are display metadata, not a replacement of the transcript: `transcript.jsonl`, `transcript.final.jsonl` and minutes still use the original recognised `text`. Later translation requests use the accepted revised text when present. When a meeting is read, `ai-corrections.json` adds `ai: {text, diff, changed, model, signature, at}` and `aiRevision` to the in-memory caption. Older meetings without this file behave exactly as before.
 
 ## Tracks and speaker keys
 

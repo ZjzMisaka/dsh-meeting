@@ -41,6 +41,15 @@ export const translateRoutes = [
     },
   },
   {
+    method: 'POST',
+    pattern: '/ai/corrections',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        return sendJson(req, res, 200, ctx.translate.applyAiResults(payload))
+      })
+    },
+  },
+  {
     method: 'GET',
     pattern: '/translate/queue',
     handler: (ctx, req, res, params, url) => sendJson(req, res, 200, ctx.translate.autoQueue(url, ctx.caps)),

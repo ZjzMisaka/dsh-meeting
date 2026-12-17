@@ -16,6 +16,12 @@ export const domKey = (prefix, value) => `${prefix}-${value}`
 /** Minutes files carry `<a id="…"></a>` anchors next to their headings. */
 export const stripAnchors = text => String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
 
+/** The wording shown to the reader: AI revised text when present, raw ASR otherwise. */
+export const displayText = caption =>
+  caption && caption.ai && typeof caption.ai.text === 'string' && caption.ai.text
+    ? caption.ai.text
+    : String(caption?.text ?? '')
+
 export function fmtTime(seconds) {
   const m = Math.floor((seconds || 0) / 60)
   const s = Math.floor((seconds || 0) % 60)

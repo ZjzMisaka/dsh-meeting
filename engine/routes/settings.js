@@ -19,11 +19,12 @@ export const settingsRoutes = [
       readJsonBody(req, res, patch => {
         const { state, settings } = ctx
         const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
+        const previousAiCorrect = settings.aiCorrect === true
         ctx.settingsStore.patch(patch)
         // A language turned on from now on only covers lines spoken from now on.
         // That is what keeps a settings change from turning a finished meeting
         // (or its earlier lines) into automatic work.
-        ctx.translate.retarget(previousTargets)
+        ctx.translate.retarget(previousTargets, previousAiCorrect)
         ctx.settingsStore.save()
         if ('remoteMeeting' in patch && process.platform === 'darwin') {
           // macOS keeps the system-audio helper warm while the feature is on;

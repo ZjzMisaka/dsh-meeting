@@ -22,7 +22,12 @@ export const captionRoutes = [
         status: state.status,
         captions: state.captions.filter(c => c.seq >= since).slice(0, 50),
         rev: ctx.translate.translationRevision(),
-        updated: updated.map(c => ({ id: c.id, translations: c.translations })),
+        updated: updated.map(c => ({
+          id: c.id,
+          translations: c.translations,
+          ai: c.ai ?? null,
+          aiRevision: c.aiRevision ?? 0,
+        })),
       })
     },
   },

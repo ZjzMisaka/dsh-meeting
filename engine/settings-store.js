@@ -135,6 +135,11 @@ const normalizeModel = (value, fallback) => {
   return trimmed === '' ? fallback : trimmed.slice(0, 256)
 }
 
+/** Correction instructions are sent with every caption, so keep them bounded. */
+export function normalizeCorrectionPrompt(value, fallback = '') {
+  return typeof value === 'string' ? value.slice(0, 8000) : fallback
+}
+
 const normalizeOverlayLines = (value, fallback) => normalizeInteger(value, fallback, 2, 5)
 
 /**
@@ -171,6 +176,10 @@ function normalizeValues(stored, platform = process.platform) {
     translateModel: normalizeModel(merged.translateModel, defaults.translateModel),
     translateEffort: normalizeEffort(merged.translateEffort, defaults.translateEffort),
     translateContext: normalizeContext(merged.translateContext, defaults.translateContext),
+    aiCorrect: normalizeBoolean(merged.aiCorrect, defaults.aiCorrect),
+    aiCorrectModel: normalizeModel(merged.aiCorrectModel, defaults.aiCorrectModel),
+    aiCorrectEffort: normalizeEffort(merged.aiCorrectEffort, defaults.aiCorrectEffort),
+    aiCorrectPrompt: normalizeCorrectionPrompt(merged.aiCorrectPrompt, defaults.aiCorrectPrompt),
     retranslateModel: normalizeModel(merged.retranslateModel, defaults.retranslateModel),
     retranslateEffort: normalizeEffort(merged.retranslateEffort, defaults.retranslateEffort),
     retranslateBudget: normalizeBudget(merged.retranslateBudget, defaults.retranslateBudget),

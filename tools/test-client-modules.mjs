@@ -1,7 +1,7 @@
 /** Browser-free contracts for the source modules that feed the client bundle. */
 import assert from 'node:assert/strict'
 import { createEngineApi } from '../src/client/api.js'
-import { LANGS, LANG_TAGS, domKey, fmtTime, stripAnchors } from '../src/client/format.js'
+import { LANGS, LANG_TAGS, displayText, domKey, fmtTime, stripAnchors } from '../src/client/format.js'
 import { DICT, tr } from '../src/client/i18n.js'
 import { initialClientSettings } from '../src/client/initial-settings.js'
 import {
@@ -54,6 +54,8 @@ assert.equal(fmtTime(0), '00:00')
 assert.equal(fmtTime(65.9), '01:05')
 assert.equal(fmtTime(3600), '60:00')
 assert.equal(domKey('row', 'mic:1'), 'row-mic:1')
+assert.equal(displayText({ text: 'raw' }), 'raw')
+assert.equal(displayText({ text: 'raw', ai: { text: 'revised' } }), 'revised')
 assert.equal(
   stripAnchors('<a id="s0001"></a>## 标题\n正文 <a id="x"></a>'),
   '## 标题\n正文 ',
@@ -124,6 +126,30 @@ assert.equal(speakerRefLabel(t, '3', null), 'speaker:{"n":3}')
 
   assert.equal(view.highlightMatches('no match', 'zzz'), 'no match')
   assert.equal(view.highlightMatches('hello world', ''), 'hello world')
+  assert.equal(view.renderCaptionText({ text: 'plain' }, ''), 'plain')
+  const revised = view.renderCaptionText(
+    {
+      text: '悬界芯片',
+      ai: {
+        text: '玄戒芯片',
+        diff: [
+          { op: 'eq', text: '悬' },
+          { op: 'del', text: '界' },
+          { op: 'ins', text: '玄戒' },
+          { op: 'eq', text: '芯片' },
+        ],
+      },
+    },
+    '',
+  )
+  assert.equal(
+    revised.some(node => node.props.style && node.props.style.textDecoration === 'line-through'),
+    true,
+  )
+  assert.equal(
+    revised.some(node => node.props.style && node.props.style.color === '#86efac'),
+    true,
+  )
   const highlighted = view.highlightMatches('One one ONE', 'one')
   assert.deepEqual(
     highlighted.map(item => (typeof item === 'string' ? item : `${item.props.key}:${item.children[0]}`)),

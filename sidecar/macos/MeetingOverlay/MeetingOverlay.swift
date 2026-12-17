@@ -9,19 +9,45 @@ import Foundation
 
 // MARK: - Caption state
 
+struct DiffSpan {
+    let op: String
+    let text: String
+}
+
+final class AICorrection {
+    var text: String
+    var diff: [DiffSpan]
+
+    init(text: String, diff: [DiffSpan]) {
+        self.text = text
+        self.diff = diff
+    }
+
+    convenience init?(json: Any) {
+        guard let object = json as? [String: Any], let text = object["text"] as? String else { return nil }
+        let diff = (object["diff"] as? [[String: Any]])?.compactMap { item -> DiffSpan? in
+            guard let op = item["op"] as? String, let text = item["text"] as? String else { return nil }
+            return DiffSpan(op: op, text: text)
+        } ?? []
+        self.init(text: text, diff: diff)
+    }
+}
+
 final class Caption {
     var seq: Int
     var id: String
     var text: String
     var translations: [String: String]?
     var translation: String?
+    var ai: AICorrection?
 
-    init(seq: Int, id: String, text: String, translations: [String: String]?, translation: String?) {
+    init(seq: Int, id: String, text: String, translations: [String: String]?, translation: String?, ai: AICorrection?) {
         self.seq = seq
         self.id = id
         self.text = text
         self.translations = translations
         self.translation = translation
+        self.ai = ai
     }
 
     convenience init?(json: Any) {
@@ -31,7 +57,8 @@ final class Caption {
         let text = object["text"] as? String ?? ""
         let translations = (object["translations"] as? [String: Any])?.compactMapValues { $0 as? String }
         let translation = object["translation"] as? String
-        self.init(seq: seq, id: id, text: text, translations: translations, translation: translation)
+        let ai = (object["ai"] as? [String: Any]).flatMap { AICorrection(json: $0) }
+        self.init(seq: seq, id: id, text: text, translations: translations, translation: translation, ai: ai)
     }
 }
 
@@ -99,7 +126,7 @@ final class OverlayView: NSView {
             if !captionText.isEmpty {
                 let font = NSFont.systemFont(ofSize: (20 + ratio * 7) * scale)
                 let color = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.55 + ratio * 0.45)
-                let attr = makeAttributed(captionText, font: font, color: color, shadow: shadow)
+                let attr = makeCaptionAttributed(caption, font: font, color: color, shadow: shadow)
                 let height = ceil(
                     attr.boundingRect(
                         with: NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude),
@@ -149,6 +176,42 @@ final class OverlayView: NSView {
                 .paragraphStyle: paragraph,
             ]
         )
+    }
+
+    /// Raw plus AI revision as coloured runs; deletions are red and struck through,
+    /// insertions are green and semibold. Plain captions take the original path.
+    private func makeCaptionAttributed(
+        _ caption: Caption?,
+        font: NSFont,
+        color: NSColor,
+        shadow: NSShadow
+    ) -> NSAttributedString {
+        guard let caption, let ai = caption.ai, !ai.diff.isEmpty else {
+            return makeAttributed(caption?.text ?? "", font: font, color: color, shadow: shadow)
+        }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.alignment = .left
+        let result = NSMutableAttributedString()
+        let deleted = NSColor(srgbRed: 0xF8 / 255.0, green: 0x71 / 255.0, blue: 0x71 / 255.0, alpha: 1)
+        let inserted = NSColor(srgbRed: 0x86 / 255.0, green: 0xEF / 255.0, blue: 0xAC / 255.0, alpha: 1)
+        for span in ai.diff where !span.text.isEmpty {
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: color,
+                .shadow: shadow,
+                .paragraphStyle: paragraph,
+            ]
+            if span.op == "del" {
+                attributes[.foregroundColor] = deleted
+                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            } else if span.op == "ins" {
+                attributes[.foregroundColor] = inserted
+                attributes[.font] = NSFont.boldSystemFont(ofSize: font.pointSize)
+            }
+            result.append(NSAttributedString(string: span.text, attributes: attributes))
+        }
+        return result.length > 0 ? result : makeAttributed(caption.text, font: font, color: color, shadow: shadow)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -404,6 +467,10 @@ final class OverlayController: NSObject {
             if let items = object["items"] as? [[String: Any]] {
                 applyTranslations(items)
             }
+        case "ai":
+            if let items = object["items"] as? [[String: Any]] {
+                applyAiUpdates(items)
+            }
         case "status":
             if let status = object["status"] as? String {
                 applyStatus(status)
@@ -454,6 +521,23 @@ final class OverlayController: NSObject {
         publishRows()
     }
 
+    private func applyAiUpdates(_ items: [[String: Any]]) {
+        lastMessage = Date()
+        for item in items {
+            guard let id = item["id"] as? String else { continue }
+            for index in 0..<lines where shown[index]?.id == id {
+                guard let caption = shown[index] else { continue }
+                if let raw = item["ai"] as? [String: Any], let ai = AICorrection(json: raw) {
+                    caption.ai = ai
+                }
+                if let map = item["translations"] as? [String: Any] {
+                    caption.translations = map.compactMapValues { $0 as? String }
+                }
+            }
+        }
+        publishRows()
+    }
+
     private func applyResponse(_ response: [String: Any]) {
         guard let captions = response["captions"] as? [Any] else { return }
         lastMessage = Date()
@@ -472,6 +556,9 @@ final class OverlayController: NSObject {
                 let translations = (update["translations"] as? [String: Any])?.compactMapValues { $0 as? String }
                 for index in 0..<lines where shown[index]?.id == id {
                     shown[index]?.translations = translations
+                    if let raw = update["ai"] as? [String: Any], let ai = AICorrection(json: raw) {
+                        shown[index]?.ai = ai
+                    }
                 }
             }
             publishRows()

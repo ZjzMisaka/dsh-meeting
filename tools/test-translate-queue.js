@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { autoMissing, autoMode, epochsFor } from '../engine/lib/translate-gate.js'
+import { aiSettingsSignature } from '../engine/lib/ai-correction.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const STAMP = '20261210-120000'
@@ -317,6 +318,58 @@ try {
 
   const refused = await api(port, '/translate/retranslate/start', { id: '20240101-000000', langs: ['zh'] })
   assert.equal(refused.status, 404, 'an unknown meeting is refused')
+
+  // —— AI correction result route: raw stays, combined translation stores, stale rejected. ——
+  const aiSettings = (
+    await api(port, '/settings', {
+      aiCorrect: true,
+      aiCorrectModel: 'correction-model',
+      aiCorrectEffort: 'off',
+      aiCorrectPrompt: '统一写成“第一句修订”',
+    })
+  ).value
+  assert.equal(aiSettings.aiCorrect, true)
+  const aiSignature = aiSettingsSignature(aiSettings)
+  const aiResult = await api(port, '/ai/corrections', {
+    dir: meeting,
+    signature: aiSignature,
+    model: 'correction-model',
+    items: [
+      {
+        id: 's0001',
+        baseText: '第一句',
+        baseAiRevision: 0,
+        text: '第一句修订',
+        translations: { en: 'First revised line' },
+      },
+    ],
+  })
+  assert.deepEqual(aiResult.value, { applied: 1, ids: ['s0001'], translations: 1, stale: false })
+  const aiCaption = (await api(port, '/state')).value.captions.find(item => item.id === 's0001')
+  assert.equal(aiCaption.text, '第一句', 'the original ASR text is untouched')
+  assert.equal(aiCaption.ai.text, '第一句修订')
+  assert.equal(aiCaption.translations.en, 'First revised line')
+  assert.equal(
+    JSON.parse(readFileSync(join(meeting, 'ai-corrections.json'), 'utf8')).corrections.s0001.text,
+    '第一句修订',
+  )
+  const aiPoll = (await api(port, '/captions?since=1&rev=0')).value.updated.find(item => item.id === 's0001')
+  assert.equal(aiPoll.ai.text, '第一句修订', 'the overlay poll carries the revised text and diff')
+  assert.ok(aiPoll.ai.diff.some(span => span.op === 'ins'))
+  const aiDuplicate = await api(port, '/ai/corrections', {
+    dir: meeting,
+    signature: aiSignature,
+    items: [{ id: 's0001', baseText: '第一句', baseAiRevision: 0, text: '迟到结果' }],
+  })
+  assert.equal(aiDuplicate.value.applied, 0, 'an old caption revision is rejected')
+  const aiDisabled = (await api(port, '/settings', { aiCorrect: false })).value
+  assert.equal(aiDisabled.aiCorrect, false)
+  const aiLate = await api(port, '/ai/corrections', {
+    dir: meeting,
+    signature: aiSignature,
+    items: [{ id: 's0001', baseText: '第一句', baseAiRevision: 1, text: '迟到结果' }],
+  })
+  assert.equal(aiLate.value.stale, true, 'turning the switch off invalidates in-flight work')
 
   console.log('engine translation queue: all assertions passed')
 } catch (error) {

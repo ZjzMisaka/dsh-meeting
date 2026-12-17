@@ -1,12 +1,14 @@
 /**
- * Live translation: read the engine's pending queue, ask the model for the missing
- * languages, and report the captions this half stops retrying.
+ * Live translation and AI correction: read the engine's pending queue, ask the
+ * model for missing languages or a revised subtitle (both in one call when
+ * possible), and report captions this half stops retrying.
  *
  * The engine owns the queue — every caption of the meeting, the configured targets
  * and the languages still missing. This module only decides which lines to send
  * now, how many attempts each gets, and when a caption is given up on.
  */
 import { LANG_NAME } from './llm.js'
+import { buildCorrectionPrompt, parseCorrectionReply } from './ai-correct.js'
 import { backoff } from './util.js'
 import { ENGINE_HOST } from '../lib/contracts.js'
 
@@ -29,11 +31,15 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
   let lastRetry = 0
   let translateBusy = false
   let translateBatchBusy = false
+  let lastAiSignature = ''
   const inFlight = new Set()
   /** Attempts per caption, cleared when a new phase or a new target set starts. */
   const retries = new Map()
   /** Captions this half stopped retrying; reported to the engine for the page. */
   const failed = new Map()
+  /** Correction has its own small retry budget; a failed one never hides raw. */
+  const correctionRetries = new Map()
+  const correctionFailed = new Set()
   let tickTimer = null
   let progressTimer = null
   let reportedProgress = ''
@@ -64,6 +70,29 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       if (typeof value === 'string' && value.trim()) result[lang] = value.trim()
     }
     return Object.keys(result).length > 0 ? result : null
+  }
+
+  /** Ask once for a revised subtitle and, when targets are present, its translations. */
+  const reviseSubtitle = async (item, targets, queue) => {
+    const rawText = item.rawText ?? item.text
+    const prompt = buildCorrectionPrompt({
+      text: rawText,
+      targets,
+      context: item.context ?? [],
+      instructions: queue.aiCorrectPrompt ?? '',
+      lang: item.lang ?? '',
+    })
+    const parsed = await llm.askJson(prompt, queue.aiCorrectModel ?? 'auto', {
+      effort: queue.aiCorrectEffort ?? 'off',
+      label: item.id,
+    })
+    return parseCorrectionReply(parsed, rawText, targets)
+  }
+
+  const postAiCorrection = async payload => {
+    const response = await client.request('/ai/corrections', { method: 'POST', body: payload, timeoutMs: 15000 })
+    if (!response.ok) throw new Error(`engine rejected AI correction (${response.status})`)
+    return response.json().catch(() => ({}))
   }
 
   /** Backfill only: several subtitles in one request. */
@@ -147,6 +176,72 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     if (failed.delete(id)) reportProgress()
   }
 
+  /** Back off a failed AI revision; after the budget, raw stays and translation can proceed. */
+  const noteCorrectionFailure = (item, reason) => {
+    const attempts = (correctionRetries.get(item.id)?.attempts ?? 0) + 1
+    if (attempts < MAX_ATTEMPTS) {
+      correctionRetries.set(item.id, {
+        attempts,
+        nextAt: Date.now() + backoff(attempts, { base: 4000, cap: 30000 }),
+      })
+      return
+    }
+    correctionRetries.delete(item.id)
+    correctionFailed.add(item.id)
+    log(`giving up on AI correction for ${item.id} after ${attempts} attempts: ${reason}`)
+  }
+
+  const resetCorrectionState = why => {
+    if (correctionRetries.size === 0 && correctionFailed.size === 0) return
+    correctionRetries.clear()
+    correctionFailed.clear()
+    log(`AI correction retry budget reset (${why})`)
+  }
+
+  const correctOne = async (item, queue, targets) => {
+    const signature = queue.aiSignature ?? ''
+    try {
+      const result = await reviseSubtitle(item, targets, queue)
+      if (!result) {
+        if (signature === lastAiSignature) noteCorrectionFailure(item, 'no revised subtitle in the reply')
+        return false
+      }
+      const stored = await postAiCorrection({
+        dir: queue.dir,
+        signature,
+        model: queue.aiCorrectModel ?? 'auto',
+        items: [
+          {
+            id: item.id,
+            baseText: item.rawText ?? item.text,
+            baseAiRevision: Number(item.aiRev ?? 0),
+            text: result.text,
+            translations: result.translations,
+          },
+        ],
+      })
+      if (signature !== lastAiSignature) return false
+      if (!Array.isArray(stored.ids) || !stored.ids.includes(item.id)) {
+        noteCorrectionFailure(item, 'the engine did not store it')
+        return false
+      }
+      correctionRetries.delete(item.id)
+      correctionFailed.delete(item.id)
+      noteSuccess(item.id)
+      log(
+        `AI corrected ${item.id}${result.text === (item.rawText ?? item.text) ? ' (unchanged)' : ''}` +
+          (Object.keys(result.translations).length > 0
+            ? ` + translated ${Object.keys(result.translations).join(',')}`
+            : ''),
+      )
+      return true
+    } catch (error) {
+      if (signature === lastAiSignature) noteCorrectionFailure(item, error.message)
+      log(`AI correction failed for ${item.id}: ${error.message}`)
+      return false
+    }
+  }
+
   const translateOne = async (item, preferred, effort = 'off') => {
     try {
       const translated = await translateTargets(item.text, item.missing, preferred, item.id, effort, item.context ?? [])
@@ -227,14 +322,19 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       const retry = Number(queue.retry ?? 0)
       const targets = Array.isArray(queue.targets) ? queue.targets : []
       const signature = targets.join(',')
+      const aiSignature = typeof queue.aiSignature === 'string' ? queue.aiSignature : ''
+      const correctionEnabled = queue.aiCorrect === true
       if (queue.dir !== lastDir) {
         lastDir = queue.dir ?? null
         lastStatus = queue.status ?? null
         lastTargets = signature
+        lastAiSignature = aiSignature
         lastRetry = retry
         inFlight.clear()
         retries.clear()
         failed.clear()
+        correctionRetries.clear()
+        correctionFailed.clear()
         reportedProgress = ''
         log(
           `translation attached to ${String(lastDir ?? '(no meeting)')
@@ -251,10 +351,14 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
         lastTargets = signature
         resetAttempts('targets changed')
       }
+      if (aiSignature !== lastAiSignature) {
+        lastAiSignature = aiSignature
+        resetCorrectionState('AI correction settings changed')
+      }
       const phase = queue.status ?? null
       if (lastStatus === 'recording' && phase !== 'recording') resetAttempts('meeting ended')
       lastStatus = phase
-      if (targets.length === 0) return
+      if (targets.length === 0 && !correctionEnabled) return
       // The engine decides when automatic translation is allowed at all: while a
       // meeting is recorded, and after it ends only inside a bounded window. A
       // restored or already-translated meeting answers `off`, so opening one never
@@ -270,9 +374,14 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       const pending = []
       for (const item of captions) {
         if (!item || typeof item.id !== 'string' || !item.text) continue
-        if (inFlight.has(item.id) || failed.has(item.id)) continue
-        const backoffState = retries.get(item.id)
-        if (backoffState && backoffState.nextAt > now) continue
+        if (inFlight.has(item.id)) continue
+        const needsCorrection = phase === 'recording' && item.correct === true && !correctionFailed.has(item.id)
+        const needsTranslation = Array.isArray(item.missing) && item.missing.length > 0 && !failed.has(item.id)
+        if (!needsCorrection && !needsTranslation) continue
+        const correctionBackoff = correctionRetries.get(item.id)
+        if (needsCorrection && correctionBackoff && correctionBackoff.nextAt > now) continue
+        const translationBackoff = retries.get(item.id)
+        if (!needsCorrection && needsTranslation && translationBackoff && translationBackoff.nextAt > now) continue
         pending.push(item)
       }
       if (pending.length === 0) return
@@ -280,7 +389,14 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       if (phase === 'recording') {
         const dispatch = item => {
           inFlight.add(item.id)
-          void translateOne(item, queue.translateModel, queue.translateEffort).finally(() => {
+          const translationTargets = Array.isArray(item.missing)
+            ? item.missing.filter(lang => !(failed.get(item.id)?.langs ?? []).includes(lang))
+            : []
+          const revision =
+            item.correct === true && !correctionFailed.has(item.id)
+              ? correctOne(item, queue, translationTargets)
+              : translateOne(item, queue.translateModel, queue.translateEffort)
+          void revision.finally(() => {
             inFlight.delete(item.id)
             scheduleTick(0)
           })

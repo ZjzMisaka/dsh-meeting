@@ -10,7 +10,11 @@ Stored in `settings.json` in the user data directory (by default `$DSH_HOME/data
 | `translateTo` | `[]` | Translation targets; empty by default, pick them in Settings |
 | `translateModel` | `auto` | Model for live translation, selectable in Settings |
 | `translateEffort` | `off` | Reasoning level for translation: `auto` / `off` / `low` / `high` / `max`; off is fastest for subtitles |
-| `translateContext` | `2` | Preceding subtitles sent as translation context (0-5 lines, `0` disables) |
+| `translateContext` | `2` | Preceding raw subtitles sent as context for live translation and AI correction (0-5 lines, `0` disables) |
+| `aiCorrect` | `false` | Opt-in live AI correction. Raw captions appear first, then the selected model revises them asynchronously; a failed or late answer never replaces newer text |
+| `aiCorrectModel` | `auto` | Model for live AI correction. When correction and translation are both on, this model makes the single combined call |
+| `aiCorrectEffort` | `off` | Reasoning level for AI correction: `auto` / `off` / `low` / `high` / `max` |
+| `aiCorrectPrompt` | empty | Meeting background, names, terms or general editing instructions sent with each caption; empty fixes only clear recognition errors. Capped at 8000 characters |
 | `retranslateModel` | `auto` | Model for retranslation, independent of live translation |
 | `retranslateEffort` | `auto` | Reasoning level for retranslation: `auto` follows the model |
 | `retranslateBudget` | `8000` | Estimated output tokens per retranslation request (500-32000); bigger means more lines at once, and a truncated reply is split and retried |

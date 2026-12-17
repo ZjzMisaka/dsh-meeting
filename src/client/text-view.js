@@ -2,6 +2,8 @@
  * Transcript and minutes text rendering helpers. React and theme values are
  * supplied by the client entry so this module stays browser- and test-friendly.
  */
+import { displayText } from './format.js'
+
 export function createTextView({ h, LANGS, LANG_TAGS, domKey, stripAnchors, ACCENT, TRANSLATION_COLOR }) {
   /** Engine skip codes, said in the page's language. */
   const skippedReason = (t, skipped) => {
@@ -58,6 +60,53 @@ export function createTextView({ h, LANGS, LANG_TAGS, domKey, stripAnchors, ACCE
     if (parts.length === 0) return value
     if (last < value.length) parts.push(value.slice(last))
     return parts
+  }
+
+  /**
+   * Raw plus AI revision as a coloured diff. Deletions are struck-through red
+   * and insertions green, so the final wording stays readable without hiding
+   * what the recognizer originally produced.
+   */
+  const renderCaptionText = (caption, query) => {
+    const spans = caption?.ai?.diff
+    if (!Array.isArray(spans) || spans.length === 0) return highlightMatches(displayText(caption), query)
+    const out = []
+    for (let index = 0; index < spans.length; index++) {
+      const span = spans[index]
+      const text = typeof span?.text === 'string' ? span.text : ''
+      if (!text) continue
+      const content = span.op === 'del' ? text : query ? highlightMatches(text, query) : text
+      if (span.op === 'del') {
+        out.push(
+          h(
+            'span',
+            {
+              key: domKey('d', index),
+              style: {
+                color: '#f87171',
+                background: 'rgba(248,113,113,.12)',
+                textDecoration: 'line-through',
+              },
+            },
+            content,
+          ),
+        )
+      } else if (span.op === 'ins') {
+        out.push(
+          h(
+            'span',
+            {
+              key: domKey('d', index),
+              style: { color: '#86efac', background: 'rgba(134,239,172,.14)', fontWeight: 600 },
+            },
+            content,
+          ),
+        )
+      } else {
+        out.push(h('span', { key: domKey('d', index) }, content))
+      }
+    }
+    return out.length > 0 ? out : displayText(caption)
   }
 
   /** Inline markdown: only minutes anchors, turned into jump buttons. */
@@ -208,5 +257,5 @@ export function createTextView({ h, LANGS, LANG_TAGS, domKey, stripAnchors, ACCE
     return out
   }
 
-  return { skippedReason, translationLines, highlightMatches, renderMarkdown }
+  return { skippedReason, translationLines, highlightMatches, renderCaptionText, renderMarkdown }
 }

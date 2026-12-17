@@ -12,6 +12,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -28,6 +29,20 @@ public class Caption
     public string lang { get; set; }
     public string translation { get; set; }
     public Dictionary<string, string> translations { get; set; }
+    public AiCorrection ai { get; set; }
+}
+
+public class AiCorrection
+{
+    public string text { get; set; }
+    public List<DiffSpan> diff { get; set; }
+    public bool changed { get; set; }
+}
+
+public class DiffSpan
+{
+    public string op { get; set; }
+    public string text { get; set; }
 }
 
 /// <summary>A frame pushed over the engine WebSocket.</summary>
@@ -44,6 +59,8 @@ public class TranslationItem
     public string id { get; set; }
     public string lang { get; set; }
     public string text { get; set; }
+    public AiCorrection ai { get; set; }
+    public Dictionary<string, string> translations { get; set; }
 }
 
 /// <summary>Polling response from /captions.</summary>
@@ -100,6 +117,17 @@ public class OverlayWindow : Window
     private int lastSeq = 0;
     private int lastRev = 0;
     private readonly Caption[] shown;
+    // WPF raises InvalidOperationException while arranging if one unfrozen
+    // Freezable brush is shared by runs owned by different render contexts.
+    // Frozen brushes have no dispatcher affinity and may be shared safely.
+    private static Brush CreateFrozenBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+    private static readonly Brush DeletedBrush = CreateFrozenBrush(0xF8, 0x71, 0x71);
+    private static readonly Brush InsertedBrush = CreateFrozenBrush(0x86, 0xEF, 0xAC);
 
     public OverlayWindow(int port, string token, double scale, bool drag, int lines)
     {
@@ -230,11 +258,45 @@ public class OverlayWindow : Window
 
     private void ClearRows()
     {
+        for (int i = 0; i < lines; i++) shown[i] = null;
+        RenderShown();
+    }
+
+    /// <summary>Raw plus AI revision as coloured runs; a plain caption stays plain text.</summary>
+    private void SetCaptionText(TextBlock block, Caption caption)
+    {
+        block.Inlines.Clear();
+        if (caption == null) return;
+        var ai = caption.ai;
+        if (ai != null && ai.diff != null && ai.diff.Count > 0)
+        {
+            foreach (var span in ai.diff)
+            {
+                if (span == null || string.IsNullOrEmpty(span.text)) continue;
+                var run = new Run(span.text);
+                if (span.op == "del")
+                {
+                    run.Foreground = DeletedBrush;
+                    run.TextDecorations = TextDecorations.Strikethrough;
+                }
+                else if (span.op == "ins")
+                {
+                    run.Foreground = InsertedBrush;
+                    run.FontWeight = FontWeights.SemiBold;
+                }
+                block.Inlines.Add(run);
+            }
+            if (block.Inlines.Count > 0) return;
+        }
+        block.Text = caption.text ?? "";
+    }
+
+    private void RenderShown()
+    {
         for (int i = 0; i < lines; i++)
         {
-            texts[i].Text = "";
-            trans[i].Text = "";
-            shown[i] = null;
+            SetCaptionText(texts[i], shown[i]);
+            trans[i].Text = shown[i] == null ? "" : FormatTranslations(shown[i]);
         }
     }
 
@@ -310,6 +372,11 @@ public class OverlayWindow : Window
             var items = message.items;
             Dispatcher.BeginInvoke(new Action(() => ApplyTranslations(items)));
         }
+        else if (message.type == "ai" && message.items != null)
+        {
+            var items = message.items;
+            Dispatcher.BeginInvoke(new Action(() => ApplyAiUpdates(items)));
+        }
         else if (message.type == "status")
         {
             string status = message.status;
@@ -337,19 +404,15 @@ public class OverlayWindow : Window
             lastSeq = caption.seq;
             for (int i = 0; i < lines - 1; i++)
             {
-                texts[i].Text = texts[i + 1].Text;
-                trans[i].Text = trans[i + 1].Text;
                 shown[i] = shown[i + 1];
             }
-            texts[lines - 1].Text = caption.text;
-            trans[lines - 1].Text = FormatTranslations(caption);
             shown[lines - 1] = caption;
+            RenderShown();
         }
         else if (caption.seq == lastSeq)
         {
             shown[lines - 1] = caption;
-            string formatted = FormatTranslations(caption);
-            if (formatted.Length > 0) trans[lines - 1].Text = formatted;
+            RenderShown();
         }
     }
 
@@ -366,6 +429,23 @@ public class OverlayWindow : Window
                 trans[i].Text = FormatTranslations(shown[i]);
             }
         }
+    }
+
+    private void ApplyAiUpdates(List<TranslationItem> items)
+    {
+        lastMessage = DateTime.UtcNow;
+        bool changed = false;
+        foreach (var item in items)
+        {
+            for (int i = 0; i < lines; i++)
+            {
+                if (shown[i] == null || shown[i].id != item.id) continue;
+                if (item.ai != null) shown[i].ai = item.ai;
+                if (item.translations != null) shown[i].translations = item.translations;
+                changed = true;
+            }
+        }
+        if (changed) RenderShown();
     }
 
     private void ApplyResponse(CaptionResponse response)
@@ -389,11 +469,12 @@ public class OverlayWindow : Window
                 {
                     if (shown[i] != null && shown[i].id == update.id)
                     {
+                        if (update.ai != null) shown[i].ai = update.ai;
                         shown[i].translations = update.translations;
-                        trans[i].Text = FormatTranslations(shown[i]);
                     }
                 }
             }
+            RenderShown();
         }
         if (response.rev > lastRev) lastRev = response.rev;
     }

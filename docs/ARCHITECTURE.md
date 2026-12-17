@@ -39,6 +39,7 @@ It is pure data so both Node and the browser bundle can import it. Network respo
 Other shared modules:
 
 - `lib/minutes-verify.js`: deterministic citation checks, audit/digest helpers, prompts and rendering for verified minutes.
+- `lib/ai-correction.js`: pure word/CJK-character diff and revised-text validation shared by the engine and host.
 - `lib/cjk.js`: language-neutral CJK text helpers.
 - `lib/paths.js` and `lib/platform.js`: Node-only path/platform resolution for the host.
 
@@ -49,7 +50,7 @@ Other shared modules:
 | Service | Responsibility |
 |---|---|
 | `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement |
-| `translate` | translation queue, retries, automatic backfill window and manual retranslation job state |
+| `translate` | translation and live AI-correction queue, retries, automatic backfill window, stale-result guard and manual retranslation job state |
 | `diarization` | background speaker clustering per source track, owns separation activity/progress, and applies speaker reports |
 | `recut` | whole-meeting re-segmentation in a worker, owns re-cut activity/progress, and atomically replaces `recut/` |
 | `minutes` | request/result handshake between the page and the host-owned minutes model call: request directory, generating flag, and last error |

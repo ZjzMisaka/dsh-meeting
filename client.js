@@ -13,6 +13,7 @@
     transcript: 'transcript.jsonl',
     finalTranscript: 'transcript.final.jsonl',
     whisperTranscript: 'transcript.whisper.jsonl',
+    aiCorrections: 'ai-corrections.json',
     meta: 'meta.json',
     translations: 'translations.json',
     speakers: 'speakers.json',
@@ -42,6 +43,10 @@
     translateModel: 'auto',
     translateEffort: 'off',
     translateContext: 2,
+    aiCorrect: false,
+    aiCorrectModel: 'auto',
+    aiCorrectEffort: 'off',
+    aiCorrectPrompt: '',
     retranslateModel: 'auto',
     retranslateEffort: 'auto',
     retranslateBudget: 8e3,
@@ -111,6 +116,10 @@
   var NAME_LIST_ID = 'speaker-names'
   var domKey = (prefix, value) => `${prefix}-${value}`
   var stripAnchors = text => String(text).replace(/<a\s+id="[^"]*"><\/a>/gi, '')
+  var displayText = caption =>
+    caption && caption.ai && typeof caption.ai.text === 'string' && caption.ai.text
+      ? caption.ai.text
+      : String(caption?.text ?? '')
   function fmtTime(seconds) {
     const m = Math.floor((seconds || 0) / 60)
     const s = Math.floor((seconds || 0) % 60)
@@ -142,8 +151,18 @@
       translateModel: '翻译模型',
       translateEffort: '翻译思考',
       translateEffortHint: '关闭最快；字幕场景建议保持关闭，其它档会明显变慢。',
-      translateContext: '翻译参考上文',
-      translateContextHint: '附带前面几句原文作为参考，略增延迟；推荐 2 句。',
+      translateContext: '翻译 / AI 参考上文',
+      translateContextHint: '附带前面几句原始转写，供翻译与 AI校正参考，略增延迟；推荐 2 句。',
+      aiCorrectLabel: 'AI校正',
+      aiCorrectHint:
+        '开启后先显示原始转写，再由下方选择的校正模型按提示词校正，删除与新增内容会以红绿上色显示；原文仍保留。翻译开启时，校正与翻译也由该模型在同一次调用中完成。仅处理开启之后的新字幕。',
+      aiCorrectModel: '校正模型',
+      aiCorrectEffort: '校正思考',
+      aiCorrectEffortHint: '关闭最快；字幕场景建议保持关闭，其它档会明显变慢。',
+      aiCorrectPromptLabel: '校正提示词',
+      aiCorrectPromptHint: '发送给模型的会议背景、人名、术语或整理要求；留空时只纠正明显的识别错误。',
+      aiCorrectPromptPlaceholder:
+        '本次会议是产品评审，与会人员：张明、李娜。\n术语：……\n请纠正明显的同音错字，统一人名译法，可删去重复的口吃和语气词。不要改变事实、数字和原意；不确定时保留原文。',
       contextOff: '关闭',
       contextLines: '前 {n} 句',
       minutesLanguage: '纪要语言',
@@ -242,6 +261,7 @@
       tabModels: '模型',
       tabMinutes: '纪要',
       tabTranslate: '翻译',
+      tabAi: 'AI校正',
       tabSpeakers: '说话人',
       tabOverlay: '浮窗',
       tabAudio: '音频',
@@ -377,8 +397,20 @@
       translateModel: 'Translate model',
       translateEffort: 'Translation reasoning',
       translateEffortHint: 'Off is fastest; keep it off for subtitles, other levels are noticeably slower.',
-      translateContext: 'Translation context',
-      translateContextHint: 'Send the preceding subtitles as reference; slightly slower. 2 lines works well.',
+      translateContext: 'Translation / AI context',
+      translateContextHint:
+        'Send the preceding raw subtitles as context for translation and AI correction; slightly slower. 2 lines works well.',
+      aiCorrectLabel: 'AI correction',
+      aiCorrectHint:
+        'The raw subtitle appears first, then the correction model selected below revises it using your instructions; deleted and added text is shown in red and green while the raw words are kept. With translation on, that same model does both in one call. Only captions spoken after you enable it are revised.',
+      aiCorrectModel: 'Correction model',
+      aiCorrectEffort: 'Correction thinking',
+      aiCorrectEffortHint: 'Off is fastest; keep it off for subtitles, other levels are noticeably slower.',
+      aiCorrectPromptLabel: 'Correction prompt',
+      aiCorrectPromptHint:
+        'Meeting context, names, terms or editing instructions for the model. Leave empty to fix only clear recognition errors.',
+      aiCorrectPromptPlaceholder:
+        'This is a product review. Participants: Ming Zhang, Li Na.\nTerms: ...\nFix clear homophone errors, use one spelling for each name, and remove repeated stutters or fillers. Do not change facts, numbers or intent; keep the raw wording when unsure.',
       contextOff: 'Off',
       contextLines: 'Previous {n}',
       minutesLanguage: 'Minutes language',
@@ -481,6 +513,7 @@
       tabModels: 'Models',
       tabMinutes: 'Minutes',
       tabTranslate: 'Translation',
+      tabAi: 'AI correction',
       tabSpeakers: 'Speakers',
       tabOverlay: 'Overlay',
       tabAudio: 'Audio',
@@ -622,8 +655,19 @@
       translateModel: '翻訳モデル',
       translateEffort: '翻訳の思考',
       translateEffortHint: 'オフが最速です。字幕ではオフ推奨、他の段階は明らかに遅くなります。',
-      translateContext: '翻訳の参照文脈',
-      translateContextHint: '直前の字幕を参考として送ります。少し遅くなります。2 件がおすすめです。',
+      translateContext: '翻訳 / AI の参照文脈',
+      translateContextHint: '直前の原文を翻訳と AI 補正の参考として送ります。少し遅くなります。2 件がおすすめです。',
+      aiCorrectLabel: 'AI 補正',
+      aiCorrectHint:
+        '元の字幕を先に表示し、下で選んだ補正モデルが指示に沿って補正します。削除は赤、追加は緑で示し、元の文字も残します。翻訳が有効な場合はそのモデルが同じ呼び出しで補正と翻訳を行います。有効にした後に話した字幕だけが対象です。',
+      aiCorrectModel: '補正モデル',
+      aiCorrectEffort: '補正の思考',
+      aiCorrectEffortHint: 'オフが最速です。字幕ではオフ推奨、他の段階は明らかに遅くなります。',
+      aiCorrectPromptLabel: '補正プロンプト',
+      aiCorrectPromptHint:
+        '会議の背景、人名、用語、整文の指示をモデルに渡します。空欄なら明確な認識エラーのみ補正します。',
+      aiCorrectPromptPlaceholder:
+        '製品レビューの会議です。参加者：張明、李娜。\n用語：……\n明確な同音異字を直し、人名の表記を統一し、繰り返しのどもりや不要なフィラーは削除して構いません。事実・数字・意図は変えず、確信がなければ原文のままにしてください。',
       contextOff: 'オフ',
       contextLines: '直前 {n} 件',
       minutesLanguage: '議事録の言語',
@@ -725,6 +769,7 @@
       tabModels: 'モデル',
       tabMinutes: '議事録',
       tabTranslate: '翻訳',
+      tabAi: 'AI 補正',
       tabSpeakers: '話者',
       tabOverlay: 'オーバーレイ',
       tabAudio: '音声',
@@ -915,6 +960,47 @@
       if (last < value.length) parts.push(value.slice(last))
       return parts
     }
+    const renderCaptionText = (caption, query) => {
+      const spans = caption?.ai?.diff
+      if (!Array.isArray(spans) || spans.length === 0) return highlightMatches(displayText(caption), query)
+      const out = []
+      for (let index = 0; index < spans.length; index++) {
+        const span = spans[index]
+        const text = typeof span?.text === 'string' ? span.text : ''
+        if (!text) continue
+        const content = span.op === 'del' ? text : query ? highlightMatches(text, query) : text
+        if (span.op === 'del') {
+          out.push(
+            h(
+              'span',
+              {
+                key: domKey2('d', index),
+                style: {
+                  color: '#f87171',
+                  background: 'rgba(248,113,113,.12)',
+                  textDecoration: 'line-through',
+                },
+              },
+              content,
+            ),
+          )
+        } else if (span.op === 'ins') {
+          out.push(
+            h(
+              'span',
+              {
+                key: domKey2('d', index),
+                style: { color: '#86efac', background: 'rgba(134,239,172,.14)', fontWeight: 600 },
+              },
+              content,
+            ),
+          )
+        } else {
+          out.push(h('span', { key: domKey2('d', index) }, content))
+        }
+      }
+      return out.length > 0 ? out : displayText(caption)
+    }
     const inline = (text, onJump) => {
       text = stripAnchors2(text)
       const parts = []
@@ -1059,7 +1145,7 @@
       flushTable()
       return out
     }
-    return { skippedReason, translationLines, highlightMatches, renderMarkdown }
+    return { skippedReason, translationLines, highlightMatches, renderCaptionText, renderMarkdown }
   }
 
   // src/client/capture-worklet.js
@@ -1307,7 +1393,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
       const TRANSLATION_COLOR = SUPPORTS_COLOR_MIX
         ? 'color-mix(in srgb, var(--dsw-alias-link, #4176e6) 80%, var(--dsw-alias-label-primary, #0f1115))'
         : 'var(--dsw-alias-link, #4176e6)'
-      const { skippedReason, translationLines, highlightMatches, renderMarkdown } = createTextView({
+      const { skippedReason, translationLines, renderCaptionText, renderMarkdown } = createTextView({
         h,
         LANGS,
         LANG_TAGS,
@@ -1484,6 +1570,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               (message.type === 'caption' ||
                 message.type === 'status' ||
                 message.type === 'translations' ||
+                message.type === 'ai' ||
                 message.type === 'speakers' ||
                 message.type === 'diarization' ||
                 message.type === 'retranslate')
@@ -2218,7 +2305,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           h(
             'div',
             { style: { flex: 1, minWidth: 0 } },
-            h('div', null, highlightMatches(caption.text, query)),
+            h('div', null, renderCaptionText(caption, query)),
             ...translationLines(caption),
             caption.refined
               ? h(
@@ -3056,6 +3143,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 onSelect: onSelectTab,
               }),
               settingsTabButton({
+                id: 'ai',
+                label: t('tabAi'),
+                active: settingsTab === 'ai',
+                onSelect: onSelectTab,
+              }),
+              settingsTabButton({
                 id: 'speakers',
                 label: t('tabSpeakers'),
                 active: settingsTab === 'speakers',
@@ -3079,6 +3172,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               settingsTab === 'translate'
                 ? h(SettingsTranslate, { t, settings, state, targets, onToggleTarget, onPatch })
                 : null,
+              settingsTab === 'ai' ? h(SettingsAi, { t, settings, state, onPatch }) : null,
               settingsTab === 'overlay' ? h(SettingsOverlay, { t, settings, onPatch }) : null,
               settingsTab === 'speakers'
                 ? h(SettingsSpeakers, {
@@ -3247,6 +3341,81 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               placeholder: t('minutesPromptPlaceholder'),
               rows: 8,
               onBlur: event => void onPatch({ minutesPrompt: event.target.value }),
+              style: {
+                width: '100%',
+                boxSizing: 'border-box',
+                resize: 'vertical',
+                minHeight: 120,
+                borderRadius: 7,
+                fontSize: 12,
+                padding: '6px 8px',
+                lineHeight: 1.5,
+                background: 'rgba(255,255,255,.06)',
+                color: '#f2f3f5',
+                border: '1px solid rgba(255,255,255,.22)',
+              },
+            }),
+          ),
+        )
+      }
+      function SettingsAi({ t, settings, state, onPatch }) {
+        const routes = state.llmRoutes && state.llmRoutes.length > 0
+        return h(
+          React.Fragment,
+          null,
+          h(
+            'label',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 4px' } },
+            h('input', {
+              type: 'checkbox',
+              checked: settings.aiCorrect === true,
+              onChange: event => void onPatch({ aiCorrect: event.target.checked }),
+            }),
+            t('aiCorrectLabel'),
+          ),
+          h(
+            'div',
+            { style: { fontSize: 11, color: '#7f8896', marginLeft: 22, lineHeight: 1.6, marginBottom: 14 } },
+            t('aiCorrectHint'),
+          ),
+          routes
+            ? h(
+                React.Fragment,
+                null,
+                field(
+                  t('aiCorrectModel'),
+                  modelSelect({
+                    t,
+                    value: settings.aiCorrectModel || 'auto',
+                    settingKey: 'aiCorrectModel',
+                    routes: state.llmRoutes,
+                    onPatch,
+                  }),
+                ),
+                effortRow({
+                  t,
+                  label: t('aiCorrectEffort'),
+                  hint: t('aiCorrectEffortHint'),
+                  settingKey: 'aiCorrectEffort',
+                  value: settings.aiCorrectEffort || 'off',
+                  onPatch,
+                }),
+              )
+            : null,
+          h(
+            'div',
+            { style: { marginTop: 10 } },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+              h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('aiCorrectPromptLabel')),
+              h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('aiCorrectPromptHint')),
+            ),
+            h('textarea', {
+              defaultValue: settings.aiCorrectPrompt ?? '',
+              placeholder: t('aiCorrectPromptPlaceholder'),
+              rows: 8,
+              onBlur: event => void onPatch({ aiCorrectPrompt: event.target.value }),
               style: {
                 width: '100%',
                 boxSizing: 'border-box',
@@ -4195,7 +4364,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const occurrences = []
         if (query) {
           for (const caption of captions) {
-            const text = String(caption.text || '').toLowerCase()
+            const text = displayText(caption).toLowerCase()
             let at = text.indexOf(query)
             while (at >= 0) {
               occurrences.push({ id: caption.id, at })
@@ -4289,7 +4458,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           id => setOpenRefined(previous => ({ ...previous, [id]: !previous[id] })),
           [],
         )
-        const copyTranscript = () => void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
+        const copyTranscript = () =>
+          void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${displayText(c)}`).join('\n'))
         React.useEffect(() => {
           setOpenRefined({})
           stopPlayback()

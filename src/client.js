@@ -15,7 +15,7 @@
 // other call goes out over fetch; the engine owns all meeting files on disk.
 import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
 import { createEngineApi } from './client/api.js'
-import { LANGS, LANG_TAGS, NAME_LIST_ID, domKey, fmtTime, stripAnchors } from './client/format.js'
+import { LANGS, LANG_TAGS, NAME_LIST_ID, displayText, domKey, fmtTime, stripAnchors } from './client/format.js'
 import { DICT, tr } from './client/i18n.js'
 import { initialClientSettings } from './client/initial-settings.js'
 import { createTextView } from './client/text-view.js'
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
     const TRANSLATION_COLOR = SUPPORTS_COLOR_MIX
       ? 'color-mix(in srgb, var(--dsw-alias-link, #4176e6) 80%, var(--dsw-alias-label-primary, #0f1115))'
       : 'var(--dsw-alias-link, #4176e6)'
-    const { skippedReason, translationLines, highlightMatches, renderMarkdown } = createTextView({
+    const { skippedReason, translationLines, renderCaptionText, renderMarkdown } = createTextView({
       h,
       LANGS,
       LANG_TAGS,
@@ -301,6 +301,7 @@ window.__ModuleLoader__.load({
             (message.type === 'caption' ||
               message.type === 'status' ||
               message.type === 'translations' ||
+              message.type === 'ai' ||
               message.type === 'speakers' ||
               message.type === 'diarization' ||
               message.type === 'retranslate')
@@ -1158,7 +1159,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { flex: 1, minWidth: 0 } },
-          h('div', null, highlightMatches(caption.text, query)),
+          h('div', null, renderCaptionText(caption, query)),
           ...translationLines(caption),
           caption.refined
             ? h(
@@ -2034,6 +2035,12 @@ window.__ModuleLoader__.load({
               onSelect: onSelectTab,
             }),
             settingsTabButton({
+              id: 'ai',
+              label: t('tabAi'),
+              active: settingsTab === 'ai',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
               id: 'speakers',
               label: t('tabSpeakers'),
               active: settingsTab === 'speakers',
@@ -2057,6 +2064,7 @@ window.__ModuleLoader__.load({
             settingsTab === 'translate'
               ? h(SettingsTranslate, { t, settings, state, targets, onToggleTarget, onPatch })
               : null,
+            settingsTab === 'ai' ? h(SettingsAi, { t, settings, state, onPatch }) : null,
             settingsTab === 'overlay' ? h(SettingsOverlay, { t, settings, onPatch }) : null,
             settingsTab === 'speakers'
               ? h(SettingsSpeakers, {
@@ -2232,6 +2240,83 @@ window.__ModuleLoader__.load({
             placeholder: t('minutesPromptPlaceholder'),
             rows: 8,
             onBlur: event => void onPatch({ minutesPrompt: event.target.value }),
+            style: {
+              width: '100%',
+              boxSizing: 'border-box',
+              resize: 'vertical',
+              minHeight: 120,
+              borderRadius: 7,
+              fontSize: 12,
+              padding: '6px 8px',
+              lineHeight: 1.5,
+              background: 'rgba(255,255,255,.06)',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.22)',
+            },
+          }),
+        ),
+      )
+    }
+
+    /** The AI correction tab: opt-in switch, model, thinking and the meeting prompt. */
+    function SettingsAi({ t, settings, state, onPatch }) {
+      const routes = state.llmRoutes && state.llmRoutes.length > 0
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '14px 0 4px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.aiCorrect === true,
+            onChange: event => void onPatch({ aiCorrect: event.target.checked }),
+          }),
+          t('aiCorrectLabel'),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', marginLeft: 22, lineHeight: 1.6, marginBottom: 14 } },
+          t('aiCorrectHint'),
+        ),
+        routes
+          ? h(
+              React.Fragment,
+              null,
+              field(
+                t('aiCorrectModel'),
+                modelSelect({
+                  t,
+                  value: settings.aiCorrectModel || 'auto',
+                  settingKey: 'aiCorrectModel',
+                  routes: state.llmRoutes,
+                  onPatch,
+                }),
+              ),
+              effortRow({
+                t,
+                label: t('aiCorrectEffort'),
+                hint: t('aiCorrectEffortHint'),
+                settingKey: 'aiCorrectEffort',
+                value: settings.aiCorrectEffort || 'off',
+                onPatch,
+              }),
+            )
+          : null,
+        h(
+          'div',
+          { style: { marginTop: 10 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+            h('span', { style: { fontSize: 12, color: '#9aa4b2' } }, t('aiCorrectPromptLabel')),
+            h('span', { style: { fontSize: 11, color: '#7f8896' } }, t('aiCorrectPromptHint')),
+          ),
+          h('textarea', {
+            defaultValue: settings.aiCorrectPrompt ?? '',
+            placeholder: t('aiCorrectPromptPlaceholder'),
+            rows: 8,
+            onBlur: event => void onPatch({ aiCorrectPrompt: event.target.value }),
             style: {
               width: '100%',
               boxSizing: 'border-box',
@@ -3334,7 +3419,7 @@ window.__ModuleLoader__.load({
       const occurrences = []
       if (query) {
         for (const caption of captions) {
-          const text = String(caption.text || '').toLowerCase()
+          const text = displayText(caption).toLowerCase()
           let at = text.indexOf(query)
           while (at >= 0) {
             occurrences.push({ id: caption.id, at })
@@ -3440,7 +3525,8 @@ window.__ModuleLoader__.load({
         [],
       )
 
-      const copyTranscript = () => void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${c.text}`).join('\n'))
+      const copyTranscript = () =>
+        void writeClipboard(captions.map(c => `[${fmtTime(c.t0)}] ${displayText(c)}`).join('\n'))
 
       // A different meeting starts from a clean slate: no clip, no open refined rows.
       React.useEffect(() => {

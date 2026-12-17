@@ -77,6 +77,8 @@ const TESTS = [
   },
   { name: 'resampler', file: 'test-resampler.mjs' },
   { name: 'sidecar-dsp', file: 'test-sidecar-dsp.mjs', needs: ['sidecar'] },
+  { name: 'ai-correction', file: 'test-ai-correction.js' },
+  { name: 'ai-loop', file: 'test-ai-loop.js' },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },
   { name: 'engine-smoke', file: 'smoke-engine.mjs' },
