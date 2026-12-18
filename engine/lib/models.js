@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { downloadFile, downloadProblem, runCommand } from './download.js'
-import { diarizationAvailable, PRECISE_DIARIZATION_FILES } from './diarize.js'
+import { diarizationAvailable, PRECISE_DIARIZATION_FILES } from './diarize-model.js'
 import { installOrt } from './ort-runtime.js'
 import { whisperAvailable, whisperSupported } from './whisper.js'
 
@@ -11,7 +11,7 @@ import { whisperAvailable, whisperSupported } from './whisper.js'
  * the same file, so a moved or re-pinned model cannot drift between the panel
  * download and the script download.
  *
- * @type {{senseVoice: string, vad: string, diarization: {segmentation: string, embedding: string, plda: string},
+ * @type {{senseVoice: string, vad: string, diarization: Record<string, {url: string, sha256: string}>,
  *         whisperBin: string, whisperModel: string, segmentation: string,
  *         onnxRuntime: {version: string, node: string, common: string}}}
  */
@@ -52,9 +52,10 @@ export async function downloadModels({ models, cacheRoot, want, onProgress = () 
     files.push([VAD, join(models, 'vad', 'silero_vad.onnx')])
   }
   if (want.diarization) {
-    files.push([DIARIZATION.segmentation, join(models, PRECISE_DIARIZATION_FILES.segmentation)])
-    files.push([DIARIZATION.embedding, join(models, PRECISE_DIARIZATION_FILES.embedding)])
-    files.push([DIARIZATION.plda, join(models, PRECISE_DIARIZATION_FILES.plda)])
+    for (const [key, relative] of Object.entries(PRECISE_DIARIZATION_FILES)) {
+      const source = DIARIZATION[key]
+      files.push([source.url, join(models, relative), source.sha256])
+    }
   }
   if (want.segmentation) {
     files.push([SEGMENTATION, join(models, 'segmentation', 'model.onnx')])
@@ -65,11 +66,13 @@ export async function downloadModels({ models, cacheRoot, want, onProgress = () 
     files.push([WHISPER_MODEL, join(models, 'whisper', 'ggml-large-v3-turbo-q5_0.bin')])
   }
 
-  for (const [url, target] of files) {
-    // A file already in place is skipped only when it looks like a file: the old
-    // `size > 0` test kept a saved error page installed forever.
-    if (existsSync(target) && !downloadProblem(target, target.split(/[\\/]/).pop())) continue
-    await downloadFile(url, target, onProgress)
+  for (const [url, target, sha256] of files) {
+    // A file already in place is skipped only when it passes the same content
+    // check as a new download. Pinned model files must match their SHA-256, so
+    // a truncated or replaced cache entry is repaired rather than trusted.
+    const name = target.split(/[\\/]/).pop()
+    if (existsSync(target) && !downloadProblem(target, name, sha256)) continue
+    await downloadFile(url, target, onProgress, sha256)
   }
 
   if (want.whisper) {

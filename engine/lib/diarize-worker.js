@@ -3,7 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { setHostModules } from './deps.js'
 import { runPreciseDiarization } from './diarize-precise.js'
 
-const { models, cacheRoot, wavPath, captions, forceSpeakers, hostModules } = workerData
+const { models, cacheRoot, wavPath, captions, requestedSpeakers, hostModules } = workerData
 
 setHostModules(hostModules)
 
@@ -14,7 +14,7 @@ async function main() {
       cacheRoot,
       wavPath,
       captions,
-      forceSpeakers,
+      requestedSpeakers,
       onProgress: (done, total) => parentPort.postMessage({ type: 'progress', done, total }),
     })
     parentPort.postMessage({ type: 'done', ...result })

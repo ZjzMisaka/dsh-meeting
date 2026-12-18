@@ -7,7 +7,7 @@
  */
 import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { diarizationAvailable } from '../lib/diarize.js'
+import { diarizationAvailable } from '../lib/diarize-model.js'
 import { modelStatus } from '../lib/models.js'
 import { ortInstalled, recutSupported } from '../lib/ort-runtime.js'
 import { segmentationAvailable } from '../lib/recut.js'

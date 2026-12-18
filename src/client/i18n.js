@@ -111,6 +111,10 @@ export const DICT = {
     diarizingProgress: '区分中 {n}%',
     diarizeRejected: '区分可信度低，已忽略结果。请检查录音后重试，或手动指定发言人。',
     diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。请检查录音后重试，或手动指定发言人。',
+    diarizeDetailHint: '{track}已归属 {assigned}/{units} 句，{unknown} 句待确定，{mixed} 句跨越多个说话人。',
+    diarizeDetailTitle:
+      '待确定可能来自跨说话人均分、语音覆盖不足或置信度低；可点发言人标签手动指定。跨越多个说话人的整句无法靠模型拆开，建议先“精切”再重新区分。',
+    diarizeCountMismatch: '{track}自动识别为 {actual} 人，与预计的 {requested} 人不一致（预计人数仅作核对）。',
     diarizeFailed: '区分失败，请重试',
     diarizeNoModel: '未安装说话人模型',
     speakerUnknown: '未确定',
@@ -362,6 +366,12 @@ export const DICT = {
       'The split was not trustworthy, so nothing was stored. Check the recording and try again, or assign speakers manually.',
     diarizeRejectedTrack:
       'The {track} split was not trustworthy, so that track’s labels were not stored. Check the recording and try again, or assign speakers manually.',
+    diarizeDetailHint:
+      '{track}Assigned {assigned}/{units} captions; {unknown} need review and {mixed} span multiple speakers.',
+    diarizeDetailTitle:
+      'Unassigned lines may be ties, have too little diarized speech, or low confidence. Click a speaker chip to assign them manually. A caption spanning speakers cannot be split by the model; generate a re-cut and separate again for finer lines.',
+    diarizeCountMismatch:
+      '{track}Automatic separation found {actual} speakers, not the expected {requested}. The expected count is only checked, not enforced.',
     diarizeFailed: 'Speaker separation failed; try again',
     diarizeNoModel: 'Speaker model is not installed',
     speakerUnknown: 'Unknown',
@@ -617,6 +627,12 @@ export const DICT = {
       '分離の信頼度が低いため保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
     diarizeRejectedTrack:
       '{track}トラックの分離の信頼度が低いため、その結果を保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
+    diarizeDetailHint:
+      '{track}{units} 行中 {assigned} 行を割り当て済み、{unknown} 行が未確定、{mixed} 行が複数話者にまたがっています。',
+    diarizeDetailTitle:
+      '未確定は、話者が均等に分かれた・声紋でカバーされた音声が少ない・信頼度が低いことが原因です。発言者ラベルを押して手動で指定できます。複数話者にまたがる 1 行はモデルでは分割できないため、再分割してから再度分けることをおすすめします。',
+    diarizeCountMismatch:
+      '{track}自動分離では {actual} 人と判定されました（想定 {requested} 人）。想定人数は照合用で、強制はしません。',
     diarizeFailed: '話者分離に失敗しました。再試行してください',
     diarizeNoModel: '話者モデルが未導入です',
     speakerUnknown: '未定',

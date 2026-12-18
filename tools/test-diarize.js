@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { captionId } from '../engine/lib/caption.js'
 import { readWav } from '../engine/lib/wav.js'
-import { diarizationAvailable } from '../engine/lib/diarize.js'
+import { diarizationAvailable } from '../engine/lib/diarize-model.js'
 import { runPreciseDiarization } from '../engine/lib/diarize-precise.js'
 import { loadOrt } from '../engine/lib/ort-runtime.js'
 
@@ -64,7 +64,7 @@ const result = await runPreciseDiarization({
   cacheRoot,
   wavPath,
   captions,
-  forceSpeakers: expected > 0 ? expected : 0,
+  requestedSpeakers: expected > 0 ? expected : 0,
   onProgress: (done, total) => {
     if (done === total) console.log(`progress ${done}/${total}`)
   },

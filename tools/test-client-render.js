@@ -521,6 +521,22 @@ try {
   // dictionary), so these assertions check the source-specific key chosen.
   assert.ok(trackedText.includes('micSpeaker'), 'microphone speakers carry the microphone prefix')
   assert.ok(trackedText.includes('remoteSpeaker'), 'remote speakers carry the remote prefix')
+  engineState.speakerTracks.mic.quality = {
+    lowConfidence: false,
+    units: 4,
+    assigned: 3,
+    ambiguous: 1,
+    mixed: 1,
+    speakers: 2,
+    requestedSpeakers: 3,
+    speakerCountMatches: false,
+  }
+  tree = render()
+  await settle()
+  tree = render()
+  const diagnosticText = textOf(tree)
+  assert.ok(diagnosticText.includes('diarizeDetailHint'), 'unassigned/mixed caption diagnostics are shown')
+  assert.ok(diagnosticText.includes('diarizeCountMismatch'), 'a requested-count mismatch is surfaced')
   click(tree, 'micSpeaker')
   tree = render()
   let popover = null

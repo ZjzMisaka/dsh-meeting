@@ -38,14 +38,22 @@ $WhisperBin = $Urls.whisperBin
 $WhisperModel = $Urls.whisperModel
 $Segmentation = $Urls.segmentation
 
-function Get-File([string]$Url, [string]$Path, [string]$Label) {
+function Get-File([string]$Url, [string]$Path, [string]$Label, [string]$Sha256 = '') {
   if (Test-Path $Path) {
-    $size = [math]::Round((Get-Item $Path).Length / 1MB, 1)
-    Write-Host "skip  $Label ($size MB)"
-    return
+    if (-not $Sha256 -or ((Get-FileHash $Path -Algorithm SHA256).Hash -ieq $Sha256)) {
+      $size = [math]::Round((Get-Item $Path).Length / 1MB, 1)
+      Write-Host "skip  $Label ($size MB)"
+      return
+    }
+    Write-Host "retry $Label (SHA-256 mismatch)"
+    Remove-Item -Force $Path
   }
   Write-Host "fetch $Label"
   Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing -TimeoutSec 3600
+  if ($Sha256 -and ((Get-FileHash $Path -Algorithm SHA256).Hash -ine $Sha256)) {
+    Remove-Item -Force $Path
+    throw "SHA-256 mismatch for $Label"
+  }
   Write-Host "  ok  $([math]::Round((Get-Item $Path).Length / 1MB, 1)) MB"
 }
 
@@ -56,9 +64,9 @@ Get-File $SileroVad (Join-Path $Models 'vad\silero_vad.onnx') 'Silero VAD'
 
 # --- optional: speaker separation ---
 if ($WithDiarization) {
-  Get-File $Diarization.segmentation (Join-Path $Models 'diarization\community1\segmentation-3.0.onnx') 'pyannote community-1 segmentation'
-  Get-File $Diarization.embedding (Join-Path $Models 'diarization\community1\embedding-resnet34.onnx') 'WeSpeaker ResNet34 embedding'
-  Get-File $Diarization.plda (Join-Path $Models 'diarization\community1\plda-params-vbx.json') 'community-1 VBx parameters'
+  Get-File $Diarization.segmentation.url (Join-Path $Models 'diarization\community1\segmentation-3.0.onnx') 'pyannote community-1 segmentation' $Diarization.segmentation.sha256
+  Get-File $Diarization.embedding.url (Join-Path $Models 'diarization\community1\embedding-resnet34.onnx') 'WeSpeaker ResNet34 embedding' $Diarization.embedding.sha256
+  Get-File $Diarization.plda.url (Join-Path $Models 'diarization\community1\plda-params-vbx.json') 'community-1 VBx parameters' $Diarization.plda.sha256
 }
 
 # --- optional: re-cut segmentation ---

@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DiarizationPipeline } from 'diarization-js'
-import { PRECISE_DIARIZATION_FILES } from './diarize.js'
+import { PRECISE_DIARIZATION_FILES } from './diarize-model.js'
 import { loadOrt } from './ort-runtime.js'
 import { readWav } from './wav.js'
 
@@ -23,6 +23,9 @@ export const PRECISE_DEFAULTS = Object.freeze({
   embeddingExcludeOverlap: true,
   /** Keep speaker turns down to 0.5 s instead of dropping everything under 1 s. */
   minFbankFrames: 50,
+  /** Smaller batches than the library defaults: same models, lower peak RSS. */
+  segmentationBatchSize: 8,
+  embeddingBatchSize: 8,
 })
 
 /** A caption needs a strict majority of its covered speech to get a label. */
@@ -140,6 +143,7 @@ export function alignCaptionsToDiarization(captions, segments) {
     lowConfidence: assignedCaptions === 0 || coverage < MIN_ACCEPTED_COVERAGE,
     speakers: groups.length,
     units: captions.length,
+    assigned: assignedCaptions,
     ambiguous,
     mixed,
     coverage: round(coverage, 3),
@@ -151,21 +155,21 @@ export function alignCaptionsToDiarization(captions, segments) {
  * Run community-1 on one complete track and return the assignment shape the
  * speaker service already consumes.
  *
- * `forceSpeakers` is intentionally only reported as a request. This model
+ * `requestedSpeakers` is intentionally only reported as a request. This model
  * estimates the count from frame-level evidence; forcing a number on fewer
  * captions was exactly what collapsed earlier versions. Setting a track to 1
  * remains an exact shortcut in the service and never reaches this function.
  *
  * @param {{models: string, cacheRoot: string, wavPath: string,
  *          captions: Array<{id:string,t0:number,t1:number}>,
- *          forceSpeakers?: number, onProgress?: (done: number, total: number) => void}} options
+ *          requestedSpeakers?: number, onProgress?: (done: number, total: number) => void}} options
  */
 export async function runPreciseDiarization({
   models,
   cacheRoot,
   wavPath,
   captions,
-  forceSpeakers = 0,
+  requestedSpeakers = 0,
   onProgress = () => {},
 }) {
   const { samples, sampleRate } = readWav(wavPath)
@@ -200,9 +204,9 @@ export async function runPreciseDiarization({
   onProgress(0, 1000)
   const { result, metrics } = await pipeline.run(samples, sampleRate, { onProgress: report })
   const aligned = alignCaptionsToDiarization(captions, result.segments)
-  if (forceSpeakers > 1) {
-    aligned.quality.requestedSpeakers = forceSpeakers
-    aligned.quality.speakerCountMatches = aligned.quality.speakers === forceSpeakers
+  if (requestedSpeakers > 1) {
+    aligned.quality.requestedSpeakers = requestedSpeakers
+    aligned.quality.speakerCountMatches = aligned.quality.speakers === requestedSpeakers
   }
   onProgress(1000, 1000)
 

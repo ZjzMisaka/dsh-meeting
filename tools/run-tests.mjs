@@ -12,7 +12,7 @@
  *   node tools/run-tests.mjs                   # everything that needs no fixture
  *   node tools/run-tests.mjs --models models    # plus the checks that need a model
  *   node tools/run-tests.mjs --no-models        # deterministic CI run, never load local models
- *   node tools/run-tests.mjs --only cluster     # one test, while iterating
+ *   node tools/run-tests.mjs --only diarize-align  # one test, while iterating
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -44,9 +44,14 @@ const TESTS = [
     needs: ['models'],
     args: ({ models }) => [models],
   },
-  { name: 'cluster', file: 'test-cluster.js' },
   { name: 'diarize-align', file: 'test-diarize-align.js' },
   { name: 'diarize-models', file: 'test-diarize-models.mjs' },
+  {
+    name: 'diarize-worker',
+    file: 'test-diarize-worker.mjs',
+    needs: ['models'],
+    args: ({ models }) => [models],
+  },
   {
     name: 'timeline',
     file: 'test-timeline.js',

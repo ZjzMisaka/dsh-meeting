@@ -10,7 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { hostModulesDir } from './lib/deps.js'
-import { diarizationAvailable } from './lib/diarize.js'
+import { diarizationAvailable } from './lib/diarize-model.js'
 import { normalizeSource, parseSpeakerKey, speakerKey, TRACK_IDS } from './lib/tracks.js'
 import {
   MEETING_FILES,
@@ -212,9 +212,8 @@ export function createDiarization(runtime) {
     return service.saveReport(dir, { groups, tracks, manual: true })
   }
 
-  /** Run the embedding + clustering pass for one track on a worker. */
+  /** Run community-1 frame-level diarization for one track on a worker. */
   service.runWorker = (dir, captions, options, onProgress = () => {}) => {
-    const { settings } = runtime
     return new Promise((resolve, reject) => {
       const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
         workerData: {
@@ -222,7 +221,7 @@ export function createDiarization(runtime) {
           cacheRoot: runtime.cacheRoot ?? runtime.dataRoot ?? runtime.root,
           wavPath: options.wavPath,
           captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
-          forceSpeakers: options.forceSpeakers ?? Number(settings.expectedSpeakers ?? 0),
+          requestedSpeakers: options.requestedSpeakers ?? 0,
           hostModules: hostModulesDir(),
         },
       })
@@ -312,7 +311,7 @@ export function createDiarization(runtime) {
       const result = await service.runWorker(
         dir,
         own,
-        { wavPath, forceSpeakers: expected > 1 ? expected : 0 },
+        { wavPath, requestedSpeakers: expected > 1 ? expected : 0 },
         (done, total) => {
           const fraction = total > 0 ? Math.min(1, done / total) : 0
           progress = {
@@ -452,7 +451,7 @@ export function createDiarization(runtime) {
       }
       const result = await service.runWorker(dir, captions, {
         wavPath: meetingAudioFile(dir),
-        forceSpeakers: legacyExpected,
+        requestedSpeakers: legacyExpected,
       })
       if (result.quality.lowConfidence) {
         state.speakerQuality = { ...result.quality, rejected: true }

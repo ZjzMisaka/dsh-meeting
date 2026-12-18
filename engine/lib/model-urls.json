@@ -2,9 +2,18 @@
   "senseVoice": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07",
   "vad": "https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx",
   "diarization": {
-    "segmentation": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/segmentation-3.0.onnx",
-    "embedding": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/embedding-resnet34.onnx",
-    "plda": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/plda-params-vbx.json"
+    "segmentation": {
+      "url": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/segmentation-3.0.onnx",
+      "sha256": "eb94e5e2e6b336e8411318145cd4303bf285ea8b79637dfef3400553ac3647f4"
+    },
+    "embedding": {
+      "url": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/embedding-resnet34.onnx",
+      "sha256": "44b3f7484f7aa8fb169123626de388100ae3fa95c0cd09421fa3ae40d434e2fd"
+    },
+    "plda": {
+      "url": "https://huggingface.co/briox/diarization-js-community-1/resolve/7f02c43a14eff6d4dea0a4f8099f1ca48eb163b8/plda-params-vbx.json",
+      "sha256": "528e539c912eb559e86616905b06c6d016d04dd72af7200917503d087699fa75"
+    }
   },
   "whisperBin": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip",
   "whisperModel": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",

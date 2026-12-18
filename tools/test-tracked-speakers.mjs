@@ -58,7 +58,12 @@ function fixture(name, expected = {}, { rejectWhenForced = false } = {}) {
   const service = createDiarization(runtime)
   const calls = []
   service.runWorker = async (target, captions, options, onProgress) => {
-    calls.push({ target, ids: captions.map(item => item.id), force: options.forceSpeakers, wavPath: options.wavPath })
+    calls.push({
+      target,
+      ids: captions.map(item => item.id),
+      requested: options.requestedSpeakers,
+      wavPath: options.wavPath,
+    })
     onProgress(1, 1)
     if (options.wavPath.endsWith('remote.wav') && settings.remoteExpectedSpeakers === 0) {
       return {
@@ -70,15 +75,15 @@ function fixture(name, expected = {}, { rejectWhenForced = false } = {}) {
     return {
       assignments: captions.map((item, index) => ({
         id: item.id,
-        speaker: (index % (options.forceSpeakers || 2)) + 1,
+        speaker: (index % (options.requestedSpeakers || 2)) + 1,
         confidence: 0.9,
       })),
       quality: {
         silhouette: 0.62,
         maxShare: 0.55,
         // Expected counts above 1 are hints now; the automatic verdict stands.
-        lowConfidence: rejectWhenForced && options.forceSpeakers > 1,
-        speakers: options.forceSpeakers || 2,
+        lowConfidence: rejectWhenForced && options.requestedSpeakers > 1,
+        speakers: options.requestedSpeakers || 2,
         units: captions.length,
       },
       groups: [],
@@ -104,7 +109,7 @@ try {
     assert.equal(result.ok, true)
     assert.equal(f.calls.length, 2)
     assert.deepEqual(
-      f.calls.map(call => call.force),
+      f.calls.map(call => call.requested),
       [0, 0],
     )
     assert(
@@ -149,7 +154,7 @@ try {
     await f.service.startTracked(f.dir, captions, ['mic', 'remote'])
     assert.equal(f.calls.length, 1, 'mic expected=1 must not invoke clustering')
     assert.equal(f.calls[0].wavPath.endsWith('remote.wav'), true)
-    assert.equal(f.calls[0].force, 2)
+    assert.equal(f.calls[0].requested, 2)
     assert.deepEqual(
       captions.filter(c => c.source === 'mic').map(c => c.speaker),
       [1, 1],
@@ -198,7 +203,7 @@ try {
     f.state.captions = captions
     writeFileSync(join(f.dir, 'transcript.jsonl'), captions.map(c => JSON.stringify(c)).join('\n') + '\n')
     const result = await f.service.startTracked(f.dir, captions, ['remote'])
-    assert.equal(f.calls[0].force, 2, 'the hint still reaches the worker for reporting')
+    assert.equal(f.calls[0].requested, 2, 'the hint still reaches the worker for reporting')
     assert.equal(result.tracks.remote.quality.rejected, true)
     assert.equal(result.tracks.remote.count, 0)
     assert(
@@ -333,7 +338,7 @@ try {
     const service = createDiarization(runtime)
     service.runWorker = async (target, caps, options) => {
       assert.equal(options.wavPath.endsWith('audio.wav'), true)
-      assert.equal(options.forceSpeakers, 2)
+      assert.equal(options.requestedSpeakers, 2)
       return {
         assignments: caps.map((c, i) => ({ id: c.id, speaker: i + 1, confidence: 0.9 })),
         quality: { silhouette: 0.7, maxShare: 0.6, lowConfidence: false, speakers: 2, units: caps.length },

@@ -3840,6 +3840,44 @@ window.__ModuleLoader__.load({
           })
         }
       }
+      if (!state.diarizing && (!diarizeId || diarizeId === onScreenId)) {
+        const addDiarizeDetail = (key, quality, source) => {
+          if (!quality || quality.rejected) return
+          const units = Math.max(0, Number(quality.units) || 0)
+          const hasAssigned = typeof quality.assigned === 'number' && Number.isFinite(quality.assigned)
+          const assigned = hasAssigned ? Math.max(0, Math.min(units, quality.assigned)) : units
+          const unknown = hasAssigned ? Math.max(0, units - assigned) : 0
+          const mixed = Math.max(0, Number(quality.mixed) || 0)
+          const track = source ? `${t(source === 'mic' ? 'sourceMic' : 'sourceRemote')} · ` : ''
+          if (unknown > 0 || mixed > 0) {
+            entries.push({
+              key: `diarizeDetail-${key}`,
+              tone: 'info',
+              text: t('diarizeDetailHint', { track, assigned, units, unknown, mixed }),
+              title: t('diarizeDetailTitle'),
+              ttl: 20000,
+              signature: `diarize-detail:${key}:${state.diarizationRev ?? 0}:${diarizeId || ''}:${assigned}:${units}:${unknown}:${mixed}`,
+            })
+          }
+          if (quality.speakerCountMatches === false && Number(quality.requestedSpeakers) > 1) {
+            entries.push({
+              key: `diarizeCount-${key}`,
+              tone: 'info',
+              text: t('diarizeCountMismatch', {
+                track,
+                actual: quality.speakers,
+                requested: quality.requestedSpeakers,
+              }),
+              ttl: 20000,
+              signature: `diarize-count:${key}:${state.diarizationRev ?? 0}:${diarizeId || ''}:${quality.speakers}:${quality.requestedSpeakers}`,
+            })
+          }
+        }
+        if (state.speakerQuality) addDiarizeDetail('legacy', state.speakerQuality, null)
+        if (state.speakerTracks) {
+          for (const source of ['mic', 'remote']) addDiarizeDetail(source, state.speakerTracks[source]?.quality, source)
+        }
+      }
       if (jobs.recutting) {
         const percent = (state.recutProgress && state.recutProgress.percent) || 0
         entries.push({ key: 'recutting', tone: 'progress', text: `${t('recutting')} ${percent}%` })

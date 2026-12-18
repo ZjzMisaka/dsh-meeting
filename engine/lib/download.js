@@ -11,11 +11,13 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   renameSync,
   rmSync,
   statSync,
 } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
@@ -33,8 +35,9 @@ const SNIFF_BYTES = 512
  * @param {string} url
  * @param {string} target
  * @param {(progress: {label: string, received: number, total: number}) => void} report
+ * @param {string} [expectedSha256] when pinned, refuse a file whose content differs
  */
-export async function downloadFile(url, target, report) {
+export async function downloadFile(url, target, report, expectedSha256 = '') {
   mkdirSync(dirname(target), { recursive: true })
   const name = url.split('/').pop()
   const temp = `${target}.part`
@@ -48,8 +51,11 @@ export async function downloadFile(url, target, report) {
   }
   // Validate before the rename: a file that lands in place is trusted by every
   // later run, so a proxy's error page must never get that far.
-  const problem = downloadProblem(temp, name)
-  if (problem) throw new Error(problem)
+  const problem = downloadProblem(temp, name, expectedSha256)
+  if (problem) {
+    rmSync(temp, { force: true })
+    throw new Error(problem)
+  }
   renameSync(temp, target)
 }
 
@@ -58,14 +64,15 @@ export async function downloadFile(url, target, report) {
  *
  * A proxy, a captive portal or a redirect can answer 200 with an HTML page.
  * Such a file must never be renamed into place and then treated as installed.
- * Contents are not hashed — these URLs are not pinned — so the check is the size
- * and the first bytes: an empty body, or one that opens like markup.
+ * Unpinned downloads are checked by size and the first bytes; pinned model files
+ * also pass an exact SHA-256 comparison.
  *
  * @param {string} path
  * @param {string} name
+ * @param {string} [expectedSha256]
  * @returns {string|null}
  */
-export function downloadProblem(path, name) {
+export function downloadProblem(path, name, expectedSha256 = '') {
   let size
   try {
     size = statSync(path).size
@@ -83,6 +90,12 @@ export function downloadProblem(path, name) {
   const head = sniff.toString('utf8').trimStart().toLowerCase()
   if (head.startsWith('<!doctype') || head.startsWith('<html') || head.startsWith('<head')) {
     return `下载失败：${name} 返回的是网页，不是文件`
+  }
+  if (expectedSha256) {
+    const actual = createHash('sha256').update(readFileSync(path)).digest('hex')
+    if (actual !== String(expectedSha256).toLowerCase()) {
+      return `下载失败：${name} 的 SHA-256 与固定版本不一致`
+    }
   }
   return null
 }

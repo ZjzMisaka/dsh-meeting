@@ -48,7 +48,10 @@ Test locations/roles:
 | `tools/test-settings-version.mjs`, `tools/test-mic-settings.mjs`, `tools/test-overlay-setting.mjs` | settings migrations/defaults/patches |
 | `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
 | `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |
+| `tools/test-diarize-models.mjs` | all model files plus shared ONNX Runtime required; pinned SHA-256 check |
+| `tools/test-diarize-worker.mjs` | 116 s repeated audio through the real worker; progress, event-loop responsiveness and two-speaker parity |
 | `tools/test-diarize.js` | manual model rehearsal for the accuracy-first pipeline (prints turns and aligned caption labels) |
+| `tools/benchmark-diarization.js` | manual longer-run benchmark; reports RTF and sampled peak RSS |
 | `tools/test-*.mjs` / `tools/test-*.js` | domain, engine, host and protocol checks |
 
 ## Test-driven change pattern
