@@ -175,13 +175,11 @@
       minutesFailed: '生成纪要失败，请稍后重试',
       minutesTimeout: '生成超时，请稍后重试（长会议需要更久）',
       minutesVerified: '引用已核实 · {n} 条',
-      minutesPartial: '部分待确认：{n} 条已核实，{pending} 条未纳入纪要',
-      minutesReview: '未通过核实：{n} 条待人工确认，详见下方',
+      minutesPartial: '部分待确认：{n} 条已核实，{pending} 条已在原位批注',
+      minutesReview: '待人工确认：{n} 条已在原位批注',
       minutesUnverified: '未校验：没有可用的校验记录',
       minutesStale: '校验已过期：转写、说话人或 AI 校正在这份纪要生成后发生了变更',
       minutesRepaired: '自动修复引用 {n} 处',
-      minutesPendingList: '查看 {n} 条待核实内容',
-      minutesReviewDetail: '证据不足，需要人工确认',
       renameSpeaker: '修改姓名',
       nameBook: '名字簿',
       nameBookEmpty: '还没有保存的名字',
@@ -423,14 +421,12 @@
       minutesFailed: 'Could not generate minutes; try again later.',
       minutesTimeout: 'Generation timed out; try again later (long meetings take longer).',
       minutesVerified: 'Citations verified · {n} items',
-      minutesPartial: 'Some need review: {n} verified, {pending} excluded from the minutes',
-      minutesReview: 'Not verified: {n} items need manual review; see below',
+      minutesPartial: 'Some need review: {n} verified, {pending} annotated in place',
+      minutesReview: 'Needs review: {n} items annotated in place',
       minutesUnverified: 'Not verified: this minutes file has no usable verification record',
       minutesStale:
         'Verification is stale: the transcript, a speaker or AI corrections changed after these minutes were generated',
       minutesRepaired: 'Citations repaired automatically: {n}',
-      minutesPendingList: 'Show {n} items needing review',
-      minutesReviewDetail: 'Insufficient evidence; needs manual review',
       renameSpeaker: 'Rename',
       nameBook: 'Name book',
       nameBookEmpty: 'No saved names yet',
@@ -681,13 +677,11 @@
       minutesFailed: '議事録の生成に失敗しました。後でもう一度お試しください。',
       minutesTimeout: '生成がタイムアウトしました。後でもう一度お試しください（長い会議ほど時間がかかります）。',
       minutesVerified: '引用を検証済み · {n} 件',
-      minutesPartial: '一部確認待ち：{n} 件を検証済み、{pending} 件は議事録から除外',
-      minutesReview: '検証未完了：{n} 件の手動確認が必要です（下を参照）',
+      minutesPartial: '一部確認待ち：{n} 件を検証済み、{pending} 件は本文中に注記',
+      minutesReview: '確認待ち：{n} 件を本文中に注記',
       minutesUnverified: '未検証：利用できる検証記録がありません',
       minutesStale: '検証が古くなっています：議事録の生成後に文字起こし、話者、または AI 補正が変更されました',
       minutesRepaired: '引用を自動修正：{n} 件',
-      minutesPendingList: '確認待ちの {n} 件を表示',
-      minutesReviewDetail: '根拠が不足しているため手動確認が必要です',
       renameSpeaker: '名前を変更',
       nameBook: '名前帳',
       nameBookEmpty: '保存された名前はまだありません',
@@ -1005,35 +999,55 @@
     const inline = (text, onJump) => {
       text = stripAnchors2(text)
       const parts = []
-      const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
+      const pattern = /\[([^\]]+)\]\(#([^)]+)\)|〔([^〕]+)〕/g
       let last = 0
       let match
       let index = 0
       while ((match = pattern.exec(text)) !== null) {
         if (match.index > last) parts.push(text.slice(last, match.index))
-        const label = match[1]
-        const target = match[2]
-        parts.push(
-          h(
-            'button',
-            {
-              key: domKey2('a', index++),
-              type: 'button',
-              onClick: () => onJump(target),
-              style: {
-                border: 'none',
-                background: 'transparent',
-                padding: 0,
-                cursor: 'pointer',
-                color: ACCENT,
-                font: 'inherit',
-                textDecoration: 'underline',
-                textUnderlineOffset: 2,
+        if (match[1] !== void 0) {
+          const label = match[1]
+          const target = match[2]
+          parts.push(
+            h(
+              'button',
+              {
+                key: domKey2('a', index++),
+                type: 'button',
+                onClick: () => onJump(target),
+                style: {
+                  border: 'none',
+                  background: 'transparent',
+                  padding: 0,
+                  cursor: 'pointer',
+                  color: ACCENT,
+                  font: 'inherit',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: 2,
+                },
               },
-            },
-            label,
-          ),
-        )
+              label,
+            ),
+          )
+        } else {
+          parts.push(
+            h(
+              'span',
+              {
+                key: domKey2('a', index++),
+                style: {
+                  color: 'inherit',
+                  background: 'rgba(245,158,11,.14)',
+                  border: '1px solid rgba(217,119,6,.30)',
+                  borderRadius: 4,
+                  padding: '0 3px',
+                  fontSize: '0.92em',
+                },
+              },
+              match[0],
+            ),
+          )
+        }
         last = pattern.lastIndex
       }
       if (last < text.length) parts.push(text.slice(last))
@@ -2378,10 +2392,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                   ? t('minutesStale')
                   : t('minutesUnverified')
         const verified = status === 'verified'
-        const pending =
-          audit && !stale && Array.isArray(audit.claims)
-            ? audit.claims.filter(claim => claim && claim.status !== 'verified')
-            : []
         return h(
           'div',
           {
@@ -2399,28 +2409,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           h('div', { style: { fontWeight: 600, color: verified ? '#15803d' : '#b45309' } }, text),
           (counts.repaired ?? 0) > 0 && !stale
             ? h('div', { style: { opacity: 0.8 } }, t('minutesRepaired', { n: counts.repaired }))
-            : null,
-          pending.length > 0
-            ? h(
-                'details',
-                { style: { marginTop: 4 } },
-                h(
-                  'summary',
-                  { style: { cursor: 'pointer', color: '#b45309' } },
-                  t('minutesPendingList', { n: pending.length }),
-                ),
-                h(
-                  'ul',
-                  { style: { margin: '6px 0 0', paddingLeft: 18 } },
-                  pending.map((claim, index) =>
-                    h(
-                      'li',
-                      { key: claim.id || index, style: { marginBottom: 4 } },
-                      `${claim.text || ''} — ${(claim.verdict && claim.verdict.reason) || t('minutesReviewDetail')}`,
-                    ),
-                  ),
-                ),
-              )
             : null,
         )
       }

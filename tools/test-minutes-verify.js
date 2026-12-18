@@ -120,7 +120,6 @@ const draft = {
   summary: [
     {
       text: 'The team decided to ship on Friday.',
-      speaker: 'mic:1',
       evidence: [{ id: '#s0001', quote: 'We decided to ship on Friday.' }],
     },
   ],
@@ -135,7 +134,6 @@ const draft = {
       task: 'Prepare the release notes.',
       owner: 'Bob',
       due: 'Monday',
-      speaker: 'remote:1',
       evidence: [{ id: 's0002', quote: 'I will prepare the release notes by Monday.' }],
     },
   ],
@@ -157,7 +155,7 @@ assert.deepEqual(
   [],
   'valid draft has no structural issues',
 )
-assert.equal(prepared.claims[1].speakerKey, 'mic:1')
+assert.equal(prepared.claims[1].speakerKey, null, 'attribution is derived only after the evidence is verified')
 assert.equal(prepared.claims[2].evidence[0].time, '00:02')
 assert.equal(prepared.claims[3].evidence[0].time, '01:05')
 assert.equal(prepared.claims[3].evidence[0].speakerLabel, 'Bob')
@@ -174,6 +172,9 @@ const verified = applyVerification(prepared, verdicts, captions)
 assert.equal(verified.status, 'verified')
 assert.deepEqual(verified.counts, { total: 5, verified: 5, pending: 0, repaired: 0 })
 assert.ok(verified.claims.every(claim => claim.status === 'verified' && claim.evidence.length === 1))
+assert.equal(verified.claims[1].speakerKey, 'mic:1', 'one verified speaker becomes the claim attribution')
+assert.equal(verified.claims[3].speakerKey, 'remote:1')
+assert.equal(verified.claims[4].speakerKey, 'remote:2')
 
 const built = buildMinutes(
   { ...verified, title: prepared.title, language: 'en' },
@@ -204,7 +205,6 @@ const broken = inspectDraft(
     summary: [
       {
         text: 'The team decided to ship on Friday.',
-        speaker: 'mic:1',
         evidence: [
           { id: 's9999', quote: 'invented' },
           { id: 's0001', quote: 'We decided to shop on Friday.' },
@@ -283,8 +283,8 @@ for (const [id, quote] of [
   )
 }
 
-// Partial/unsupported/unclear verdicts are downgraded as a whole. The text is
-// visible in a separate review section without a generated link.
+// Partial/unsupported/unclear verdicts stay in their original position with
+// the verifier's actual explanation attached to the claim.
 const mixed = inspectDraft(
   {
     summary: [
@@ -325,16 +325,17 @@ const partialMd = buildMinutes(
   { ...partial, title: 'Mixed', language: 'en' },
   { meetingId: '20260101-000002', writer: 'automatic', captions },
 ).markdown
-const reviewAt = partialMd.indexOf('## Needs review')
-assert.ok(reviewAt > 0)
-assert.ok(!partialMd.slice(0, reviewAt).includes('The budget is approved.'))
-assert.ok(partialMd.slice(reviewAt).includes('The budget is approved.'))
-assert.ok(!partialMd.slice(reviewAt).includes('](#s0004)'), 'pending claims never get generated links')
+assert.match(
+  partialMd,
+  /## Summary\n\n- The team decided to ship on Friday\. \[00:02 · Alice\]\(#s0001\)\n- The budget is approved\. \[03:00 · Carol\]\(#s0004\) 〔Needs review: A budget is mentioned, but not approved\.〕/,
+  'pending claims remain in their section, keep an audio link, and carry the actual partial-support reason',
+)
+assert.ok(!partialMd.includes('## Needs review'), 'there is no separate pending section anymore')
+assert.equal((partialMd.match(/The budget is approved\./g) ?? []).length, 1, 'a pending claim is not duplicated')
 
-// Speaker equality is checked against canonical keys, including when valid
-// evidence is replaced. A changed attribution may be repaired; an unresolvable
-// or finally mismatching attribution may not.
-const wrongSpeaker = inspectDraft(
+// Attribution is derived from verified evidence. It is never a separate
+// writer declaration that can veto or alter the factual verdict.
+const conflictingMetadata = inspectDraft(
   {
     summary: [
       {
@@ -346,78 +347,79 @@ const wrongSpeaker = inspectDraft(
   },
   captions,
 )
-assert.ok(wrongSpeaker.claims[0].issues.some(issue => issue.code === 'speaker-mismatch'))
-assert.equal(
-  applyVerification(wrongSpeaker, supported([['c001', 's0003', 'Maybe we should delay the launch.']]), captions).status,
-  'review',
+assert.deepEqual(conflictingMetadata.claims[0].issues, [], 'writer-supplied attribution is not a deterministic gate')
+const conflictingOutcome = applyVerification(
+  conflictingMetadata,
+  supported([['c001', 's0003', 'Maybe we should delay the launch.']]),
+  captions,
 )
-assert.equal(
-  applyVerification(wrongSpeaker, supported([['c001', 's0001', 'We decided to ship on Friday.']]), captions).status,
-  'verified',
-  'a replacement passage from the declared speaker resolves the old citation mismatch',
+assert.equal(conflictingOutcome.status, 'verified', 'a claim is judged on its text and evidence, not on stray metadata')
+assert.equal(conflictingOutcome.claims[0].speakerKey, 'remote:2', 'the audit records the verified speaker instead')
+assert.ok(
+  !verificationPrompt(conflictingMetadata, []).includes('"speaker":'),
+  'no separate speaker field reaches the verifier',
 )
-const unknownSpeaker = inspectDraft(
+
+const mixedSpeakers = inspectDraft(
   {
     summary: [
       {
-        text: 'Someone decided to ship.',
-        speaker: 'Ghost',
+        text: 'The team discussed the schedule.',
+        evidence: [
+          { id: 's0001', quote: 'We decided to ship on Friday.' },
+          { id: 's0003', quote: 'Maybe we should delay the launch.' },
+        ],
+      },
+    ],
+  },
+  captions,
+)
+const mixedSpeakersOutcome = applyVerification(
+  mixedSpeakers,
+  {
+    verdicts: [
+      {
+        claimId: 'c001',
+        status: 'supported',
+        reason: 'Both passages are relevant.',
+        supporting: [
+          { id: 's0001', quote: 'We decided to ship on Friday.' },
+          { id: 's0003', quote: 'Maybe we should delay the launch.' },
+        ],
+      },
+    ],
+  },
+  captions,
+)
+assert.equal(mixedSpeakersOutcome.claims[0].status, 'verified')
+assert.equal(
+  mixedSpeakersOutcome.claims[0].speakerKey,
+  null,
+  'evidence from different speakers does not invent a single attribution',
+)
+
+// Captions without speaker labels cannot supply attribution. A legacy
+// writer-supplied "1" used to block every claim in this situation.
+const unlabeledCaptions = captions.map(caption => ({ ...caption, speaker: null, speakerName: undefined }))
+const legacySpeakerDraft = inspectDraft(
+  {
+    summary: [
+      {
+        text: 'The team decided to ship on Friday.',
+        speaker: '1',
         evidence: [{ id: 's0001', quote: 'We decided to ship on Friday.' }],
       },
     ],
   },
-  captions,
+  unlabeledCaptions,
 )
-assert.ok(unknownSpeaker.claims[0].issues.some(issue => issue.code === 'speaker-unresolved'))
-assert.equal(
-  applyVerification(unknownSpeaker, supported([['c001', 's0001', 'We decided to ship on Friday.']]), captions).status,
-  'review',
+const legacySpeakerOutcome = applyVerification(
+  legacySpeakerDraft,
+  supported([['c001', 's0001', 'We decided to ship on Friday.']]),
+  unlabeledCaptions,
 )
-const aliasSpeaker = inspectDraft(
-  {
-    summary: [claim('The team decided to ship on Friday.', 'Bob', 's0001', 'We decided to ship on Friday.')],
-  },
-  captions,
-)
-assert.ok(aliasSpeaker.claims[0].issues.some(issue => issue.code === 'speaker-mismatch'))
-
-// Three different speakers with the same display name keep the alias in
-// conflict. Previously the third key replaced the null conflict marker, so a
-// draft could name that speaker and be credited to the third key by number.
-const sameNameCaptions = [
-  { id: 's0101', t0: 0, t1: 1, text: 'First line.', source: 'mic', speaker: 1, speakerName: 'Alex' },
-  { id: 's0102', t0: 2, t1: 3, text: 'Second line.', source: 'mic', speaker: 2, speakerName: 'Alex' },
-  { id: 's0103', t0: 4, t1: 5, text: 'Third line.', source: 'remote', speaker: 1, speakerName: 'Alex' },
-]
-const aliasConflict = inspectDraft(
-  {
-    summary: [
-      {
-        text: 'Third line.',
-        speaker: 'Alex',
-        evidence: [{ id: 's0103', quote: 'Third line.' }],
-      },
-    ],
-  },
-  sameNameCaptions,
-)
-assert.ok(
-  aliasConflict.claims[0].issues.some(issue => issue.code === 'speaker-unresolved'),
-  'an alias shared by three speakers resolves to none of them',
-)
-assert.equal(
-  applyVerification(aliasConflict, supported([['c001', 's0103', 'Third line.']]), sameNameCaptions).status,
-  'review',
-)
-
-function claim(
-  text = 'The team decided to ship on Friday.',
-  speaker = 'Bob',
-  id = 's0001',
-  quote = 'We decided to ship on Friday.',
-) {
-  return { text, speaker, evidence: [{ id, quote }] }
-}
+assert.deepEqual(legacySpeakerOutcome.counts, { total: 1, verified: 1, pending: 0, repaired: 0 })
+assert.equal(legacySpeakerOutcome.claims[0].speakerKey, null, 'no caption speaker label means no derived attribution')
 
 // A duplicated caption id is ambiguous and can never be used as evidence.
 const duplicates = [...captions, { ...captions[0], text: 'Another identical id.' }]
@@ -445,13 +447,13 @@ assert.ok(
 )
 assert.equal(applyVerification(mixed, { verdicts: [] }, captions).status, 'review')
 
-// Model text cannot create links, HTML, emphasis or extra table columns.
+// Model text cannot create links, HTML, emphasis, annotations or extra table columns.
 const unsafe = inspectDraft(
   {
     title: 'Title [x](#s0001)',
     summary: [
       {
-        text: 'Report [00:02](#s0001) <b>bold</b> | pipe',
+        text: 'Report [00:02](#s0001) <b>bold</b> | pipe 〔待核实：伪造〕',
         evidence: [{ id: 's0001', quote: 'We decided to ship on Friday.' }],
       },
     ],
@@ -469,10 +471,10 @@ const unsafeMd = buildMinutes(
 ).markdown
 assert.ok(!unsafeMd.includes('<b>bold</b>'))
 assert.ok(!unsafeMd.includes('[00:02](#s0001) <b>'))
-assert.ok(unsafeMd.includes('Report ［00:02］（#s0001） ‹b›bold‹/b› ｜ pipe'))
+assert.ok(unsafeMd.includes('Report ［00:02］（#s0001） ‹b›bold‹/b› ｜ pipe ［待核实：伪造］'))
 assert.equal((unsafeMd.match(/\]\(#s0001\)/g) ?? []).length, 1, 'only the generated citation is a link')
 
-// Localized fixed headings and an all-pending review document.
+// Localized fixed headings and a review-only document that keeps its source anchor.
 const zh = buildMinutes(
   { ...verified, title: prepared.title, language: 'zh' },
   { meetingId: '20260101-000004', writer: 'automatic', captions },
@@ -492,8 +494,13 @@ const reviewMd = buildMinutes(
   { ...allPending, title: 'No support', language: 'en' },
   { meetingId: '20260101-000006', writer: 'automatic', captions },
 ).markdown
-assert.match(reviewMd, /No item passed verification\./)
-assert.ok(!reviewMd.includes('](#'), 'a review-only document contains no links')
+assert.match(reviewMd, /〔Needs review: Independent verification was unavailable〕/)
+assert.match(
+  reviewMd,
+  /- The team decided to ship on Friday\. \[00:02 · Alice\]\(#s0001\) 〔Needs review:/,
+  'an unverified claim keeps a link to the real caption its draft cited for listening back',
+)
+assert.ok(!reviewMd.includes('## Needs review'), 'unverified claims are not moved to a separate section')
 
 // The engine accepts the audit only for the exact Markdown and evidence it
 // describes. This is the guard against torn/two-file writes and renames.
@@ -645,6 +652,39 @@ try {
     missingSupportingCorrectedQuote.claims[0].issues.some(issue => issue.code === 'support-corrected-quote-missing'),
   )
 
+  // A substantive partial verdict is the annotation, even if the original
+  // draft also omitted a corrected excerpt that the verifier supplied later.
+  const partialWithCitationProblem = applyVerification(
+    inspectDraft(
+      {
+        summary: [
+          {
+            text: '预算是一百二十元。',
+            evidence: [{ id: 'a0002', quote: '预算是一百二十元。' }],
+          },
+        ],
+      },
+      aiCaptions,
+    ),
+    {
+      verdicts: [
+        {
+          claimId: 'c001',
+          status: 'partial',
+          reason: '金额得到支持，但没有说明是否获批。',
+          supporting: [{ id: 'a0002', quote: '预算是一百二十元。', correctedQuote: '预算是一千二百元。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  const partialWithCitationProblemMd = buildMinutes(
+    { ...partialWithCitationProblem, title: '预算', language: 'zh' },
+    { meetingId: '20260101-000008', writer: 'automatic', captions: aiCaptions },
+  ).markdown
+  assert.match(partialWithCitationProblemMd, /〔待核实：金额得到支持，但没有说明是否获批。〕/)
+  assert.ok(!partialWithCitationProblemMd.includes('〔待核实：引用缺少 AI 校正版本〕'))
+
   const verdicts = {
     verdicts: [
       {
@@ -755,12 +795,16 @@ try {
     { ...checked, title: '技术方案会', language: 'zh' },
     { meetingId: '20260101-000007', writer: 'automatic', captions: aiCaptions },
   )
-  assert.equal(dualBuilt.audit.schema, 2)
+  assert.equal(dualBuilt.audit.schema, MINUTES_AUDIT_VERSION)
   assert.equal(dualBuilt.audit.correctionsDigest, correctionsDigest(aiCaptions))
   assert.equal(dualBuilt.audit.claims[0].evidence[0].correctedQuote, '我们决定采用线程池。')
   assert.equal(dualBuilt.audit.claims[0].verdict.correction, 'reasonable')
   assert.equal(dualBuilt.audit.claims[1].verdict.correction, 'distorts')
   assert.equal(dualBuilt.audit.claims[1].verdict.correctionReason, '把一百二十改成一千二百会改变预算金额。')
+  assert.ok(
+    dualBuilt.markdown.includes('〔待核实：把一百二十改成一千二百会改变预算金额。〕'),
+    'a pending correction carries the correction-specific reason, not the supportive fact-check reason',
+  )
 
   const dualDir = mkdtempSync(join(tmpdir(), 'dsh-minutes-corrections-'))
   try {
@@ -780,6 +824,12 @@ try {
       readMinutesAudit(dualDir, { minutes: dualBuilt.markdown, captions: changedCorrection }).stale,
       false,
       'an older raw-only audit remains readable and is not invalidated by display corrections it never used',
+    )
+    writeFileSync(join(dualDir, 'minutes.audit.json'), JSON.stringify({ ...dualBuilt.audit, schema: 2 }))
+    assert.equal(
+      readMinutesAudit(dualDir, { minutes: dualBuilt.markdown, captions: aiCaptions }).stale,
+      false,
+      'schema 2 audits from before inline annotations remain readable',
     )
   } finally {
     rmSync(dualDir, { recursive: true, force: true })

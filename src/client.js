@@ -1221,7 +1221,7 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** Verification state and the claims excluded from the main minutes. */
+    /** Document-level verification state; per-claim annotations live in the minutes body. */
     function MinutesAuditNotice({ t, audit }) {
       const counts = (audit && audit.counts) || {}
       const stale = Boolean(audit && audit.stale)
@@ -1237,10 +1237,6 @@ window.__ModuleLoader__.load({
                 ? t('minutesStale')
                 : t('minutesUnverified')
       const verified = status === 'verified'
-      const pending =
-        audit && !stale && Array.isArray(audit.claims)
-          ? audit.claims.filter(claim => claim && claim.status !== 'verified')
-          : []
       return h(
         'div',
         {
@@ -1258,28 +1254,6 @@ window.__ModuleLoader__.load({
         h('div', { style: { fontWeight: 600, color: verified ? '#15803d' : '#b45309' } }, text),
         (counts.repaired ?? 0) > 0 && !stale
           ? h('div', { style: { opacity: 0.8 } }, t('minutesRepaired', { n: counts.repaired }))
-          : null,
-        pending.length > 0
-          ? h(
-              'details',
-              { style: { marginTop: 4 } },
-              h(
-                'summary',
-                { style: { cursor: 'pointer', color: '#b45309' } },
-                t('minutesPendingList', { n: pending.length }),
-              ),
-              h(
-                'ul',
-                { style: { margin: '6px 0 0', paddingLeft: 18 } },
-                pending.map((claim, index) =>
-                  h(
-                    'li',
-                    { key: claim.id || index, style: { marginBottom: 4 } },
-                    `${claim.text || ''} — ${(claim.verdict && claim.verdict.reason) || t('minutesReviewDetail')}`,
-                  ),
-                ),
-              ),
-            )
           : null,
       )
     }

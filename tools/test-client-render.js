@@ -157,7 +157,8 @@ const detailFor = id =>
     ? {
         meeting: { id, recutOf: originalId, recutId: null },
         captions: recutCaptions,
-        minutes: '# Recut minutes\n\n- Verified item [00:00](#r0001)\n',
+        minutes:
+          '# Recut minutes\n\n## Summary\n\n- Verified item [00:00](#r0001)\n- Pending budget claim [00:00](#r0001) 〔待核实：reasonPending〕\n',
         audit: recutAudit,
       }
     : id === originalId
@@ -205,8 +206,19 @@ globalThis.window = {
   innerWidth: 1400,
   location: { href: 'http://127.0.0.1:9316' },
 }
-// Node already defines `navigator` (read-only), and it has no clipboard: that is
-// only read inside click handlers this test does not exercise.
+// Capture what "Copy minutes" writes so the test can check that inline
+// annotations and transcript links survive the clipboard round trip.
+const copied = []
+Object.defineProperty(globalThis, 'navigator', {
+  value: {
+    clipboard: {
+      writeText: async text => {
+        copied.push(text)
+      },
+    },
+  },
+  configurable: true,
+})
 globalThis.document = { getElementById: () => null, createElement: () => ({}) }
 
 // Load the bundle exactly as the page does.
@@ -264,10 +276,20 @@ const walk = (node, visit) => {
 
 const textOf = node => {
   const parts = []
-  walk(node, item => {
-    for (const child of item.children ?? [])
-      if (typeof child === 'string' || typeof child === 'number') parts.push(String(child))
-  })
+  const collect = value => {
+    if (value === null || value === undefined || typeof value === 'boolean') return
+    if (Array.isArray(value)) {
+      for (const child of value) collect(child)
+      return
+    }
+    if (typeof value === 'string' || typeof value === 'number') {
+      parts.push(String(value))
+      return
+    }
+    if (typeof value !== 'object') return
+    for (const child of value.children ?? []) collect(child)
+  }
+  collect(node)
   return parts.join(' ')
 }
 
@@ -367,8 +389,18 @@ try {
   const recutMinutesText = textOf(tree)
   assert.ok(recutMinutesText.includes('minutesPartial'), 'the verification summary distinguishes verified and pending')
   assert.ok(recutMinutesText.includes('minutesRepaired'), 'the page reports automatic citation repairs')
-  assert.ok(recutMinutesText.includes('Pending budget claim'), 'pending claims are available below the summary')
-  assert.ok(recutMinutesText.includes('reasonPending'), 'a pending claim shows the verifier reason')
+  assert.ok(recutMinutesText.includes('Pending budget claim'), 'pending claims remain in the minutes body')
+  assert.ok(recutMinutesText.includes('reasonPending'), 'a pending claim shows its inline annotation')
+  assert.ok(
+    recutMinutesText.includes('Pending budget claim') && recutMinutesText.includes('〔待核实：reasonPending〕'),
+    'the annotation is attached to the item in place',
+  )
+  click(tree, 'copyMinutes')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const copiedMinutes = copied.at(-1) ?? ''
+  assert.ok(copiedMinutes.includes('Pending budget claim'), 'Copy minutes includes pending claims')
+  assert.ok(copiedMinutes.includes('〔待核实：reasonPending〕'), 'Copy minutes includes the inline annotation')
+  assert.ok(copiedMinutes.includes('](#r0001)'), 'Copy minutes keeps the listening links')
   click(tree, 'generateMinutes')
   await new Promise(resolve => setTimeout(resolve, 30))
   const minutesRequest = fetchBodies.find(call => call.path === '/minutes/generate')

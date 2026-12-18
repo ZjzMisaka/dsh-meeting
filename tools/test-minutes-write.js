@@ -118,7 +118,6 @@ const draft = {
   summary: [
     {
       text: 'The team decided to launch on Friday.',
-      speaker: 'mic:1',
       evidence: [{ id: 's0001', quote: 'We decided to launch on Friday.' }],
     },
   ],
@@ -128,7 +127,6 @@ const draft = {
       task: 'Send the notes.',
       owner: 'Bob',
       due: 'tomorrow',
-      speaker: 'remote:1',
       evidence: [{ id: 's0002', quote: 'Bob will send the notes tomorrow.' }],
     },
   ],
@@ -160,18 +158,21 @@ try {
     JSON.parse(readFileSync(join(dir, 'minutes.audit.json'), 'utf8')).meetingId,
   )
 
-  // Partial verdicts are written, but only the supported claim is a link in
-  // the main minutes and the audit remains visibly partial.
+  // Partial verdicts stay in their original sections with an inline annotation.
+  // The pending action still links to the caption for listening back.
   behaviour = 'partial'
   const partial = await service.writeDraft({ id: meetingId, draft })
   assert.equal(partial.status, 'partial')
   assert.deepEqual(partial.counts, { total: 2, verified: 1, pending: 1, repaired: 0 })
   const partialMd = readFileSync(join(dir, 'minutes.md'), 'utf8')
-  const reviewAt = partialMd.indexOf('## Needs review')
-  assert.ok(reviewAt > 0)
-  assert.ok(!partialMd.slice(0, reviewAt).includes('Send the notes.'))
-  assert.ok(partialMd.slice(reviewAt).includes('Send the notes.'))
-  assert.ok(!partialMd.includes('](#s0002)'), 'a pending action has no generated link')
+  assert.ok(!partialMd.includes('## Needs review'), 'the separate pending section is gone')
+  assert.match(partialMd, /## Summary\n\n- The team decided to launch on Friday\. \[00:01 · Alice\]\(#s0001\)/)
+  assert.match(
+    partialMd,
+    /## Action items\n\n\| Task \| Owner \| Due \| Evidence \|\n\| --- \| --- \| --- \| --- \|\n\| Send the notes\. \| Bob \| tomorrow \| \[01:01 · Bob\]\(#s0002\) 〔Needs review: The transcript names no date\.〕 \|/,
+    'the pending action remains in its table with an audio link and annotation',
+  )
+  assert.equal((partialMd.match(/Send the notes\./g) ?? []).length, 1, 'the pending action is not duplicated')
 
   // A verifier outage is a downgrade, never a green check.
   behaviour = 'throw'

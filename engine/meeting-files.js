@@ -297,12 +297,12 @@ export function readMinutesAudit(dir, current = {}) {
   }
   if (
     !audit ||
-    ![1, MINUTES_AUDIT_VERSION].includes(audit.schema) ||
+    ![1, 2, MINUTES_AUDIT_VERSION].includes(audit.schema) ||
     !['verified', 'partial', 'review'].includes(audit.status) ||
     !Array.isArray(audit.claims) ||
     typeof audit.minutesDigest !== 'string' ||
     typeof audit.transcriptDigest !== 'string' ||
-    (audit.schema === MINUTES_AUDIT_VERSION && typeof audit.correctionsDigest !== 'string')
+    (audit.schema >= 2 && typeof audit.correctionsDigest !== 'string')
   ) {
     return null
   }

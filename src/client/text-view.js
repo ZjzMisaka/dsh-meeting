@@ -109,39 +109,63 @@ export function createTextView({ h, LANGS, LANG_TAGS, domKey, stripAnchors, ACCE
     return out.length > 0 ? out : displayText(caption)
   }
 
-  /** Inline markdown: only minutes anchors, turned into jump buttons. */
+  /**
+   * Inline markdown: generated minutes anchors become jump buttons, and
+   * generated verification annotations get a warning treatment. Model text is
+   * escaped before it reaches this function, so corner brackets here are ours.
+   */
   const inline = (text, onJump) => {
     text = stripAnchors(text)
     const parts = []
-    const pattern = /\[([^\]]+)\]\(#([^)]+)\)/g
+    const pattern = /\[([^\]]+)\]\(#([^)]+)\)|〔([^〕]+)〕/g
     let last = 0
     let match
     let index = 0
     while ((match = pattern.exec(text)) !== null) {
       if (match.index > last) parts.push(text.slice(last, match.index))
-      const label = match[1]
-      const target = match[2]
-      parts.push(
-        h(
-          'button',
-          {
-            key: domKey('a', index++),
-            type: 'button',
-            onClick: () => onJump(target),
-            style: {
-              border: 'none',
-              background: 'transparent',
-              padding: 0,
-              cursor: 'pointer',
-              color: ACCENT,
-              font: 'inherit',
-              textDecoration: 'underline',
-              textUnderlineOffset: 2,
+      if (match[1] !== undefined) {
+        const label = match[1]
+        const target = match[2]
+        parts.push(
+          h(
+            'button',
+            {
+              key: domKey('a', index++),
+              type: 'button',
+              onClick: () => onJump(target),
+              style: {
+                border: 'none',
+                background: 'transparent',
+                padding: 0,
+                cursor: 'pointer',
+                color: ACCENT,
+                font: 'inherit',
+                textDecoration: 'underline',
+                textUnderlineOffset: 2,
+              },
             },
-          },
-          label,
-        ),
-      )
+            label,
+          ),
+        )
+      } else {
+        parts.push(
+          h(
+            'span',
+            {
+              key: domKey('a', index++),
+              style: {
+                color: 'inherit',
+                background: 'rgba(245,158,11,.14)',
+                border: '1px solid rgba(217,119,6,.30)',
+                borderRadius: 4,
+                padding: '0 3px',
+                fontSize: '0.92em',
+              },
+            },
+            match[0],
+          ),
+        )
+      }
       last = pattern.lastIndex
     }
     if (last < text.length) parts.push(text.slice(last))

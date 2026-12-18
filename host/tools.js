@@ -31,10 +31,6 @@ const evidenceSchema = {
 
 const claimProperties = {
   text: { type: 'string', required: true, description: 'One self-contained assertion in one sentence.' },
-  speaker: {
-    type: 'string',
-    description: 'Omit unless the whole claim belongs to one speaker. Canonical key such as remote:1 or mic:1.',
-  },
   evidence: evidenceSchema,
 }
 
@@ -47,10 +43,6 @@ const actionSchema = {
     task: { type: 'string', required: true, description: 'One action item.' },
     owner: { type: 'string', required: true, description: 'Owner from the transcript, or — when not stated.' },
     due: { type: 'string', required: true, description: 'Due date from the transcript, or — when not stated.' },
-    speaker: {
-      type: 'string',
-      description: 'Optional canonical speaker key when the whole item belongs to one speaker.',
-    },
     evidence: evidenceSchema,
   },
 }
@@ -149,7 +141,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
     defineTool({
       name: 'meeting_write_minutes',
       description:
-        'Verify and write structured meeting minutes for a meeting. Supply candidate claims with transcript ids, exact raw quotes, and exact corrected quotes from the same caption AI-corrected text whenever that caption has a changed correction. The tool deterministically checks ids, raw quotes, corrected quotes, times and speakers, then uses an independent model call to assess whether the cited evidence and any AI correction plausibly support every material part of each claim. The raw and corrected readings are weighed in context rather than treating either as automatically true. Unsupported or uncertain claims move to a review section; minutes.md and minutes.audit.json are written. Use meeting_transcript first. Never use this tool to self-certify raw Markdown.',
+        'Verify and write structured meeting minutes for a meeting. Supply candidate claims with transcript ids, exact raw quotes, and exact corrected quotes from the same caption AI-corrected text whenever that caption has a changed correction. The tool deterministically checks ids, raw quotes, corrected quotes and times, then uses an independent model call to assess whether the cited evidence and any AI correction plausibly support every material part of each claim. The raw and corrected readings are weighed in context rather than treating either as automatically true. Unsupported or uncertain claims stay in their original place with an inline annotation in minutes.md; every real cited caption remains a clickable transcript anchor. minutes.md and minutes.audit.json are written. Use meeting_transcript first. Never use this tool to self-certify raw Markdown.',
       parameters: {
         id: {
           type: 'string',
@@ -160,7 +152,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
           required: true,
           additionalProperties: false,
           description:
-            'Structured draft. Shape: { title, brief: { paragraph: Claim[], topics: Claim[] }, summary: Claim[], decisions: Claim[], actions: { task, owner, due, speaker?, evidence: Evidence[] }[], openQuestions: Claim[] }. Claim = { text, speaker?, evidence: { id, quote, correctedQuote? }[] }. Evidence.id is a caption id such as s0001; quote is an exact contiguous substring of that caption RAW text; correctedQuote is required when that caption has a changed AI-CORRECTED version and must be an exact contiguous substring of that same caption AI-CORRECTED text. speaker is optional and only for a claim wholly attributed to one canonical key (mic:1, remote:1). Use — for an unstated owner or due date.',
+            'Structured draft. Shape: { title, brief: { paragraph: Claim[], topics: Claim[] }, summary: Claim[], decisions: Claim[], actions: { task, owner, due, evidence: Evidence[] }[], openQuestions: Claim[] }. Claim = { text, evidence: { id, quote, correctedQuote? }[] }. Evidence.id is a caption id such as s0001; quote is an exact contiguous substring of that caption RAW text; correctedQuote is required when that caption has a changed AI-CORRECTED version and must be an exact contiguous substring of that same caption AI-CORRECTED text. If an attribution is material, state it in the claim text; do not add a separate speaker field. Use — for an unstated owner or due date.',
           properties: {
             title: { type: 'string', required: true, description: 'Short title.' },
             brief: {
@@ -200,7 +192,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
         const message =
           pending === 0
             ? `Minutes verified and written: ${verified} claims, ${repaired} repaired. ${written.dir}`
-            : `Minutes written with review required: ${verified} verified, ${pending} excluded from the main minutes, ${repaired} repaired. Details are in minutes.audit.json in ${written.dir}`
+            : `Minutes written with inline annotations: ${verified} verified, ${pending} need review at their original positions, ${repaired} repaired. Details are in minutes.audit.json in ${written.dir}`
         return {
           status: written.status,
           verified,

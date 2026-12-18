@@ -182,6 +182,21 @@ assert.equal(speakerRefLabel(t, '3', null), 'speaker:{"n":3}')
     rendered.some(node => node.props.style && node.props.style.display === 'flex'),
     'bullet rows are rendered',
   )
+
+  const annotated = view.renderMarkdown('- Claim 〔待核实：原因〕', () => {})
+  const annotationSpans = []
+  const collectSpans = node => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const child of node) collectSpans(child)
+      return
+    }
+    if (node.type === 'span' && node.props.style?.background === 'rgba(245,158,11,.14)') annotationSpans.push(node)
+    for (const child of node.children ?? []) collectSpans(child)
+  }
+  collectSpans(annotated)
+  assert.equal(annotationSpans.length, 1, 'the inline verification annotation gets warning styling')
+  assert.equal(annotationSpans[0].children[0], '〔待核实：原因〕')
 }
 
 // —— HTTP boundary ——
