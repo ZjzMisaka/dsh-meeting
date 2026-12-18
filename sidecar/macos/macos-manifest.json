@@ -1,6 +1,6 @@
 {
-  "version": "0.8.0",
-  "commit": "4a6262b0ec6264ee7b1579c0df2f1df9b1ee35f1",
+  "version": "0.9.0",
+  "commit": "81f92a06b2a680534311df0704e537b7749afeae",
   "protocol": 2,
   "signed": false,
   "notarized": false,
@@ -9,7 +9,7 @@
     "SystemAudio.app"
   ],
   "sha256": {
-    "MeetingOverlay.app": "c07a63b4e914b866a03cb24fdaf02729fdb478baec3a6836c50312338327ffda",
-    "SystemAudio.app": "2f12cb9d9485caa6bbf4c72e07f14a478037fa53781c8e43e7fe7ff5cf3ab47d"
+    "MeetingOverlay.app": "62d29a24f95f65846385def19afea46baab88b3b3db8fd97875ca6d968447c81",
+    "SystemAudio.app": "ef7d6de8c3ba54da39e5124323b506b7b822d024c7d9d46c4c4558409f112fc4"
   }
 }
