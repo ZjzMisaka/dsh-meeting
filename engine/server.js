@@ -32,6 +32,7 @@ import { settingsRoutes } from './routes/settings.js'
 import { modelRoutes } from './routes/models.js'
 import { recordingRoutes } from './routes/recording.js'
 import { systemAudioRoutes } from './routes/system-audio.js'
+import { voiceprintRoutes } from './routes/voiceprints.js'
 import { migrateMinutes } from './recut-job.js'
 
 const args = parseArgs(process.argv.slice(2))
@@ -121,6 +122,7 @@ const routeTable = flattenRoutes([
   minuteRoutes,
   settingsRoutes,
   modelRoutes,
+  voiceprintRoutes,
   recordingRoutes,
   systemAudioRoutes,
 ])
@@ -276,6 +278,9 @@ function shutdown() {
   try {
     runtime.sidecars.ensureOverlay(false)
     runtime.sidecars.ensureSystemAudio(false)
+  } catch {}
+  try {
+    runtime.voiceprints?.close()
   } catch {}
   server.close()
   process.exit(0)

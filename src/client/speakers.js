@@ -26,7 +26,9 @@ export const autoSpeakerLabel = (t, source, n) =>
   source === 'mic' ? t('micSpeaker', { n }) : source === 'remote' ? t('remoteSpeaker', { n }) : t('speaker', { n })
 
 export const captionSpeakerLabel = (t, caption) =>
-  caption.speakerName || autoSpeakerLabel(t, sourceOfCaption(caption), caption.speaker)
+  caption.speakerName ||
+  (caption.speaker == null ? caption.voiceMatch?.name : null) ||
+  autoSpeakerLabel(t, sourceOfCaption(caption), caption.speaker)
 
 export const speakerRefLabel = (t, key, name) => {
   if (name) return name

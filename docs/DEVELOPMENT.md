@@ -48,6 +48,8 @@ Test locations/roles:
 | `tools/test-settings-version.mjs`, `tools/test-mic-settings.mjs`, `tools/test-overlay-setting.mjs` | settings migrations/defaults/patches |
 | `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
 | `tools/test-ai-carry.js` | AI correction token edits projected across re-cut ids, splits, merges and file round-trip |
+| `tools/test-voiceprints.js` | voiceprint normalization, enrollment merge, source isolation, margin/threshold and public-vector rules |
+| `tools/test-voiceprints-model.mjs` | real-model enroll, swapped-id meeting rematch and live matching |
 | `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |
 | `tools/test-diarize-models.mjs` | all model files plus shared ONNX Runtime required; pinned SHA-256 check |
 | `tools/test-diarize-worker.mjs` | 116 s repeated audio through the real worker; progress, event-loop responsiveness and two-speaker parity |

@@ -42,6 +42,7 @@ import { createDiarization } from './diarization.js'
 import { createDownloadService } from './download-state.js'
 import { createRecut } from './recut-job.js'
 import { createSidecars } from './sidecars.js'
+import { createVoiceprints } from './voiceprints.js'
 
 /**
  * Build one engine runtime.
@@ -166,6 +167,7 @@ export function createRuntime(options) {
   runtime.translate = createTranslate(runtime)
   runtime.sidecars = createSidecars(runtime)
   runtime.diarization = createDiarization(runtime)
+  runtime.voiceprints = createVoiceprints(runtime)
   runtime.recut = createRecut(runtime)
   runtime.capture = createCapture(runtime)
 

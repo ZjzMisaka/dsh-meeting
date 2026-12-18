@@ -87,6 +87,13 @@ const TESTS = [
   { name: 'sidecar-dsp', file: 'test-sidecar-dsp.mjs', needs: ['sidecar'] },
   { name: 'ai-correction', file: 'test-ai-correction.js' },
   { name: 'ai-carry', file: 'test-ai-carry.js' },
+  { name: 'voiceprints', file: 'test-voiceprints.js' },
+  {
+    name: 'voiceprints-model',
+    file: 'test-voiceprints-model.mjs',
+    needs: ['models'],
+    args: ({ models }) => [models],
+  },
   { name: 'ai-loop', file: 'test-ai-loop.js' },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },

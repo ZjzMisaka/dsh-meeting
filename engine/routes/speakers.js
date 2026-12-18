@@ -24,6 +24,8 @@ export const speakerRoutes = [
           .toLowerCase()
         const names = ctx.names.load().filter(name => name.toLowerCase() !== target)
         ctx.names.save(names)
+        ctx.voiceprints.removeByName(payload.name)
+        ctx.broadcast({ type: 'voiceprints', kind: 'removed' })
         return sendJson(req, res, 200, { names })
       })
     },
@@ -55,6 +57,11 @@ export const speakerRoutes = [
           }
         }
         ctx.broadcast({ type: 'speakers', names })
+        if (name && ctx.settings.voiceprints === true) {
+          void ctx.voiceprints.learnFromSpeaker({ dir, source, speaker, name }).catch(error => {
+            console.warn('[voiceprints] automatic enrollment skipped:', error.message)
+          })
+        }
         return sendJson(req, res, 200, { names })
       })
     },

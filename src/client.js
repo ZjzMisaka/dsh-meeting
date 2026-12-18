@@ -304,6 +304,7 @@ window.__ModuleLoader__.load({
               message.type === 'ai' ||
               message.type === 'minutes' ||
               message.type === 'speakers' ||
+              message.type === 'voiceprints' ||
               message.type === 'diarization' ||
               message.type === 'retranslate')
           ) {
@@ -1060,6 +1061,7 @@ window.__ModuleLoader__.load({
       onOpenSpeakerMenu,
       onToggleRefined,
     }) {
+      const liveMatchName = caption.speaker == null ? (caption.voiceMatch?.name ?? null) : null
       return h(
         'div',
         {
@@ -1111,51 +1113,67 @@ window.__ModuleLoader__.load({
           { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } },
           caption.id,
         ),
-        caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0
-          ? isRenaming
-            ? h('input', {
-                autoFocus: true,
-                list: NAME_LIST_ID,
-                value: renameValue,
-                placeholder: t('speakerPlaceholder'),
-                onChange: event => onRenameInput(event.target.value),
-                onKeyDown: event => {
-                  if (event.key === 'Enter') void onRenameCommit()
-                  if (event.key === 'Escape') onRenameCancel()
-                },
-                onBlur: () => void onRenameCommit(),
-                style: {
-                  width: 96,
-                  height: 22,
-                  borderRadius: 7,
-                  fontSize: 11,
-                  padding: '0 6px',
-                  background: 'rgba(127,127,127,.12)',
-                  color: 'inherit',
-                  border: '1px solid rgba(127,127,127,.35)',
-                },
-              })
-            : h(
-                'button',
+        caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0 || liveMatchName
+          ? liveMatchName
+            ? h(
+                'span',
                 {
-                  type: 'button',
-                  title: t('speakerHint'),
-                  onClick: event => onOpenSpeakerMenu(caption, event),
+                  title: t('voiceprintLiveHint'),
                   style: {
                     flex: '0 0 auto',
                     fontSize: 11,
                     padding: '0 7px',
                     borderRadius: 9,
-                    cursor: 'pointer',
                     background: 'rgba(127,127,127,.18)',
-                    border: 'none',
-                    color: 'inherit',
-                    font: 'inherit',
-                    opacity: caption.speaker == null ? 0.55 : 0.85,
+                    opacity: 0.85,
                   },
                 },
-                caption.speaker == null ? t('speakerUnknown') : captionSpeakerLabel(t, caption),
+                liveMatchName,
               )
+            : isRenaming
+              ? h('input', {
+                  autoFocus: true,
+                  list: NAME_LIST_ID,
+                  value: renameValue,
+                  placeholder: t('speakerPlaceholder'),
+                  onChange: event => onRenameInput(event.target.value),
+                  onKeyDown: event => {
+                    if (event.key === 'Enter') void onRenameCommit()
+                    if (event.key === 'Escape') onRenameCancel()
+                  },
+                  onBlur: () => void onRenameCommit(),
+                  style: {
+                    width: 96,
+                    height: 22,
+                    borderRadius: 7,
+                    fontSize: 11,
+                    padding: '0 6px',
+                    background: 'rgba(127,127,127,.12)',
+                    color: 'inherit',
+                    border: '1px solid rgba(127,127,127,.35)',
+                  },
+                })
+              : h(
+                  'button',
+                  {
+                    type: 'button',
+                    title: t('speakerHint'),
+                    onClick: event => onOpenSpeakerMenu(caption, event),
+                    style: {
+                      flex: '0 0 auto',
+                      fontSize: 11,
+                      padding: '0 7px',
+                      borderRadius: 9,
+                      cursor: 'pointer',
+                      background: 'rgba(127,127,127,.18)',
+                      border: 'none',
+                      color: 'inherit',
+                      font: 'inherit',
+                      opacity: caption.speaker == null ? 0.55 : 0.85,
+                    },
+                  },
+                  caption.speaker == null ? t('speakerUnknown') : captionSpeakerLabel(t, caption),
+                )
           : null,
         h(
           'div',
@@ -1937,6 +1955,8 @@ window.__ModuleLoader__.load({
       lookupSpeakerName,
       speakerCountText,
       onMergeSpeaker,
+      onRememberVoice,
+      onRematchVoices,
       modelInstalled,
     }) {
       return h(
@@ -2054,6 +2074,8 @@ window.__ModuleLoader__.load({
                   lookupSpeakerName,
                   speakerCountText,
                   onMergeSpeaker,
+                  onRememberVoice,
+                  onRematchVoices,
                 })
               : null,
           ),
@@ -2596,10 +2618,38 @@ window.__ModuleLoader__.load({
       lookupSpeakerName,
       speakerCountText,
       onMergeSpeaker,
+      onRememberVoice,
+      onRematchVoices,
     }) {
       return h(
         React.Fragment,
         null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.voiceprints === true,
+            onChange: event => void onPatch({ voiceprints: event.target.checked }),
+          }),
+          h('span', null, t('voiceprintsLabel')),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+          t('voiceprintsHint'),
+        ),
+        settings.voiceprints === true
+          ? h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
+              actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
+                key: 'rematchVoiceprints',
+                title: t('rematchVoiceprintsHint'),
+                size: 'small',
+              }),
+            )
+          : null,
         h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
         h(
           'div',
@@ -2645,6 +2695,17 @@ window.__ModuleLoader__.load({
                 h('span', { style: { minWidth: 120 } }, speakerRefLabel(t, speaker, lookupSpeakerName(speaker))),
                 h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                 h('span', { style: { flex: 1 } }),
+                lookupSpeakerName(speaker)
+                  ? actionButton(
+                      t('rememberVoiceprint'),
+                      () => void onRememberVoice(speaker, lookupSpeakerName(speaker)),
+                      {
+                        key: domKey('rememberVoice', speaker),
+                        size: 'small',
+                        title: t('rememberVoiceprintHint'),
+                      },
+                    )
+                  : null,
                 speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length > 1
                   ? h(
                       'select',
@@ -3092,7 +3153,43 @@ window.__ModuleLoader__.load({
 
       const removeName = async name => {
         const value = await postAction('/speakers/registry/remove', { name })
-        if (value) setNameBook(value.names ?? [])
+        if (value) {
+          setNameBook(value.names ?? [])
+          pushNotice(eventNotice('voiceprintNotice', t('voiceprintRemoved', { name }), 'info'))
+        }
+      }
+
+      const rememberVoiceprint = async (speakerRef, name) => {
+        const parsed = parseSpeakerRef(speakerRef)
+        const result = await postJson('/voiceprints/learn', {
+          ...(viewing ? { id: viewing.id } : {}),
+          speaker: parsed.speaker,
+          source: parsed.source,
+          name,
+        })
+        pushNotice(
+          eventNotice(
+            'voiceprintNotice',
+            result.ok ? t('voiceprintRemembered', { name }) : t('voiceprintRememberFailed'),
+            result.ok ? 'success' : 'warning',
+          ),
+        )
+      }
+
+      const rematchVoiceprints = async () => {
+        const result = await postJson('/voiceprints/rematch', viewing ? { id: viewing.id } : {})
+        if (!result.ok) {
+          pushNotice(eventNotice('voiceprintNotice', t('voiceprintRematchFailed'), 'warning'))
+          return
+        }
+        pushNotice(
+          eventNotice(
+            'voiceprintNotice',
+            t('voiceprintRematchDone', { matched: result.data.matched ?? 0, total: result.data.total ?? 0 }),
+            result.data.matched > 0 ? 'success' : 'info',
+          ),
+        )
+        if (viewing) void loadMeeting(viewing.id, { open: true })
       }
 
       /**
@@ -3223,6 +3320,8 @@ window.__ModuleLoader__.load({
         renameInput,
         cancelRename,
         openSpeakerMenu,
+        rememberVoiceprint,
+        rematchVoiceprints,
         diarizeNow,
         deleteDiarization,
         assignSpeaker,
@@ -4284,6 +4383,8 @@ window.__ModuleLoader__.load({
               lookupSpeakerName,
               speakerCountText,
               onMergeSpeaker: speakers.mergeSpeaker,
+              onRememberVoice: speakers.rememberVoiceprint,
+              onRematchVoices: speakers.rematchVoiceprints,
               modelInstalled,
             })
           : null,

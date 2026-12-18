@@ -16,6 +16,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Translation | Per-caption translation into selected languages, with model, reasoning level and context settings |
 | Retranslation | Re-translates a whole meeting with a chosen model and reasoning level |
 | Speaker separation | Runs pyannote community-1 over each track's full recording, then aligns frame-level turns to captions; labels, renames and merges stay within a track |
+| Local voiceprints | Optional voiceprint templates for named speakers stay on this computer (off by default); live matching uses known voices asynchronously, and existing meetings can be rematched by voiceprint |
 | Replay and search | Plays one caption's audio on demand; keyword search moves between matches |
 | Refinement | Optional Whisper final pass, detected per language span and applied independently to each track |
 | Re-cut | Re-segments and re-transcribes the whole recording into the original's `recut/` directory while keeping the original; translations, minutes, speakers and refinement are separate, while live AI correction edits are carried to matching re-cut captions by text alignment |
@@ -87,7 +88,7 @@ Meetings, settings, speaker names, model cache and logs use separate directories
 ## Notes
 
 - Minutes are an aid derived from the transcript. A verification record says citations match that transcript snapshot, not that the claim is independently true; check important decisions, owners and due dates against the source.
-- "Microphone speaker" and "Remote-end speaker" are voice clusters on capture tracks, not participant identities from the meeting platform. Loudspeakers, echo, notifications and music can enter a track; headphones are recommended.
+- "Microphone speaker" and "Remote-end speaker" are voice clusters on capture tracks, not participant identities from the meeting platform. Loudspeakers, echo, notifications and music can enter a track; headphones are recommended. Voiceprints are optional, stored locally in the plugin data directory, and never uploaded.
 - A re-cut is a fresh recognition pass, so its text can differ from the live transcript. Re-cutting replaces the current re-cut, and deleting the original deletes its re-cut too.
 - Whisper can produce unrelated text on silence or low-quality audio. Some anomalous results are filtered, but spot checks are still recommended.
 - Tell the people in the room that the meeting is being recorded.

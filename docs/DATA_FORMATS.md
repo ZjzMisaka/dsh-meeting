@@ -42,6 +42,10 @@ The key helpers in `src/client/speakers.js` are deliberately mirrored by engine 
 
 A re-cut reuses the original recording and writes independent transcript, metadata, speaker, translation and minutes files under `recut/`. It projects the original's live AI correction edits onto aligned new captions and writes those to `recut/ai-corrections.json`; unmatched corrections stay only on the original. The directory is replaced only after a successful pass. Routes address it with the composite id `<meeting-id>/recut`.
 
+## Voiceprint profiles
+
+Optional local voiceprints live beside the text name book in the plugin data directory as `voiceprints.json`. Each profile has a stable random `id`, a display `name`, and per-source normalized 256-dimensional WeSpeaker templates with accumulated speech seconds; embeddings never leave the computer and no additional model is downloaded. Enabling the `voiceprints` setting and renaming a speaker enrolls or updates that profile; `POST /voiceprints/learn` lets a named speaker be enrolled explicitly and `POST /voiceprints/rematch` re-evaluates diarized speakers of an existing meeting. Removing a name from the text registry also removes the matching profile. Live `voiceMatch` matches are transient caption metadata and are not written to the raw transcript.
+
 ## Settings
 
 - Defaults live in `DEFAULT_SETTINGS` in `lib/contracts.js`.

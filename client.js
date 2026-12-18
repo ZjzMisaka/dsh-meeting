@@ -31,6 +31,7 @@
     expectedSpeakers: 0,
     micExpectedSpeakers: 0,
     remoteExpectedSpeakers: 0,
+    voiceprints: false,
     overlayEnabled: true,
     overlayScale: 1,
     overlayDrag: false,
@@ -254,6 +255,19 @@
       speakerNew: '新建',
       speakerClear: '未确定',
       speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
+      voiceprintsLabel: '本地保存并匹配声纹',
+      voiceprintsHint:
+        '开启后，给发言人改名时会从当前会议的高置信度发言提取声纹并只保存在本机。会中只对达到阈值的已知声纹显示姓名，最终仍以会后说话人分离为准。',
+      rememberVoiceprint: '记住此声音',
+      rememberVoiceprintHint: '从当前会议中该发言人的高置信度发言提取声纹',
+      voiceprintRemembered: '已保存「{name}」的声纹',
+      voiceprintRememberFailed: '声纹保存失败（发言太短或模型不可用）',
+      rematchVoiceprints: '按声纹重新匹配',
+      rematchVoiceprintsHint: '用已保存的声纹重新匹配当前会议中已区分的发言人',
+      voiceprintRematchDone: '已匹配 {matched}/{total} 位发言人',
+      voiceprintRematchFailed: '声纹重新匹配失败',
+      voiceprintRemoved: '已移除「{name}」的名称和声纹',
+      voiceprintLiveHint: '会中声纹匹配，待会后确认',
       playClip: '播放这句',
       stopClip: '停止播放',
       searchPlaceholder: '搜索转写…',
@@ -513,6 +527,19 @@
       speakerNew: 'New',
       speakerClear: 'Unknown',
       speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
+      voiceprintsLabel: 'Save and match voiceprints locally',
+      voiceprintsHint:
+        'When enabled, renaming a speaker extracts a voiceprint from high-confidence speech in this meeting and stores it only on this computer. Live matching names only clear known matches; post-meeting diarization remains the final result.',
+      rememberVoiceprint: 'Remember this voice',
+      rememberVoiceprintHint: 'Extract a voiceprint from this speaker’s high-confidence speech in this meeting',
+      voiceprintRemembered: 'Saved the voiceprint for “{name}”',
+      voiceprintRememberFailed: 'Could not save the voiceprint (too little speech or model unavailable)',
+      rematchVoiceprints: 'Rematch by voiceprint',
+      rematchVoiceprintsHint: 'Match this meeting’s separated speakers against saved voiceprints',
+      voiceprintRematchDone: 'Matched {matched}/{total} speakers',
+      voiceprintRematchFailed: 'Voiceprint rematch failed',
+      voiceprintRemoved: 'Removed the name and voiceprint for “{name}”',
+      voiceprintLiveHint: 'Live voiceprint match; confirmed after the meeting',
       playClip: 'Play this caption',
       stopClip: 'Stop playback',
       searchPlaceholder: 'Search transcript…',
@@ -776,6 +803,19 @@
       speakerNew: '新規',
       speakerClear: '未定',
       speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
+      voiceprintsLabel: '声紋をローカル保存して照合',
+      voiceprintsHint:
+        '有効にすると、話者を改名したときに高信頼の発言から声紋を抽出し、この端末だけに保存します。会中は基準を満たす既知の声紋だけに名前を表示し、最終結果は会議後の話者分離を優先します。',
+      rememberVoiceprint: 'この声を記憶',
+      rememberVoiceprintHint: 'この会議の当該話者の高信頼発言から声紋を抽出',
+      voiceprintRemembered: '「{name}」の声紋を保存しました',
+      voiceprintRememberFailed: '声紋を保存できませんでした（発言が短いか、モデルがありません）',
+      rematchVoiceprints: '声紋で再照合',
+      rematchVoiceprintsHint: '保存済みの声紋で、この会議の区別済み話者を照合',
+      voiceprintRematchDone: '{matched}/{total} 人の話者を照合しました',
+      voiceprintRematchFailed: '声紋の再照合に失敗しました',
+      voiceprintRemoved: '「{name}」の名前と声紋を削除しました',
+      voiceprintLiveHint: '会中の声紋照合（会議後に確定）',
       playClip: 'この行を再生',
       stopClip: '再生を止める',
       searchPlaceholder: '文字起こしを検索…',
@@ -1385,7 +1425,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
   var autoSpeakerLabel = (t, source, n) =>
     source === 'mic' ? t('micSpeaker', { n }) : source === 'remote' ? t('remoteSpeaker', { n }) : t('speaker', { n })
   var captionSpeakerLabel = (t, caption) =>
-    caption.speakerName || autoSpeakerLabel(t, sourceOfCaption(caption), caption.speaker)
+    caption.speakerName ||
+    (caption.speaker == null ? caption.voiceMatch?.name : null) ||
+    autoSpeakerLabel(t, sourceOfCaption(caption), caption.speaker)
   var speakerRefLabel = (t, key, name) => {
     if (name) return name
     const parsed = parseSpeakerRef(key)
@@ -1611,6 +1653,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 message.type === 'ai' ||
                 message.type === 'minutes' ||
                 message.type === 'speakers' ||
+                message.type === 'voiceprints' ||
                 message.type === 'diarization' ||
                 message.type === 'retranslate')
             ) {
@@ -2244,6 +2287,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         onOpenSpeakerMenu,
         onToggleRefined,
       }) {
+        const liveMatchName = caption.speaker == null ? (caption.voiceMatch?.name ?? null) : null
         return h(
           'div',
           {
@@ -2295,51 +2339,67 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             { style: { flex: '0 0 auto', fontSize: 10, opacity: 0.35, fontFamily: 'ui-monospace, monospace' } },
             caption.id,
           ),
-          caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0
-            ? isRenaming
-              ? h('input', {
-                  autoFocus: true,
-                  list: NAME_LIST_ID,
-                  value: renameValue,
-                  placeholder: t('speakerPlaceholder'),
-                  onChange: event => onRenameInput(event.target.value),
-                  onKeyDown: event => {
-                    if (event.key === 'Enter') void onRenameCommit()
-                    if (event.key === 'Escape') onRenameCancel()
-                  },
-                  onBlur: () => void onRenameCommit(),
-                  style: {
-                    width: 96,
-                    height: 22,
-                    borderRadius: 7,
-                    fontSize: 11,
-                    padding: '0 6px',
-                    background: 'rgba(127,127,127,.12)',
-                    color: 'inherit',
-                    border: '1px solid rgba(127,127,127,.35)',
-                  },
-                })
-              : h(
-                  'button',
+          caption.speaker != null || caption.speakerConfidence === 0 || speakerIds.length > 0 || liveMatchName
+            ? liveMatchName
+              ? h(
+                  'span',
                   {
-                    type: 'button',
-                    title: t('speakerHint'),
-                    onClick: event => onOpenSpeakerMenu(caption, event),
+                    title: t('voiceprintLiveHint'),
                     style: {
                       flex: '0 0 auto',
                       fontSize: 11,
                       padding: '0 7px',
                       borderRadius: 9,
-                      cursor: 'pointer',
                       background: 'rgba(127,127,127,.18)',
-                      border: 'none',
-                      color: 'inherit',
-                      font: 'inherit',
-                      opacity: caption.speaker == null ? 0.55 : 0.85,
+                      opacity: 0.85,
                     },
                   },
-                  caption.speaker == null ? t('speakerUnknown') : captionSpeakerLabel(t, caption),
+                  liveMatchName,
                 )
+              : isRenaming
+                ? h('input', {
+                    autoFocus: true,
+                    list: NAME_LIST_ID,
+                    value: renameValue,
+                    placeholder: t('speakerPlaceholder'),
+                    onChange: event => onRenameInput(event.target.value),
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') void onRenameCommit()
+                      if (event.key === 'Escape') onRenameCancel()
+                    },
+                    onBlur: () => void onRenameCommit(),
+                    style: {
+                      width: 96,
+                      height: 22,
+                      borderRadius: 7,
+                      fontSize: 11,
+                      padding: '0 6px',
+                      background: 'rgba(127,127,127,.12)',
+                      color: 'inherit',
+                      border: '1px solid rgba(127,127,127,.35)',
+                    },
+                  })
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      title: t('speakerHint'),
+                      onClick: event => onOpenSpeakerMenu(caption, event),
+                      style: {
+                        flex: '0 0 auto',
+                        fontSize: 11,
+                        padding: '0 7px',
+                        borderRadius: 9,
+                        cursor: 'pointer',
+                        background: 'rgba(127,127,127,.18)',
+                        border: 'none',
+                        color: 'inherit',
+                        font: 'inherit',
+                        opacity: caption.speaker == null ? 0.55 : 0.85,
+                      },
+                    },
+                    caption.speaker == null ? t('speakerUnknown') : captionSpeakerLabel(t, caption),
+                  )
             : null,
           h(
             'div',
@@ -3083,6 +3143,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         lookupSpeakerName,
         speakerCountText,
         onMergeSpeaker,
+        onRememberVoice,
+        onRematchVoices,
         modelInstalled,
       }) {
         return h(
@@ -3200,6 +3262,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                     lookupSpeakerName,
                     speakerCountText,
                     onMergeSpeaker,
+                    onRememberVoice,
+                    onRematchVoices,
                   })
                 : null,
             ),
@@ -3726,10 +3790,38 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         lookupSpeakerName,
         speakerCountText,
         onMergeSpeaker,
+        onRememberVoice,
+        onRematchVoices,
       }) {
         return h(
           React.Fragment,
           null,
+          h(
+            'label',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
+            h('input', {
+              type: 'checkbox',
+              checked: settings.voiceprints === true,
+              onChange: event => void onPatch({ voiceprints: event.target.checked }),
+            }),
+            h('span', null, t('voiceprintsLabel')),
+          ),
+          h(
+            'div',
+            { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+            t('voiceprintsHint'),
+          ),
+          settings.voiceprints === true
+            ? h(
+                'div',
+                { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
+                actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
+                  key: 'rematchVoiceprints',
+                  title: t('rematchVoiceprintsHint'),
+                  size: 'small',
+                }),
+              )
+            : null,
           h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
           h(
             'div',
@@ -3775,6 +3867,17 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                   h('span', { style: { minWidth: 120 } }, speakerRefLabel(t, speaker, lookupSpeakerName(speaker))),
                   h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                   h('span', { style: { flex: 1 } }),
+                  lookupSpeakerName(speaker)
+                    ? actionButton(
+                        t('rememberVoiceprint'),
+                        () => void onRememberVoice(speaker, lookupSpeakerName(speaker)),
+                        {
+                          key: domKey('rememberVoice', speaker),
+                          size: 'small',
+                          title: t('rememberVoiceprintHint'),
+                        },
+                      )
+                    : null,
                   speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length >
                     1
                     ? h(
@@ -4140,7 +4243,41 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         }, [loadRegistry])
         const removeName = async name => {
           const value = await postAction('/speakers/registry/remove', { name })
-          if (value) setNameBook(value.names ?? [])
+          if (value) {
+            setNameBook(value.names ?? [])
+            pushNotice(eventNotice('voiceprintNotice', t('voiceprintRemoved', { name }), 'info'))
+          }
+        }
+        const rememberVoiceprint = async (speakerRef, name) => {
+          const parsed = parseSpeakerRef(speakerRef)
+          const result = await postJson('/voiceprints/learn', {
+            ...(viewing ? { id: viewing.id } : {}),
+            speaker: parsed.speaker,
+            source: parsed.source,
+            name,
+          })
+          pushNotice(
+            eventNotice(
+              'voiceprintNotice',
+              result.ok ? t('voiceprintRemembered', { name }) : t('voiceprintRememberFailed'),
+              result.ok ? 'success' : 'warning',
+            ),
+          )
+        }
+        const rematchVoiceprints = async () => {
+          const result = await postJson('/voiceprints/rematch', viewing ? { id: viewing.id } : {})
+          if (!result.ok) {
+            pushNotice(eventNotice('voiceprintNotice', t('voiceprintRematchFailed'), 'warning'))
+            return
+          }
+          pushNotice(
+            eventNotice(
+              'voiceprintNotice',
+              t('voiceprintRematchDone', { matched: result.data.matched ?? 0, total: result.data.total ?? 0 }),
+              result.data.matched > 0 ? 'success' : 'info',
+            ),
+          )
+          if (viewing) void loadMeeting(viewing.id, { open: true })
         }
         const renamingRef = React.useRef(null)
         React.useEffect(() => {
@@ -4248,6 +4385,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           renameInput,
           cancelRename,
           openSpeakerMenu,
+          rememberVoiceprint,
+          rematchVoiceprints,
           diarizeNow,
           deleteDiarization,
           assignSpeaker,
@@ -5174,6 +5313,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 lookupSpeakerName,
                 speakerCountText,
                 onMergeSpeaker: speakers.mergeSpeaker,
+                onRememberVoice: speakers.rememberVoiceprint,
+                onRematchVoices: speakers.rematchVoiceprints,
                 modelInstalled,
               })
             : null,

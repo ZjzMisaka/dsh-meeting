@@ -117,6 +117,7 @@ export function createCapture(runtime) {
     state.speakerTracks = null
     state.clientStats = null
     state.diarizationRev = 0
+    runtime.voiceprints?.resetLive()
     runtime.refinement.resetForNewMeeting()
     // A new recording closes the previous meeting's automatic backfill window and
     // cancels any manual retranslation still writing for that meeting.
@@ -198,6 +199,7 @@ export function createCapture(runtime) {
       )
     }
     state.status = 'idle'
+    runtime.voiceprints?.resetLive()
     // The only window in which the host may still fill gaps on its own. It is
     // bounded, and it is not re-opened by a restart: a restored meeting has no
     // window, so opening an old one never starts spending tokens.
@@ -265,6 +267,7 @@ export function createCapture(runtime) {
     if (state.captions.length > runtime.caps.maxCaptions) state.captions.shift()
     appendFileSync(join(state.dir, MEETING_FILES.transcript), JSON.stringify(caption) + '\n')
     runtime.broadcast({ type: 'caption', caption })
+    runtime.voiceprints?.offerLive(caption, segment.samples)
     console.log(`[caption ${caption.id}] ${formatTimestamp(caption.t0)} ${caption.text}`)
   }
 
