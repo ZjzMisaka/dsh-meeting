@@ -149,7 +149,7 @@ export function createVoiceprints(runtime) {
   }
 
   function canLearn() {
-    return runtime.settings.voiceprints === true && diarizationAvailable(runtime.models)
+    return diarizationAvailable(runtime.models)
   }
 
   /**

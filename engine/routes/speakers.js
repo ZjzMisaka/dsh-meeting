@@ -57,11 +57,6 @@ export const speakerRoutes = [
           }
         }
         ctx.broadcast({ type: 'speakers', names })
-        if (name && ctx.settings.voiceprints === true) {
-          void ctx.voiceprints.learnFromSpeaker({ dir, source, speaker, name }).catch(error => {
-            console.warn('[voiceprints] automatic enrollment skipped:', error.message)
-          })
-        }
         return sendJson(req, res, 200, { names })
       })
     },

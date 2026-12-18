@@ -578,7 +578,7 @@ try {
   const speakerSettingsText = textOf(tree)
   assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
   assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
-  assert.ok(speakerSettingsText.includes('voiceprintsLabel'), 'local voiceprint storage has its own setting')
+  assert.ok(speakerSettingsText.includes('voiceprintsHint'), 'manual voiceprint enrollment is explained')
 
   // The overlay tab switches the window off without touching the meeting pipeline.
   click(tree, 'tabOverlay')

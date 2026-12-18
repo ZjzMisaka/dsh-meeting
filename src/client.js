@@ -2625,31 +2625,19 @@ window.__ModuleLoader__.load({
         React.Fragment,
         null,
         h(
-          'label',
-          { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
-          h('input', {
-            type: 'checkbox',
-            checked: settings.voiceprints === true,
-            onChange: event => void onPatch({ voiceprints: event.target.checked }),
-          }),
-          h('span', null, t('voiceprintsLabel')),
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, margin: '14px 0 10px' } },
+          t('voiceprintsHint'),
         ),
         h(
           'div',
-          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
-          t('voiceprintsHint'),
+          { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
+          actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
+            key: 'rematchVoiceprints',
+            title: t('rematchVoiceprintsHint'),
+            size: 'small',
+          }),
         ),
-        settings.voiceprints === true
-          ? h(
-              'div',
-              { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
-              actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
-                key: 'rematchVoiceprints',
-                title: t('rematchVoiceprintsHint'),
-                size: 'small',
-              }),
-            )
-          : null,
         h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
         h(
           'div',

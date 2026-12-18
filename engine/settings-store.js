@@ -164,7 +164,6 @@ function normalizeValues(stored, platform = process.platform) {
     expectedSpeakers: normalizeExpectedSpeakers(merged.expectedSpeakers),
     micExpectedSpeakers: normalizeExpectedSpeakers(merged.micExpectedSpeakers),
     remoteExpectedSpeakers: normalizeExpectedSpeakers(merged.remoteExpectedSpeakers),
-    voiceprints: normalizeBoolean(merged.voiceprints, defaults.voiceprints),
     overlayEnabled: normalizeBoolean(merged.overlayEnabled, defaults.overlayEnabled),
     overlayScale: normalizeDecimal(merged.overlayScale, defaults.overlayScale, 0.6, 1.5),
     overlayDrag: normalizeBoolean(merged.overlayDrag, defaults.overlayDrag),

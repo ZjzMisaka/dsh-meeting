@@ -16,7 +16,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Translation | Per-caption translation into selected languages, with model, reasoning level and context settings |
 | Retranslation | Re-translates a whole meeting with a chosen model and reasoning level |
 | Speaker separation | Runs pyannote community-1 over each track's full recording, then aligns frame-level turns to captions; labels, renames and merges stay within a track |
-| Local voiceprints | Optional voiceprint templates for named speakers stay on this computer (off by default); live matching uses known voices asynchronously, and existing meetings can be rematched by voiceprint |
+| Local voiceprints | Voiceprints are enrolled only by pressing “Remember this voice”; templates stay on this computer, live matching uses known voices asynchronously, and existing meetings can be rematched by voiceprint |
 | Replay and search | Plays one caption's audio on demand; keyword search moves between matches |
 | Refinement | Optional Whisper final pass, detected per language span and applied independently to each track |
 | Re-cut | Re-segments and re-transcribes the whole recording into the original's `recut/` directory while keeping the original; translations, minutes, speakers and refinement are separate, while live AI correction edits are carried to matching re-cut captions by text alignment |

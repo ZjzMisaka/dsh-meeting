@@ -125,9 +125,8 @@ export const DICT = {
     speakerNew: '新建',
     speakerClear: '未确定',
     speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
-    voiceprintsLabel: '本地保存并匹配声纹',
     voiceprintsHint:
-      '开启后，给发言人改名时会从当前会议的高置信度发言提取声纹并只保存在本机。会中只对达到阈值的已知声纹显示姓名，最终仍以会后说话人分离为准。',
+      '声纹不会自动建档。给发言人改名后，点「记住此声音」才会从当前会议的高置信度发言提取声纹并只保存在本机。会中只对达到阈值的已知声纹显示姓名，最终仍以会后说话人分离为准。',
     rememberVoiceprint: '记住此声音',
     rememberVoiceprintHint: '从当前会议中该发言人的高置信度发言提取声纹',
     voiceprintRemembered: '已保存「{name}」的声纹',
@@ -397,9 +396,8 @@ export const DICT = {
     speakerNew: 'New',
     speakerClear: 'Unknown',
     speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
-    voiceprintsLabel: 'Save and match voiceprints locally',
     voiceprintsHint:
-      'When enabled, renaming a speaker extracts a voiceprint from high-confidence speech in this meeting and stores it only on this computer. Live matching names only clear known matches; post-meeting diarization remains the final result.',
+      'Voiceprints are never created automatically. After naming a speaker, press “Remember this voice” to extract a template from this meeting’s high-confidence speech and store it only on this computer. Live matching names only clear known matches; post-meeting diarization remains final.',
     rememberVoiceprint: 'Remember this voice',
     rememberVoiceprintHint: 'Extract a voiceprint from this speaker’s high-confidence speech in this meeting',
     voiceprintRemembered: 'Saved the voiceprint for “{name}”',
@@ -673,9 +671,8 @@ export const DICT = {
     speakerNew: '新規',
     speakerClear: '未定',
     speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
-    voiceprintsLabel: '声紋をローカル保存して照合',
     voiceprintsHint:
-      '有効にすると、話者を改名したときに高信頼の発言から声紋を抽出し、この端末だけに保存します。会中は基準を満たす既知の声紋だけに名前を表示し、最終結果は会議後の話者分離を優先します。',
+      '声紋は自動登録されません。話者を改名したあと「この声を記憶」を押したときだけ、この会議の高信頼発言から声紋を抽出してこの端末に保存します。会中は基準を満たす既知の声紋だけに名前を表示し、最終結果は会議後の話者分離を優先します。',
     rememberVoiceprint: 'この声を記憶',
     rememberVoiceprintHint: 'この会議の当該話者の高信頼発言から声紋を抽出',
     voiceprintRemembered: '「{name}」の声紋を保存しました',

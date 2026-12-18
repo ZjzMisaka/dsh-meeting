@@ -59,7 +59,6 @@ const runtime = {
   dataRoot,
   models,
   cacheRoot,
-  settings: { voiceprints: true },
   state,
   diarization: {
     loadNames: () => names,
