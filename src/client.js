@@ -13,7 +13,7 @@
 // /state snapshot every 5 s plus a WebSocket push on /ingest that only triggers
 // an early refresh, so the page never depends on the socket being up. Every
 // other call goes out over fetch; the engine owns all meeting files on disk.
-import { DEFAULT_ENGINE_PORT, ENGINE_HOST, MEETING_AUTH_GLOBAL } from '../lib/contracts.js'
+import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
 import { createEngineApi } from './client/api.js'
 import { LANGS, LANG_TAGS, NAME_LIST_ID, displayText, domKey, fmtTime, stripAnchors } from './client/format.js'
 import { DICT, tr } from './client/i18n.js'
@@ -39,12 +39,6 @@ window.__ModuleLoader__.load({
     const PORT = DEFAULT_ENGINE_PORT
     const HTTP_ORIGIN = `http://${ENGINE_HOST}:${PORT}`
     const WS_ORIGIN = `ws://${ENGINE_HOST}:${PORT}`
-    const AUTH_TOKEN = globalThis[MEETING_AUTH_GLOBAL] ?? ''
-    const wsToken = () => (AUTH_TOKEN ? `${AUTH_TOKEN}` : '')
-    const authHeaders = (headers = {}) => ({
-      ...(AUTH_TOKEN ? { authorization: `Bearer ${AUTH_TOKEN}` } : {}),
-      ...headers,
-    })
     const NS = 'meeting'
 
     // ── styles and shared helpers ──
@@ -98,7 +92,14 @@ window.__ModuleLoader__.load({
     /** `React.memo` when the host has it; the test stubs do not. */
     const memo = component => (React.memo ? React.memo(component) : component)
 
-    const { getJson, postAction, postJson, postControl } = createEngineApi()
+    const {
+      getJson,
+      postAction,
+      postJson,
+      postControl,
+      request: engineRequest,
+      getToken: getEngineToken,
+    } = createEngineApi()
 
     // ── notices ──
     /**
@@ -186,6 +187,7 @@ window.__ModuleLoader__.load({
       refreshTimer: null,
       reconnectTimer: null,
       socket: null,
+      session: 0,
       snapshot: '',
       fullDir: null,
       fullCaptions: [],
@@ -214,9 +216,8 @@ window.__ModuleLoader__.load({
       if (engineStore.inFlight) return
       engineStore.inFlight = true
       try {
-        const response = await fetch(`${HTTP_ORIGIN}/state`, {
+        const response = await engineRequest('/state', {
           cache: 'no-store',
-          headers: authHeaders(),
           // A hung request must not latch `inFlight` forever and stop the poll.
           signal: AbortSignal.timeout(4000),
         })
@@ -252,9 +253,8 @@ window.__ModuleLoader__.load({
           const id = String(value.dir).split(/[\\/]/).pop()
           try {
             const detail = await (
-              await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+              await engineRequest(`/meetings/${encodeURIComponent(id)}`, {
                 cache: 'no-store',
-                headers: authHeaders(),
               })
             ).json()
             if (Array.isArray(detail.captions)) {
@@ -296,42 +296,54 @@ window.__ModuleLoader__.load({
       if (engineStore.closed) return
       const SocketImpl = globalThis.WebSocket
       if (!SocketImpl) return
-      let socket
-      try {
-        socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(wsToken())}`)
-      } catch {
-        engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
-        return
-      }
-      engineStore.socket = socket
-      socket.addEventListener('message', event => {
-        try {
-          const message = JSON.parse(String(event.data))
-          if (
-            message &&
-            (message.type === 'caption' ||
-              message.type === 'status' ||
-              message.type === 'translations' ||
-              message.type === 'ai' ||
-              message.type === 'minutes' ||
-              message.type === 'speakers' ||
-              message.type === 'voiceprints' ||
-              message.type === 'diarization' ||
-              message.type === 'retranslate')
-          ) {
-            engineRefreshSoon()
+      const session = engineStore.session
+      void getEngineToken()
+        .then(token => {
+          if (engineStore.closed || engineStore.session !== session) return
+          let socket
+          try {
+            socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(token)}`)
+          } catch {
+            engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
+            return
           }
-        } catch {}
-      })
-      socket.addEventListener('error', () => {
-        try {
-          socket.close()
-        } catch {}
-      })
-      socket.addEventListener('close', () => {
-        if (engineStore.socket === socket) engineStore.socket = null
-        if (!engineStore.closed) engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
-      })
+          engineStore.socket = socket
+          socket.addEventListener('message', event => {
+            try {
+              const message = JSON.parse(String(event.data))
+              if (
+                message &&
+                (message.type === 'caption' ||
+                  message.type === 'status' ||
+                  message.type === 'translations' ||
+                  message.type === 'ai' ||
+                  message.type === 'minutes' ||
+                  message.type === 'speakers' ||
+                  message.type === 'voiceprints' ||
+                  message.type === 'diarization' ||
+                  message.type === 'retranslate')
+              ) {
+                engineRefreshSoon()
+              }
+            } catch {}
+          })
+          socket.addEventListener('error', () => {
+            try {
+              socket.close()
+            } catch {}
+          })
+          socket.addEventListener('close', () => {
+            if (engineStore.socket === socket) engineStore.socket = null
+            if (!engineStore.closed && engineStore.session === session) {
+              engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
+            }
+          })
+        })
+        .catch(() => {
+          if (!engineStore.closed && engineStore.session === session) {
+            engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
+          }
+        })
     }
 
     /** First subscriber starts the 5 s poll and the socket. */
@@ -339,6 +351,7 @@ window.__ModuleLoader__.load({
       if (engineStore.started) return
       engineStore.started = true
       engineStore.closed = false
+      engineStore.session += 1
       void engineFetch()
       engineStore.timer = setInterval(() => void engineFetch(), 5000)
       engineConnect()
@@ -348,6 +361,7 @@ window.__ModuleLoader__.load({
     const engineStop = () => {
       engineStore.started = false
       engineStore.closed = true
+      engineStore.session += 1
       if (engineStore.timer) clearInterval(engineStore.timer)
       engineStore.timer = null
       if (engineStore.refreshTimer) clearTimeout(engineStore.refreshTimer)
@@ -543,11 +557,13 @@ window.__ModuleLoader__.load({
           if (lost) reportDrop()
         }
 
-        const connect = () => {
+        const connect = async () => {
+          if (disposed) return
+          const token = await getEngineToken()
           if (disposed) return
           const trackQuery = tracked ? `?tracks=${channels === 2 ? 'mic,remote' : 'mic'}` : ''
           const separator = trackQuery ? '&' : '?'
-          const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(wsToken())}`)
+          const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(token)}`)
           socket = ws
           ws.onopen = () => flush()
           ws.onerror = () => {
@@ -559,7 +575,7 @@ window.__ModuleLoader__.load({
             if (socket === ws) socket = null
             if (disposed) return
             reconnects += 1
-            reconnectTimer = setTimeout(connect, 1500)
+            reconnectTimer = setTimeout(() => void connect(), 1500)
           }
         }
 
@@ -581,7 +597,7 @@ window.__ModuleLoader__.load({
           // ScriptProcessor path stays as a microphone-only compatibility fallback.
           tracked = Boolean(audio.audioWorklet)
           channels = tracked && remotePort ? 2 : 1
-          connect()
+          void connect()
           // At 16 kHz the graph already gives us the rate the engine wants; any other
           // rate is filtered down on each channel with its own filter history.
           const micResampler = audio.sampleRate === 16000 ? null : createResampler(audio.sampleRate)
@@ -2569,9 +2585,9 @@ window.__ModuleLoader__.load({
         remoteStatusLine = h('div', { style: { fontSize: 11, color, marginLeft: 22, marginTop: 4 } }, text)
       }
       const retryRemoteAudio = () => {
-        void fetch(`${HTTP_ORIGIN}/system-audio/retry`, {
+        void engineRequest('/system-audio/retry', {
           method: 'POST',
-          headers: authHeaders({ 'content-type': 'application/json' }),
+          headers: { 'content-type': 'application/json' },
           body: '{}',
         }).catch(() => {})
       }
@@ -2900,9 +2916,9 @@ window.__ModuleLoader__.load({
       const patchSettings = async patch => {
         setSettings(previous => ({ ...previous, ...patch }))
         try {
-          const response = await fetch(`${HTTP_ORIGIN}/settings`, {
+          const response = await engineRequest('/settings', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify(patch),
           })
           setSettings(await response.json())
@@ -2935,9 +2951,8 @@ window.__ModuleLoader__.load({
       const loadMeeting = React.useCallback(
         async (id, options = {}) => {
           try {
-            const response = await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+            const response = await engineRequest(`/meetings/${encodeURIComponent(id)}`, {
               cache: 'no-store',
-              headers: authHeaders(),
             })
             if (!response.ok) return null
             const value = await response.json()
@@ -3077,9 +3092,9 @@ window.__ModuleLoader__.load({
         clearNotice('minutesHint')
         setPending({ at, before, seen: false })
         try {
-          const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
+          const response = await engineRequest('/minutes/generate', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           // A job is already running for this meeting: follow it rather than fail.
@@ -3289,9 +3304,9 @@ window.__ModuleLoader__.load({
         clearNotice('speakerNotice')
         const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
         try {
-          const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
+          const response = await engineRequest('/diarize', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           if (!response.ok) {
@@ -3483,7 +3498,7 @@ window.__ModuleLoader__.load({
 
       /** Clears the failure list and retries the captions it lists. */
       const retryTranslations = () => {
-        void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST', headers: authHeaders() })
+        void engineRequest('/translate/retry', { method: 'POST' })
           .then(() => engineRefreshSoon())
           .catch(() => {})
       }
@@ -3522,9 +3537,9 @@ window.__ModuleLoader__.load({
 
       const cancelRetranslate = () => {
         const jobId = state.retranslate?.jobId
-        void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, {
+        void engineRequest('/translate/retranslate/cancel', {
           method: 'POST',
-          headers: authHeaders({ 'content-type': 'application/json' }),
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify(jobId ? { jobId } : {}),
         })
           .then(() => engineRefreshSoon())
@@ -3640,7 +3655,7 @@ window.__ModuleLoader__.load({
 
       /** Play one caption; the engine slices the recording so the line ends by itself. */
       const playCaption = React.useCallback(
-        caption => {
+        async caption => {
           if (playingId === caption.id) {
             stopPlayback()
             return
@@ -3648,11 +3663,12 @@ window.__ModuleLoader__.load({
           const id = clipMeetingId()
           if (!id) return
           stopPlayback()
+          const token = await getEngineToken()
           const url =
             `${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}/clip` +
             `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}` +
             (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '') +
-            `&token=${encodeURIComponent(AUTH_TOKEN)}`
+            `&token=${encodeURIComponent(token)}`
           const audio = new Audio(url)
           audioRef.current = audio
           audio.onended = () => {
@@ -3773,9 +3789,9 @@ window.__ModuleLoader__.load({
           return
         }
         try {
-          const response = await fetch(`${HTTP_ORIGIN}/models/download`, {
+          const response = await engineRequest('/models/download', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ [part]: true }),
           })
           if (!response.ok) setDownloadNote(`HTTP ${response.status}`)

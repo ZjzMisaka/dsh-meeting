@@ -226,7 +226,7 @@ assert.equal(hasVoiceprintFor([{ name: 'Alice', templates: [] }], 'Alice', 'mic'
     status,
     json: async () => (body === undefined ? Promise.reject(new SyntaxError('no json')) : body),
   })
-  const api = createEngineApi({ port: 43210, fetchImpl })
+  const api = createEngineApi({ port: 43210, token: 'test-token', fetchImpl })
   assert.equal(api.baseUrl, 'http://127.0.0.1:43210')
 
   responses.push(response(200, { status: 'idle' }))

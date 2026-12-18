@@ -18,7 +18,7 @@ DSH web page
   src/client.js + src/client/*
 ```
 
-- `index.js` is the host entry. It resolves state, cache and meeting paths, mints the per-launch engine capability, injects it into the DSH page through `webServer.tapIndex`, starts the engine, wires translation/minutes loops and registers `meeting_*` tools. It contains no domain algorithm. `host/browser-auth.js` owns the injection transform; the capability itself is never stored in plugin files.
+- `index.js` is the host entry. It resolves state, cache and meeting paths, mints the per-launch engine capability, serves it to the DSH page from the authenticated same-origin route `/dsh-meeting/token`, starts the engine, wires translation/minutes loops and registers `meeting_*` tools. It contains no domain algorithm. The capability is never stored in plugin files or injected into HTML: an index transform can run before this plugin activates, whereas the route is available to the already-loaded page and can rotate after a reload.
 - `client.js` is the browser bundle loaded through `window.__ModuleLoader__.load`. Its module ID must equal the package name. Its source is `src/client.js` plus `src/client/*`; build it with `pnpm build:client`. The bundle must run again on every evaluation because the loader invalidates the old factory for HMR.
 - `engine/server.js` is the engine process: argument parsing, HTTP dispatch, the `/ingest` WebSocket and shutdown. It composes `engine/runtime.js`; it does not own meeting formats or job logic.
 - `engine/routes/*` are transport adapters. They validate request shape, call runtime services and format responses. New business logic should not be added to a route unless it is genuinely HTTP-specific.
@@ -68,7 +68,9 @@ require the engine capability, as a bearer header from the page/host or the
 a second boundary; they are not authentication. `host/engine-client.js` and
 `src/client/api.js` attach the bearer header, while the overlay and `/ingest`
 WebSocket use a query token because browser WebSocket clients cannot set a
-header. The token reaches the engine through its child environment, not argv.
+header. The browser fetches the capability from the authenticated DSH route,
+refreshes it once after a 401, and keeps it out of ordinary HTTP URLs. The token
+reaches the engine through its child environment, not argv.
 
 Concurrency rules:
 

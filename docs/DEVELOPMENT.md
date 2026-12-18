@@ -31,7 +31,7 @@ Test locations/roles:
 | File or pattern | Role |
 |---|---|
 | `tools/test-contracts.mjs` | shared constants, file names, platform defaults and single-source invariants |
-| `tools/test-auth-contract.mjs` | page capability injection and authenticated host/browser engine clients |
+| `tools/test-auth-contract.mjs` | authenticated host capability route, browser token refresh and authenticated host/browser engine clients |
 | `tools/test-http-contract.mjs` | engine origin/CORS policy, route matching, paging and JSON body limits |
 | `tools/test-meeting-paths.mjs` | meeting-id traversal refusal, re-cut lookup, transcript normalization and target resolution |
 | `tools/test-meeting-work.mjs`, `tools/test-persistence-merge.js` | exclusive meeting leases, complete transcript/translation merges and atomic replacement |

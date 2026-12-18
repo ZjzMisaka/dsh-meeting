@@ -302,6 +302,7 @@ symlinkSync(join(ROOT, 'node_modules'), join(hostDir, 'node_modules'), 'junction
 
 const poisoned = new Map()
 let truncateNextBatch = false
+const registeredRoutes = []
 
 const ctx = {
   disposers: [],
@@ -310,7 +311,12 @@ const ctx = {
     if (typeof dispose === 'function') this.disposers.push(dispose)
   },
   tools: { register() {} },
-  webServer: { tapIndex: () => () => {} },
+  webServer: {
+    register(route) {
+      registeredRoutes.push(route)
+      return () => {}
+    },
+  },
   llm: {
     listProviders: () => [{ id: 'fake' }, { id: 'think' }],
     listModels: async provider =>
@@ -377,6 +383,24 @@ try {
   process.env.DSH_MEETING_TRANSLATE_TIMEOUT_MS = String(LLM_TIMEOUT_MS)
   const mod = await import(pathToFileURL(join(hostDir, 'index.js')).href)
   mod.apply(ctx)
+  const tokenRoute = registeredRoutes.find(route => route.path === '/dsh-meeting/token')
+  assert.ok(tokenRoute, 'the host serves the browser capability after the page is already loaded')
+  assert.equal(tokenRoute.auth, 'required', 'only an authenticated DSH peer may read the capability')
+  let tokenBody = ''
+  let tokenStatus = 0
+  tokenRoute.handler(
+    { method: 'GET' },
+    {
+      writeHead(status) {
+        tokenStatus = status
+      },
+      end(chunk) {
+        tokenBody += chunk
+      },
+    },
+  )
+  assert.equal(tokenStatus, 200)
+  assert.equal(JSON.parse(tokenBody).token.length >= 32, true, 'the host route returns the per-launch capability')
 
   // A. the plain backfill path
   const first = world.add('normal one')

@@ -173,6 +173,7 @@ const fakeFetch = async (url, options = {}) => {
   fetchCalls.push(`${options.method ?? 'GET'} ${path}`)
   if (options.body) fetchBodies.push({ path, body: options.body })
   const json = value => ({ ok: true, status: 200, json: async () => value })
+  if (path === '/dsh-meeting/token') return json({ token: 'render-token' })
   if (path === '/recut' && heldRecut) {
     const hold = heldRecut
     await hold.promise

@@ -1,51 +1,45 @@
-/** Browser capability injection and host-side authenticated engine requests. */
+/** Host-issued browser capability, refresh on rotation, and authenticated host requests. */
 import assert from 'node:assert/strict'
-import { injectEngineToken } from '../host/browser-auth.js'
 import { createEngineClient } from '../host/engine-client.js'
 import { createEngineApi } from '../src/client/api.js'
-import { MEETING_AUTH_GLOBAL } from '../lib/contracts.js'
+
+const response = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+})
 
 {
-  const token = 'abc</script><script>alert(1)</script>'
-  const html = '<html><head><title>test</title></head><body></body></html>'
-  const injected = injectEngineToken(html, token)
-  assert.equal(injected.includes('</script><script>alert(1)'), false, 'the token cannot close the injected script')
-  assert.equal(
-    injected.indexOf(`globalThis[${JSON.stringify(MEETING_AUTH_GLOBAL)}]`) < injected.indexOf('</head>'),
-    true,
-  )
-  assert.equal(
-    injectEngineToken('<body></body>', 'abc').startsWith('<script>'),
-    true,
-    'an index without head still gets it',
-  )
-  const literal = JSON.stringify(token).replace(/</g, '\\u003c')
-  assert.equal(injected.includes(literal), true)
-}
-
-{
-  const previous = globalThis[MEETING_AUTH_GLOBAL]
-  const injected = injectEngineToken('<head></head>', 'browser-capability')
-  const script = injected.match(/<script>([\s\S]*?)<\/script>/)?.[1]
-  assert.ok(script)
-  new Function(script)()
   const calls = []
-  try {
-    const api = createEngineApi({
-      port: 43210,
-      fetchImpl: async (url, init) => {
-        calls.push({ url, init })
-        return new Response(JSON.stringify({ ok: true }), { status: 200 })
-      },
-    })
-    await api.getJson('/state')
-    await api.postAction('/settings', { expectedSpeakers: 1 })
-    assert.equal(calls[0].init.headers.authorization, 'Bearer browser-capability')
-    assert.equal(calls[1].init.headers.authorization, 'Bearer browser-capability')
-  } finally {
-    if (previous === undefined) delete globalThis[MEETING_AUTH_GLOBAL]
-    else globalThis[MEETING_AUTH_GLOBAL] = previous
+  let issued = 0
+  let beforeRefresh = true
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), init })
+    if (url === '/dsh-meeting/token') {
+      issued += 1
+      return response(200, { token: `browser-capability-${issued}` })
+    }
+    const authorization = init.headers?.authorization
+    if (beforeRefresh) {
+      beforeRefresh = false
+      return response(401, { error: 'unauthorized' })
+    }
+    if (authorization !== 'Bearer browser-capability-2') return response(401, { error: 'unauthorized' })
+    return response(200, { ok: true })
   }
+  const api = createEngineApi({ port: 43210, fetchImpl })
+  assert.deepEqual(await api.getJson('/state'), { ok: true })
+  assert.equal(calls[0].url, '/dsh-meeting/token', 'the host route is read before the first engine call')
+  assert.equal(calls[1].url, 'http://127.0.0.1:43210/state')
+  assert.equal(calls[1].init.headers.authorization, 'Bearer browser-capability-1')
+  assert.equal(calls[2].url, '/dsh-meeting/token', 'one rejected call refreshes a rotated capability')
+  assert.equal(calls[3].init.headers.authorization, 'Bearer browser-capability-2')
+  assert.equal(issued, 2)
+
+  await api.postAction('/settings', { expectedSpeakers: 1 })
+  const last = calls.at(-1)
+  assert.equal(last.init.headers.authorization, 'Bearer browser-capability-2')
+  assert.equal(last.init.headers['content-type'], 'application/json')
 }
 
 {
@@ -70,4 +64,4 @@ import { MEETING_AUTH_GLOBAL } from '../lib/contracts.js'
   }
 }
 
-console.log('auth contract: browser injection and authenticated host requests passed')
+console.log('auth contract: host capability route, rotation refresh and authenticated requests passed')

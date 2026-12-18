@@ -19,7 +19,6 @@ import { registerTools } from './host/tools.js'
 import { createTranslateLoop } from './host/translate-loop.js'
 import { resolveMeetingPaths } from './lib/paths.js'
 import { migrateLegacyData } from './host/data-migration.js'
-import { injectEngineToken } from './host/browser-auth.js'
 
 export const name = 'dsh-meeting-plugin'
 export const inject = ['tools', 'llm', 'webServer']
@@ -127,7 +126,31 @@ export function apply(ctx) {
   // Registration order matches the order the loops start in: engine first, then the
   // live stream, the model catalogue, the manual pass and finally minutes.
   engine.start()
-  ctx.effect(() => ctx.webServer.tapIndex(html => injectEngineToken(html, token)), 'meeting: engine capability')
+  // The page may already be loaded before this plugin activates, so an index
+  // transform cannot deliver its capability. Serve it from an authenticated
+  // same-origin DSH route instead; the browser fetches it lazily (and refreshes
+  // it once on 401), including after a plugin reload rotates the value.
+  ctx.effect(
+    () =>
+      ctx.webServer.register({
+        kind: 'exact',
+        path: '/dsh-meeting/token',
+        auth: 'required',
+        handler(req, res) {
+          if (req.method !== 'GET' && req.method !== 'HEAD') {
+            res.writeHead(405, { allow: 'GET, HEAD', 'content-type': 'application/json; charset=utf-8' })
+            return res.end(JSON.stringify({ error: 'method-not-allowed' }))
+          }
+          res.writeHead(200, {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          })
+          return res.end(JSON.stringify({ token }))
+        },
+      }),
+    'meeting: engine capability',
+  )
   ctx.effect(
     () => () => {
       lifecycle.disposed = true

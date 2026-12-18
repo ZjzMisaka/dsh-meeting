@@ -2,7 +2,6 @@
   // lib/contracts.js
   var ENGINE_HOST = '127.0.0.1'
   var DEFAULT_ENGINE_PORT = 41871
-  var MEETING_AUTH_GLOBAL = '__DSH_MEETING_AUTH_TOKEN__'
   var TRACK_IDS = Object.freeze(['mic', 'remote'])
   var TRACK_FILES = Object.freeze({ mic: 'mic.wav', remote: 'remote.wav' })
   var TRACKS_FILE = 'tracks.json'
@@ -58,20 +57,50 @@
   })
 
   // src/client/api.js
-  function createEngineApi({
-    port = DEFAULT_ENGINE_PORT,
-    token = globalThis[MEETING_AUTH_GLOBAL] ?? '',
-    fetchImpl,
-  } = {}) {
+  var TOKEN_PATH = '/dsh-meeting/token'
+  function createEngineApi({ port = DEFAULT_ENGINE_PORT, token = '', fetchImpl, tokenPath = TOKEN_PATH } = {}) {
     const baseUrl = `http://${ENGINE_HOST}:${port}`
     const request = fetchImpl ?? ((...args) => globalThis.fetch(...args))
-    const authorization = token ? { authorization: `Bearer ${token}` } : {}
+    let capability = typeof token === 'string' ? token : ''
+    let tokenPending = null
+    const getToken = async (force = false) => {
+      if (!force && capability) return capability
+      if (tokenPending) return tokenPending
+      tokenPending = (async () => {
+        try {
+          const response = await request(tokenPath, { cache: 'no-store', credentials: 'same-origin' })
+          if (!response.ok) return ''
+          const payload = await response.json()
+          const next = typeof payload?.token === 'string' ? payload.token : ''
+          if (next) capability = next
+          return next
+        } catch {
+          return ''
+        }
+      })()
+      try {
+        return await tokenPending
+      } finally {
+        tokenPending = null
+      }
+    }
+    const engineRequest = async (path, init = {}, retried = false) => {
+      const auth = await getToken()
+      const response = await request(`${baseUrl}${path}`, {
+        ...init,
+        headers: {
+          ...(auth ? { authorization: `Bearer ${auth}` } : {}),
+          ...(init.headers ?? {}),
+        },
+      })
+      if (response.status !== 401 || retried) return response
+      capability = ''
+      if (!(await getToken(true))) return response
+      return engineRequest(path, init, true)
+    }
     const getJson = async path => {
       try {
-        const response = await request(`${baseUrl}${path}`, {
-          cache: 'no-store',
-          headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        })
+        const response = await engineRequest(path, { cache: 'no-store' })
         if (!response.ok) return null
         return await response.json()
       } catch {
@@ -80,9 +109,9 @@
     }
     const postAction = async (path, body) => {
       try {
-        const response = await request(`${baseUrl}${path}`, {
+        const response = await engineRequest(path, {
           method: 'POST',
-          headers: { ...authorization, 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body === void 0 ? {} : body),
         })
         if (!response.ok) return null
@@ -93,9 +122,9 @@
     }
     const postJson = async (path, body) => {
       try {
-        const response = await request(`${baseUrl}${path}`, {
+        const response = await engineRequest(path, {
           method: 'POST',
-          headers: { ...authorization, 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body === void 0 ? {} : body),
         })
         const payload = await response.json().catch(() => ({}))
@@ -106,17 +135,14 @@
     }
     const postControl = async path => {
       try {
-        const response = await request(`${baseUrl}${path}`, {
-          method: 'POST',
-          headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        })
+        const response = await engineRequest(path, { method: 'POST' })
         const payload = await response.json().catch(() => ({}))
         return { ok: response.ok, status: response.status, data: payload }
       } catch (error) {
         return { ok: false, status: 0, data: { error: String((error && error.message) || error) } }
       }
     }
-    return { baseUrl, getJson, postAction, postJson, postControl }
+    return { baseUrl, getJson, postAction, postJson, postControl, request: engineRequest, getToken }
   }
 
   // src/client/format.js
@@ -1482,12 +1508,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
       const PORT = DEFAULT_ENGINE_PORT
       const HTTP_ORIGIN = `http://${ENGINE_HOST}:${PORT}`
       const WS_ORIGIN = `ws://${ENGINE_HOST}:${PORT}`
-      const AUTH_TOKEN = globalThis[MEETING_AUTH_GLOBAL] ?? ''
-      const wsToken = () => (AUTH_TOKEN ? `${AUTH_TOKEN}` : '')
-      const authHeaders = (headers = {}) => ({
-        ...(AUTH_TOKEN ? { authorization: `Bearer ${AUTH_TOKEN}` } : {}),
-        ...headers,
-      })
       const NS = 'meeting'
       const buttonStyle = {
         height: 28,
@@ -1528,7 +1548,14 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         TRANSLATION_COLOR,
       })
       const memo = component => (React.memo ? React.memo(component) : component)
-      const { getJson, postAction, postJson, postControl } = createEngineApi()
+      const {
+        getJson,
+        postAction,
+        postJson,
+        postControl,
+        request: engineRequest,
+        getToken: getEngineToken,
+      } = createEngineApi()
       function useNoticeLifecycle(entries, onScreenId) {
         const [hidden, setHidden] = React.useState({})
         const [, tick] = React.useState(0)
@@ -1592,6 +1619,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         refreshTimer: null,
         reconnectTimer: null,
         socket: null,
+        session: 0,
         snapshot: '',
         fullDir: null,
         fullCaptions: [],
@@ -1614,9 +1642,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         if (engineStore.inFlight) return
         engineStore.inFlight = true
         try {
-          const response = await fetch(`${HTTP_ORIGIN}/state`, {
+          const response = await engineRequest('/state', {
             cache: 'no-store',
-            headers: authHeaders(),
             // A hung request must not latch `inFlight` forever and stop the poll.
             signal: AbortSignal.timeout(4e3),
           })
@@ -1644,9 +1671,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const id = String(value.dir).split(/[\\/]/).pop()
             try {
               const detail = await (
-                await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+                await engineRequest(`/meetings/${encodeURIComponent(id)}`, {
                   cache: 'no-store',
-                  headers: authHeaders(),
                 })
               ).json()
               if (Array.isArray(detail.captions)) {
@@ -1683,47 +1709,60 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         if (engineStore.closed) return
         const SocketImpl = globalThis.WebSocket
         if (!SocketImpl) return
-        let socket
-        try {
-          socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(wsToken())}`)
-        } catch {
-          engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
-          return
-        }
-        engineStore.socket = socket
-        socket.addEventListener('message', event => {
-          try {
-            const message = JSON.parse(String(event.data))
-            if (
-              message &&
-              (message.type === 'caption' ||
-                message.type === 'status' ||
-                message.type === 'translations' ||
-                message.type === 'ai' ||
-                message.type === 'minutes' ||
-                message.type === 'speakers' ||
-                message.type === 'voiceprints' ||
-                message.type === 'diarization' ||
-                message.type === 'retranslate')
-            ) {
-              engineRefreshSoon()
+        const session = engineStore.session
+        void getEngineToken()
+          .then(token => {
+            if (engineStore.closed || engineStore.session !== session) return
+            let socket
+            try {
+              socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(token)}`)
+            } catch {
+              engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
+              return
             }
-          } catch {}
-        })
-        socket.addEventListener('error', () => {
-          try {
-            socket.close()
-          } catch {}
-        })
-        socket.addEventListener('close', () => {
-          if (engineStore.socket === socket) engineStore.socket = null
-          if (!engineStore.closed) engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
-        })
+            engineStore.socket = socket
+            socket.addEventListener('message', event => {
+              try {
+                const message = JSON.parse(String(event.data))
+                if (
+                  message &&
+                  (message.type === 'caption' ||
+                    message.type === 'status' ||
+                    message.type === 'translations' ||
+                    message.type === 'ai' ||
+                    message.type === 'minutes' ||
+                    message.type === 'speakers' ||
+                    message.type === 'voiceprints' ||
+                    message.type === 'diarization' ||
+                    message.type === 'retranslate')
+                ) {
+                  engineRefreshSoon()
+                }
+              } catch {}
+            })
+            socket.addEventListener('error', () => {
+              try {
+                socket.close()
+              } catch {}
+            })
+            socket.addEventListener('close', () => {
+              if (engineStore.socket === socket) engineStore.socket = null
+              if (!engineStore.closed && engineStore.session === session) {
+                engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
+              }
+            })
+          })
+          .catch(() => {
+            if (!engineStore.closed && engineStore.session === session) {
+              engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
+            }
+          })
       }
       const engineStart = () => {
         if (engineStore.started) return
         engineStore.started = true
         engineStore.closed = false
+        engineStore.session += 1
         void engineFetch()
         engineStore.timer = setInterval(() => void engineFetch(), 5e3)
         engineConnect()
@@ -1731,6 +1770,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
       const engineStop = () => {
         engineStore.started = false
         engineStore.closed = true
+        engineStore.session += 1
         if (engineStore.timer) clearInterval(engineStore.timer)
         engineStore.timer = null
         if (engineStore.refreshTimer) clearTimeout(engineStore.refreshTimer)
@@ -1878,13 +1918,13 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             flush()
             if (lost) reportDrop()
           }
-          const connect = () => {
+          const connect = async () => {
+            if (disposed) return
+            const token = await getEngineToken()
             if (disposed) return
             const trackQuery = tracked ? `?tracks=${channels === 2 ? 'mic,remote' : 'mic'}` : ''
             const separator = trackQuery ? '&' : '?'
-            const ws = new WebSocket(
-              `${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(wsToken())}`,
-            )
+            const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(token)}`)
             socket = ws
             ws.onopen = () => flush()
             ws.onerror = () => {
@@ -1896,7 +1936,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               if (socket === ws) socket = null
               if (disposed) return
               reconnects += 1
-              reconnectTimer = setTimeout(connect, 1500)
+              reconnectTimer = setTimeout(() => void connect(), 1500)
             }
           }
           const startFallback = async () => {
@@ -1914,7 +1954,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const source = audio.createMediaStreamSource(stream)
             tracked = Boolean(audio.audioWorklet)
             channels = tracked && remotePort ? 2 : 1
-            connect()
+            void connect()
             const micResampler = audio.sampleRate === 16e3 ? null : createResampler(audio.sampleRate)
             const remoteResampler = audio.sampleRate === 16e3 ? null : createResampler(audio.sampleRate)
             const remoteUpsampler = audio.sampleRate === 16e3 ? null : createResampler(16e3, audio.sampleRate)
@@ -3783,9 +3823,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           remoteStatusLine = h('div', { style: { fontSize: 11, color, marginLeft: 22, marginTop: 4 } }, text)
         }
         const retryRemoteAudio = () => {
-          void fetch(`${HTTP_ORIGIN}/system-audio/retry`, {
+          void engineRequest('/system-audio/retry', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: '{}',
           }).catch(() => {})
         }
@@ -4096,9 +4136,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const patchSettings = async patch => {
           setSettings(previous => ({ ...previous, ...patch }))
           try {
-            const response = await fetch(`${HTTP_ORIGIN}/settings`, {
+            const response = await engineRequest('/settings', {
               method: 'POST',
-              headers: authHeaders({ 'content-type': 'application/json' }),
+              headers: { 'content-type': 'application/json' },
               body: JSON.stringify(patch),
             })
             setSettings(await response.json())
@@ -4122,9 +4162,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const loadMeeting = React.useCallback(
           async (id, options = {}) => {
             try {
-              const response = await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+              const response = await engineRequest(`/meetings/${encodeURIComponent(id)}`, {
                 cache: 'no-store',
-                headers: authHeaders(),
               })
               if (!response.ok) return null
               const value = await response.json()
@@ -4227,9 +4266,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           clearNotice('minutesHint')
           setPending({ at, before, seen: false })
           try {
-            const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
+            const response = await engineRequest('/minutes/generate', {
               method: 'POST',
-              headers: authHeaders({ 'content-type': 'application/json' }),
+              headers: { 'content-type': 'application/json' },
               body: JSON.stringify(viewing ? { id: viewing.id } : {}),
             })
             if (response.status === 409) {
@@ -4404,9 +4443,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           clearNotice('speakerNotice')
           const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
           try {
-            const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
+            const response = await engineRequest('/diarize', {
               method: 'POST',
-              headers: authHeaders({ 'content-type': 'application/json' }),
+              headers: { 'content-type': 'application/json' },
               body: JSON.stringify(viewing ? { id: viewing.id } : {}),
             })
             if (!response.ok) {
@@ -4567,7 +4606,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           return () => clearTimeout(id)
         }, [refinePendingAt, refinePendingId, t, pushNotice])
         const retryTranslations = () => {
-          void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST', headers: authHeaders() })
+          void engineRequest('/translate/retry', { method: 'POST' })
             .then(() => engineRefreshSoon())
             .catch(() => {})
         }
@@ -4597,9 +4636,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         }
         const cancelRetranslate = () => {
           const jobId = state.retranslate?.jobId
-          void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, {
+          void engineRequest('/translate/retranslate/cancel', {
             method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json' }),
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify(jobId ? { jobId } : {}),
           })
             .then(() => engineRefreshSoon())
@@ -4691,7 +4730,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           setPlayingId(null)
         }
         const playCaption = React.useCallback(
-          caption => {
+          async caption => {
             if (playingId === caption.id) {
               stopPlayback()
               return
@@ -4699,10 +4738,11 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const id = clipMeetingId()
             if (!id) return
             stopPlayback()
+            const token = await getEngineToken()
             const url =
               `${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}/clip?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}` +
               (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '') +
-              `&token=${encodeURIComponent(AUTH_TOKEN)}`
+              `&token=${encodeURIComponent(token)}`
             const audio = new Audio(url)
             audioRef.current = audio
             audio.onended = () => {
@@ -4809,9 +4849,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             return
           }
           try {
-            const response = await fetch(`${HTTP_ORIGIN}/models/download`, {
+            const response = await engineRequest('/models/download', {
               method: 'POST',
-              headers: authHeaders({ 'content-type': 'application/json' }),
+              headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ [part]: true }),
             })
             if (!response.ok) setDownloadNote(`HTTP ${response.status}`)
