@@ -81,6 +81,12 @@ try {
   check('GET /state refuses a request without the capability', anonymousState.status === 401)
   const anonymousStop = await request('/stop', { anonymous: true })
   check('GET /stop refuses a request without the capability', anonymousStop.status === 401)
+  const startWithBearer = await request('/start', { method: 'POST' })
+  check(
+    'POST /start accepts the bearer capability instead of demanding a query token',
+    startWithBearer.status === 400 && JSON.parse(startWithBearer.body).error === 'models-missing',
+    `status=${startWithBearer.status} body=${startWithBearer.body}`,
+  )
 
   const state = await request('/state')
   check('GET /state answers 200', state.status === 200, `status=${state.status}`)

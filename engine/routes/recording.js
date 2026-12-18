@@ -132,10 +132,13 @@ export const recordingRoutes = [
   },
 ]
 
-/** `/start` and `/stop` share the token gate and the response shape. */
+/**
+ * `/start` and `/stop` share their response shape. The capability is checked
+ * once for every route in server.js; checking a query parameter again here would
+ * reject the browser's Authorization header and break recording with bad-token.
+ */
 function startOrStop(ctx, req, res, params, url) {
   const { state } = ctx
-  if (ctx.token && url.searchParams.get('token') !== ctx.token) return sendJson(req, res, 403, { error: 'bad-token' })
   if (url.pathname === '/start') {
     if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'refining' })
     if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'diarizing' })
