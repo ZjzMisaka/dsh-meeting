@@ -661,6 +661,31 @@ try {
   recutButton = buttons(tree).find(item => item.props?.key === 'recut')
   assert.equal(typeof recutButton.props.onClick, 'function', 'the re-cut button unlocks after the answer')
 
+  // A successful re-cut may report that some original AI edits could not be
+  // projected; the status strip explains that the original still has them.
+  heldRecut = {
+    promise: Promise.resolve(),
+    payload: {
+      available: true,
+      ok: true,
+      id: recutId,
+      captions: 1,
+      seconds: 1,
+      aiCorrections: { source: 2, carried: 1, missed: 1 },
+    },
+  }
+  tree = render()
+  await settle()
+  tree = render()
+  recutButton = buttons(tree).find(item => item.props?.key === 'recut')
+  recutButton.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('recutAiMissed'), 'partially carried AI corrections are reported')
+  heldRecut = null
+
   console.log('client render: all assertions passed')
 } catch (error) {
   failure = error

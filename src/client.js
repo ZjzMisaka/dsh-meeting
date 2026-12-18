@@ -3392,6 +3392,10 @@ window.__ModuleLoader__.load({
           // The page jumps to the new meeting, so the success note is not scoped to
           // the original or it would be filtered out before it could be read.
           pushNotice(eventNotice('recutNote', t('recutDone', { id: payload.id }), 'success'))
+          const ai = payload.aiCorrections
+          if (ai && Number(ai.missed) > 0) {
+            pushNotice(eventNotice('recutAiMissed', t('recutAiMissed', { n: ai.missed }), 'info', { ttl: 20000 }))
+          }
           void loadHistory()
           // Show the result rather than leaving the user to find it in history.
           void loadMeeting(payload.id)

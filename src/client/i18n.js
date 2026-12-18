@@ -98,6 +98,7 @@ export const DICT = {
     recutCreate: '生成精切',
     recutting: '精切中…',
     recutDone: '已生成精切版 {id}',
+    recutAiMissed: '有 {n} 条原版 AI 校正未在精切版中自动重新应用（精切原文可能已正确，或文字未能对齐）；原版仍保留。',
     recutFailed: '精切失败',
     recutNoModel: '未安装分段模型，无法精切',
     recutNoEngine: '精切所需组件未就绪，请在设置里下载',
@@ -350,6 +351,8 @@ export const DICT = {
     recutCreate: 'Generate re-cut',
     recutting: 'Re-cutting…',
     recutDone: 're-cut version {id} created',
+    recutAiMissed:
+      '{n} original AI corrections were not reapplied in the re-cut (its fresh raw text may already be correct, or the wording did not line up). The original keeps them.',
     recutFailed: 'Re-cut failed',
     recutNoModel: 'segmentation model missing',
     recutNoEngine: 'the re-cut component is not ready; download it in Settings',
@@ -611,6 +614,8 @@ export const DICT = {
     recutCreate: '再分割を生成',
     recutting: '再分割中…',
     recutDone: '再分割版 {id} を作成しました',
+    recutAiMissed:
+      '{n} 件の元版 AI 補正は再分割版に自動適用されませんでした（新しい原文がすでに正しいか、文字列が対応しなかったため）。元版には保持されています。',
     recutFailed: '再分割に失敗しました',
     recutNoModel: 'セグメンテーションモデルがありません',
     recutNoEngine: '再分割に必要なコンポーネントが未準備です。設定からダウンロードしてください',

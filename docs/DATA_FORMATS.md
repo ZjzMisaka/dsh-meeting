@@ -25,7 +25,7 @@ Each meeting is a local-time directory id, `YYYYMMDD-HHMMSS`, under the configur
 
 Do not rename these files in a cleanup. Add a new format plus a reader fallback, and keep compatibility fixtures in tests.
 
-AI corrections are interpretation metadata, not a replacement of the transcript: `transcript.jsonl` and `transcript.final.jsonl` still keep the original recognised `text`. Later translation requests use the accepted revised text when present. When a meeting is read, `ai-corrections.json` adds `ai: {text, diff, changed, model, signature, at}` and `aiRevision` to the in-memory caption. Older meetings without this file behave exactly as before.
+AI corrections are interpretation metadata, not a replacement of the transcript: `transcript.jsonl` and `transcript.final.jsonl` still keep the original recognised `text`. Later translation requests use the accepted revised text when present. When a meeting is read, `ai-corrections.json` adds `ai: {text, diff, changed, model, signature, at}` and `aiRevision` to the in-memory caption. A carried entry may add `carriedFrom: [old caption ids]`, recording which original corrections contributed to its projected text. Older meetings without this file behave exactly as before.
 
 Minutes generation and its independent verification receive both versions under the same caption id. A citation's `quote` must still be an exact substring of raw `text`; an optional `correctedQuote` must be an exact substring of that caption's AI-corrected text. Evidence also records `correctedText` when a correction exists. The verifier returns a `correction` assessment (`unchanged`, `reasonable`, `unclear` or `distorts`) alongside its support verdict. Safe claims may use corrected wording, while a suspicious or materially meaning-changing correction cannot be marked verified. Audit schema 2 adds `correctionsDigest`, which invalidates the audit when the corrected evidence changes. Schema 3 adds per-claim `references` (real captions cited by the draft or supporting verdict, kept so unverified claims can still link back for listening) and renders pending annotations inline rather than in a separate section; claim-level `speakerKey` is derived from verified evidence only. Captions without speaker labels therefore yield no attribution instead of blocking the claim. Schemas 1 and 2 remain readable and keep checking their original transcript digest.
 
@@ -40,7 +40,7 @@ The key helpers in `src/client/speakers.js` are deliberately mirrored by engine 
 
 ## Re-cuts
 
-A re-cut reuses the original recording and writes independent transcript, metadata, speaker, translation and minutes files under `recut/`. The directory is replaced only after a successful pass. Routes address it with the composite id `<meeting-id>/recut`.
+A re-cut reuses the original recording and writes independent transcript, metadata, speaker, translation and minutes files under `recut/`. It projects the original's live AI correction edits onto aligned new captions and writes those to `recut/ai-corrections.json`; unmatched corrections stay only on the original. The directory is replaced only after a successful pass. Routes address it with the composite id `<meeting-id>/recut`.
 
 ## Settings
 

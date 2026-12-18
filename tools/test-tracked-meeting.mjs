@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -330,6 +330,22 @@ try {
   // Re-cut a tracked meeting when the optional segmentation model and runtime
   // are available: each source is segmented and transcribed on its own again.
   if (existsSync(join(MODELS, 'segmentation', 'model.onnx')) && existsSync(join(data, 'ort'))) {
+    // Give every original line a live AI revision. The re-cut transcript is
+    // retranscribed with fresh ids, but applied text edits must follow their
+    // matching words into the re-cut without changing its raw recognition.
+    const preRecut = await detail()
+    const marker = '〔已校正〕'
+    const corrections = {}
+    for (const caption of preRecut.captions) {
+      if (!caption.text) continue
+      corrections[caption.id] = {
+        text: caption.text + marker,
+        model: 'test-correction-model',
+        signature: 'test-signature',
+        at: Date.now(),
+      }
+    }
+    writeFileSync(join(dir, 'ai-corrections.json'), JSON.stringify({ version: 1, corrections }, null, 2))
     response = await fetch(`${BASE}/recut`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -339,11 +355,21 @@ try {
     assert.equal(response.status, 200, JSON.stringify(recut))
     assert.equal(recut.ok, true, JSON.stringify(recut))
     assert.equal(recut.id, `${id}/recut`)
+    assert.equal(recut.aiCorrections.source, Object.keys(corrections).length)
+    assert.ok(recut.aiCorrections.carried >= 1, 'at least one aligned AI edit follows its words into the re-cut')
     const cut = await (await fetch(`${BASE}/meetings/${encodeURIComponent(`${id}/recut`)}`)).json()
     assert.deepEqual(cut.tracks, ['mic', 'remote'])
     assert(cut.captions.length > 0)
     assert(new Set(cut.captions.map(c => c.source)).has('mic'))
     assert(new Set(cut.captions.map(c => c.source)).has('remote'))
+    assert(
+      cut.captions.some(caption => caption.ai?.text?.includes(marker)),
+      'the re-cut page receives the carried AI revision',
+    )
+    assert(
+      cut.captions.every(caption => !caption.text.includes(marker)),
+      'carried corrections stay display metadata and never overwrite raw re-cut text',
+    )
     const cutClip = await fetch(`${BASE}/meetings/${encodeURIComponent(`${id}/recut`)}/clip?t0=0&t1=1&source=remote`)
     assert.equal(cutClip.status, 200, 'a re-cut clip reads the original remote track')
   }

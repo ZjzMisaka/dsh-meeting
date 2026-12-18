@@ -10,9 +10,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { carryAiCorrections } from './lib/ai-carry.js'
 import { hostModulesDir } from './lib/deps.js'
 import { segmentationAvailable } from './lib/recut.js'
-import { MEETING_FILES, meetingIdOf, meetingTracks } from './meeting-files.js'
+import { MEETING_FILES, meetingIdOf, meetingTracks, readMeetingCaptions } from './meeting-files.js'
 import { lockedMeetingLanguage } from './settings-store.js'
 
 /**
@@ -94,11 +95,14 @@ export function createRecut(runtime) {
    *
    * The recording is reused from the original in place; the re-cut's transcript,
    * meta, speakers, translations and minutes live under `recut/` and stay
-   * independent of the original's. A second run replaces that directory only
-   * after the new transcript is complete, so a failed run leaves the old one.
+   * independent of the original's. Live AI revisions are the exception: their
+   * token edits are carried onto aligned new captions before the directory is
+   * swapped in. A second run replaces that directory only after the new
+   * transcript is complete, so a failed run leaves the old one.
    *
    * @param {string} dir the original meeting directory
-   * @returns {Promise<{id: string, captions: number, seconds: number}>}
+   * @returns {Promise<{id: string, captions: number, seconds: number,
+   *                    aiCorrections: {source: number, carried: number, missed: number}}>}
    */
   service.run = async dir => {
     const { state } = runtime
@@ -151,6 +155,7 @@ export function createRecut(runtime) {
         onProgress: report,
       })
 
+      const sourceCaptions = readMeetingCaptions(dir)
       rmSync(tmpDir, { recursive: true, force: true })
       mkdirSync(tmpDir, { recursive: true })
       writeFileSync(
@@ -172,15 +177,24 @@ export function createRecut(runtime) {
           2,
         ) + '\n',
       )
+      const aiCorrections = carryAiCorrections({
+        sourceDir: dir,
+        targetDir: tmpDir,
+        sourceCaptions,
+        targetCaptions: captions,
+      })
       // Replace the previous re-cut only now that the new one is complete.
       rmSync(outDir, { recursive: true, force: true })
       renameSync(tmpDir, outDir)
 
       const seconds = Math.round((Date.now() - started) / 1000)
       console.log(
-        `[engine] re-cut ${sourceId} -> ${outId}: ${regionCount} regions, ${pointCount} change points, ${captions.length} captions, ${seconds}s`,
+        `[engine] re-cut ${sourceId} -> ${outId}: ${regionCount} regions, ${pointCount} change points, ${captions.length} captions, ${seconds}s` +
+          (aiCorrections.carried > 0
+            ? `, ${aiCorrections.carried}/${aiCorrections.source} AI corrections carried`
+            : ''),
       )
-      return { id: outId, captions: captions.length, seconds }
+      return { id: outId, captions: captions.length, seconds, aiCorrections }
     } catch (error) {
       rmSync(tmpDir, { recursive: true, force: true })
       throw error
