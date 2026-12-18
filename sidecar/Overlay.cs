@@ -30,6 +30,15 @@ public class Caption
     public string translation { get; set; }
     public Dictionary<string, string> translations { get; set; }
     public AiCorrection ai { get; set; }
+    public VoiceMatch voiceMatch { get; set; }
+}
+
+public class VoiceMatch
+{
+    public string profileId { get; set; }
+    public string name { get; set; }
+    public double score { get; set; }
+    public double margin { get; set; }
 }
 
 public class AiCorrection
@@ -49,9 +58,12 @@ public class DiffSpan
 public class WsMessage
 {
     public string type { get; set; }
+    public string kind { get; set; }
     public Caption caption { get; set; }
     public List<TranslationItem> items { get; set; }
     public string status { get; set; }
+    public string captionId { get; set; }
+    public VoiceMatch match { get; set; }
 }
 
 public class TranslationItem
@@ -128,6 +140,7 @@ public class OverlayWindow : Window
     }
     private static readonly Brush DeletedBrush = CreateFrozenBrush(0xF8, 0x71, 0x71);
     private static readonly Brush InsertedBrush = CreateFrozenBrush(0x86, 0xEF, 0xAC);
+    private static readonly Brush SpeakerBrush = CreateFrozenBrush(0x9A, 0xD1, 0xFF);
 
     public OverlayWindow(int port, string token, double scale, bool drag, int lines)
     {
@@ -267,6 +280,18 @@ public class OverlayWindow : Window
     {
         block.Inlines.Clear();
         if (caption == null) return;
+        string speaker = caption.voiceMatch == null ? "" : (caption.voiceMatch.name ?? "").Trim();
+        if (!string.IsNullOrEmpty(speaker))
+        {
+            var tag = new Run("[" + speaker.Replace("\r", " ").Replace("\n", " ") + "] ")
+            {
+                Foreground = SpeakerBrush,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = block.FontSize * 0.78
+            };
+            block.Inlines.Add(tag);
+        }
+        bool hasAiText = false;
         var ai = caption.ai;
         if (ai != null && ai.diff != null && ai.diff.Count > 0)
         {
@@ -285,10 +310,11 @@ public class OverlayWindow : Window
                     run.FontWeight = FontWeights.SemiBold;
                 }
                 block.Inlines.Add(run);
+                hasAiText = true;
             }
-            if (block.Inlines.Count > 0) return;
+            if (hasAiText) return;
         }
-        block.Text = caption.text ?? "";
+        block.Inlines.Add(new Run(caption.text ?? ""));
     }
 
     private void RenderShown()
@@ -377,11 +403,31 @@ public class OverlayWindow : Window
             var items = message.items;
             Dispatcher.BeginInvoke(new Action(() => ApplyAiUpdates(items)));
         }
+        else if (message.type == "voiceprints" && message.kind == "match" && message.match != null && message.captionId != null)
+        {
+            string captionId = message.captionId;
+            VoiceMatch match = message.match;
+            Dispatcher.BeginInvoke(new Action(() => ApplyVoiceMatch(captionId, match)));
+        }
         else if (message.type == "status")
         {
             string status = message.status;
             Dispatcher.BeginInvoke(new Action(() => ApplyStatus(status)));
         }
+    }
+
+    /// <summary>Update a visible caption when its asynchronous voiceprint match arrives.</summary>
+    private void ApplyVoiceMatch(string captionId, VoiceMatch match)
+    {
+        lastMessage = DateTime.UtcNow;
+        bool changed = false;
+        for (int i = 0; i < lines; i++)
+        {
+            if (shown[i] == null || shown[i].id != captionId) continue;
+            shown[i].voiceMatch = match;
+            changed = true;
+        }
+        if (changed) RenderShown();
     }
 
     /// <summary>Track whether a meeting is recording so pauses do not wipe the band.</summary>
@@ -460,7 +506,11 @@ public class OverlayWindow : Window
             if (response.rev > lastRev) lastRev = response.rev;
             return;
         }
-        foreach (var caption in response.captions) ApplyCaption(caption);
+        foreach (var caption in response.captions)
+        {
+            ApplyCaption(caption);
+            if (caption.voiceMatch != null) ApplyVoiceMatch(caption.id, caption.voiceMatch);
+        }
         if (response.updated != null)
         {
             foreach (var update in response.updated)

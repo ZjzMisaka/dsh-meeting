@@ -33,6 +33,23 @@ final class AICorrection {
     }
 }
 
+struct VoiceMatch {
+    let profileId: String
+    let name: String
+    let score: Double
+    let margin: Double
+
+    init?(json: Any) {
+        guard let object = json as? [String: Any], let name = object["name"] as? String else { return nil }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return nil }
+        self.profileId = object["profileId"] as? String ?? ""
+        self.name = clean
+        self.score = (object["score"] as? NSNumber)?.doubleValue ?? 0
+        self.margin = (object["margin"] as? NSNumber)?.doubleValue ?? 0
+    }
+}
+
 final class Caption {
     var seq: Int
     var id: String
@@ -40,14 +57,24 @@ final class Caption {
     var translations: [String: String]?
     var translation: String?
     var ai: AICorrection?
+    var voiceMatch: VoiceMatch?
 
-    init(seq: Int, id: String, text: String, translations: [String: String]?, translation: String?, ai: AICorrection?) {
+    init(
+        seq: Int,
+        id: String,
+        text: String,
+        translations: [String: String]?,
+        translation: String?,
+        ai: AICorrection?,
+        voiceMatch: VoiceMatch?
+    ) {
         self.seq = seq
         self.id = id
         self.text = text
         self.translations = translations
         self.translation = translation
         self.ai = ai
+        self.voiceMatch = voiceMatch
     }
 
     convenience init?(json: Any) {
@@ -58,7 +85,16 @@ final class Caption {
         let translations = (object["translations"] as? [String: Any])?.compactMapValues { $0 as? String }
         let translation = object["translation"] as? String
         let ai = (object["ai"] as? [String: Any]).flatMap { AICorrection(json: $0) }
-        self.init(seq: seq, id: id, text: text, translations: translations, translation: translation, ai: ai)
+        let voiceMatch = (object["voiceMatch"] as? [String: Any]).flatMap { VoiceMatch(json: $0) }
+        self.init(
+            seq: seq,
+            id: id,
+            text: text,
+            translations: translations,
+            translation: translation,
+            ai: ai,
+            voiceMatch: voiceMatch
+        )
     }
 }
 
@@ -178,40 +214,67 @@ final class OverlayView: NSView {
         )
     }
 
+    /// Add a compact provisional speaker tag before the caption body.
+    private func appendSpeakerTag(
+        _ result: NSMutableAttributedString,
+        caption: Caption,
+        font: NSFont,
+        shadow: NSShadow
+    ) {
+        guard let raw = caption.voiceMatch?.name else { return }
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .newlines).joined(separator: " ")
+        if name.isEmpty { return }
+        let tagFont = NSFont.systemFont(ofSize: font.pointSize * 0.78, weight: .semibold)
+        let color = NSColor(srgbRed: 0x9A / 255.0, green: 0xD1 / 255.0, blue: 0xFF / 255.0, alpha: 1)
+        result.append(
+            NSAttributedString(
+                string: "[\(name)] ",
+                attributes: [.font: tagFont, .foregroundColor: color, .shadow: shadow]
+            )
+        )
+    }
+
     /// Raw plus AI revision as coloured runs; deletions are red and struck through,
-    /// insertions are green and semibold. Plain captions take the original path.
+    /// insertions are green and semibold. A provisional voiceprint name is a small
+    /// blue tag before either body.
     private func makeCaptionAttributed(
         _ caption: Caption?,
         font: NSFont,
         color: NSColor,
         shadow: NSShadow
     ) -> NSAttributedString {
-        guard let caption, let ai = caption.ai, !ai.diff.isEmpty else {
-            return makeAttributed(caption?.text ?? "", font: font, color: color, shadow: shadow)
-        }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        paragraph.alignment = .left
+        guard let caption else { return makeAttributed("", font: font, color: color, shadow: shadow) }
         let result = NSMutableAttributedString()
-        let deleted = NSColor(srgbRed: 0xF8 / 255.0, green: 0x71 / 255.0, blue: 0x71 / 255.0, alpha: 1)
-        let inserted = NSColor(srgbRed: 0x86 / 255.0, green: 0xEF / 255.0, blue: 0xAC / 255.0, alpha: 1)
-        for span in ai.diff where !span.text.isEmpty {
-            var attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: color,
-                .shadow: shadow,
-                .paragraphStyle: paragraph,
-            ]
-            if span.op == "del" {
-                attributes[.foregroundColor] = deleted
-                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-            } else if span.op == "ins" {
-                attributes[.foregroundColor] = inserted
-                attributes[.font] = NSFont.boldSystemFont(ofSize: font.pointSize)
+        appendSpeakerTag(result, caption: caption, font: font, shadow: shadow)
+        if let ai = caption.ai, !ai.diff.isEmpty {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byWordWrapping
+            paragraph.alignment = .left
+            let deleted = NSColor(srgbRed: 0xF8 / 255.0, green: 0x71 / 255.0, blue: 0x71 / 255.0, alpha: 1)
+            let inserted = NSColor(srgbRed: 0x86 / 255.0, green: 0xEF / 255.0, blue: 0xAC / 255.0, alpha: 1)
+            var hasDiff = false
+            for span in ai.diff where !span.text.isEmpty {
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: color,
+                    .shadow: shadow,
+                    .paragraphStyle: paragraph,
+                ]
+                if span.op == "del" {
+                    attributes[.foregroundColor] = deleted
+                    attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                } else if span.op == "ins" {
+                    attributes[.foregroundColor] = inserted
+                    attributes[.font] = NSFont.boldSystemFont(ofSize: font.pointSize)
+                }
+                result.append(NSAttributedString(string: span.text, attributes: attributes))
+                hasDiff = true
             }
-            result.append(NSAttributedString(string: span.text, attributes: attributes))
+            if hasDiff { return result }
         }
-        return result.length > 0 ? result : makeAttributed(caption.text, font: font, color: color, shadow: shadow)
+        result.append(makeAttributed(caption.text, font: font, color: color, shadow: shadow))
+        return result
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -471,6 +534,15 @@ final class OverlayController: NSObject {
             if let items = object["items"] as? [[String: Any]] {
                 applyAiUpdates(items)
             }
+        case "voiceprints":
+            if
+                object["kind"] as? String == "match",
+                let captionId = object["captionId"] as? String,
+                let raw = object["match"],
+                let match = VoiceMatch(json: raw)
+            {
+                applyVoiceMatch(captionId, match)
+            }
         case "status":
             if let status = object["status"] as? String {
                 applyStatus(status)
@@ -538,6 +610,17 @@ final class OverlayController: NSObject {
         publishRows()
     }
 
+    /// Update a visible row when its asynchronous voiceprint match arrives.
+    private func applyVoiceMatch(_ captionId: String, _ match: VoiceMatch) {
+        lastMessage = Date()
+        var changed = false
+        for index in 0..<lines where shown[index]?.id == captionId {
+            shown[index]?.voiceMatch = match
+            changed = true
+        }
+        if changed { publishRows() }
+    }
+
     private func applyResponse(_ response: [String: Any]) {
         guard let captions = response["captions"] as? [Any] else { return }
         lastMessage = Date()
@@ -548,7 +631,10 @@ final class OverlayController: NSObject {
             return
         }
         for raw in captions {
-            if let caption = Caption(json: raw) { applyCaption(caption) }
+            if let caption = Caption(json: raw) {
+                applyCaption(caption)
+                if let match = caption.voiceMatch { applyVoiceMatch(caption.id, match) }
+            }
         }
         if let updated = response["updated"] as? [[String: Any]] {
             for update in updated {
