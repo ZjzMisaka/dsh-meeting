@@ -2074,6 +2074,7 @@ window.__ModuleLoader__.load({
       // a download that would fail (for example Whisper on macOS, or the re-cut on
       // Intel Macs where onnxruntime-node has no darwin/x64 binary).
       const canRecut = !state.support || state.support.recut !== false
+      const canDiarize = !state.support || state.support.recut !== false
       const canWhisper = !state.support || state.support.whisper !== false
       return h(
         React.Fragment,
@@ -2088,15 +2089,17 @@ window.__ModuleLoader__.load({
           offline,
           onDownload,
         }),
-        modelRow({
-          t,
-          modelKey: 'diarization',
-          label: t('modelDiarization'),
-          size: '34 MB',
-          installed: modelInstalled('diarization'),
-          offline,
-          onDownload,
-        }),
+        canDiarize
+          ? modelRow({
+              t,
+              modelKey: 'diarization',
+              label: t('modelDiarization'),
+              size: '34 MB + ONNX Runtime',
+              installed: modelInstalled('diarization'),
+              offline,
+              onDownload,
+            })
+          : null,
         canRecut
           ? modelRow({
               t,

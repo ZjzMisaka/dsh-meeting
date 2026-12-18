@@ -237,8 +237,8 @@
       diarizeDelete: '删除区分',
       diarizeDeleteConfirm: '确认删除区分结果？',
       diarizingProgress: '区分中 {n}%',
-      diarizeRejected: '区分可信度低，已忽略结果。可调整「预计人数」后重试。',
-      diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。可调整预计人数后重试。',
+      diarizeRejected: '区分可信度低，已忽略结果。请检查录音后重试，或手动指定发言人。',
+      diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。请检查录音后重试，或手动指定发言人。',
       diarizeFailed: '区分失败，请重试',
       diarizeNoModel: '未安装说话人模型',
       speakerUnknown: '未确定',
@@ -358,7 +358,7 @@
       reasonDiarizing: '区分说话人进行中',
       reasonRecutting: '精切进行中',
       reasonNoWhisper: '未安装 Whisper 模型（设置中下载）',
-      reasonNoDiarization: '未安装说话人模型（设置中下载）',
+      reasonNoDiarization: '未安装说话人模型或运行库（设置中下载）',
       reasonNoSegmentation: '未安装分段模型（设置中下载）',
       reasonNoCaptions: '还没有字幕',
       reasonGenerating: '纪要生成中',
@@ -487,9 +487,9 @@
       diarizeDeleteConfirm: 'Delete the speaker labels?',
       diarizingProgress: 'Separating {n}%',
       diarizeRejected:
-        'The split was not trustworthy, so nothing was stored. Adjust "Expected speakers" and try again.',
+        'The split was not trustworthy, so nothing was stored. Check the recording and try again, or assign speakers manually.',
       diarizeRejectedTrack:
-        'The {track} split was not trustworthy, so that track’s labels were not stored. Adjust its expected count and try again.',
+        'The {track} split was not trustworthy, so that track’s labels were not stored. Check the recording and try again, or assign speakers manually.',
       diarizeFailed: 'Speaker separation failed; try again',
       diarizeNoModel: 'Speaker model is not installed',
       speakerUnknown: 'Unknown',
@@ -615,7 +615,7 @@
       reasonDiarizing: 'speaker separation is running',
       reasonRecutting: 'a re-cut is running',
       reasonNoWhisper: 'Whisper model is missing (download it in Settings)',
-      reasonNoDiarization: 'speaker model is missing (download it in Settings)',
+      reasonNoDiarization: 'speaker model or runtime is missing (download it in Settings)',
       reasonNoSegmentation: 'segmentation model is missing (download it in Settings)',
       reasonNoCaptions: 'no captions yet',
       reasonGenerating: 'minutes are being generated',
@@ -741,9 +741,10 @@
       diarizeDelete: '話者を削除',
       diarizeDeleteConfirm: '話者の区別を削除しますか？',
       diarizingProgress: '分離中 {n}%',
-      diarizeRejected: '分離の信頼度が低いため保存しませんでした。「想定人数」を調整して再試行してください。',
+      diarizeRejected:
+        '分離の信頼度が低いため保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
       diarizeRejectedTrack:
-        '{track}トラックの分離の信頼度が低いため、その結果を保存しませんでした。想定人数を調整して再試行してください。',
+        '{track}トラックの分離の信頼度が低いため、その結果を保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
       diarizeFailed: '話者分離に失敗しました。再試行してください',
       diarizeNoModel: '話者モデルが未導入です',
       speakerUnknown: '未定',
@@ -868,7 +869,7 @@
       reasonDiarizing: '話者分離中です',
       reasonRecutting: '再分割中です',
       reasonNoWhisper: 'Whisper モデルがありません（設定からダウンロード）',
-      reasonNoDiarization: '話者モデルがありません（設定からダウンロード）',
+      reasonNoDiarization: '話者モデルまたはランタイムがありません（設定からダウンロード）',
       reasonNoSegmentation: 'セグメンテーションモデルがありません（設定からダウンロード）',
       reasonNoCaptions: '字幕はまだありません',
       reasonGenerating: '議事録を生成中です',
@@ -3192,6 +3193,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             : null
         const offline = state.status === 'offline'
         const canRecut = !state.support || state.support.recut !== false
+        const canDiarize = !state.support || state.support.recut !== false
         const canWhisper = !state.support || state.support.whisper !== false
         return h(
           React.Fragment,
@@ -3206,15 +3208,17 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             offline,
             onDownload,
           }),
-          modelRow({
-            t,
-            modelKey: 'diarization',
-            label: t('modelDiarization'),
-            size: '34 MB',
-            installed: modelInstalled('diarization'),
-            offline,
-            onDownload,
-          }),
+          canDiarize
+            ? modelRow({
+                t,
+                modelKey: 'diarization',
+                label: t('modelDiarization'),
+                size: '34 MB + ONNX Runtime',
+                installed: modelInstalled('diarization'),
+                offline,
+                onDownload,
+              })
+            : null,
           canRecut
             ? modelRow({
                 t,

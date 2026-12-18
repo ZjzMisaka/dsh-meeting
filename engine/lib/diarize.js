@@ -15,9 +15,21 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** The speaker-embedding model is the only file this pipeline needs. */
+/**
+ * Models of the accuracy-first pipeline: a pyannote ONNX port of
+ * speaker-diarization-community-1 (segmentation + WeSpeaker ResNet34 + VBx
+ * parameters). The files are kept together so an old CAM++ download cannot
+ * make a half-installed community-1 pipeline look ready.
+ */
+export const PRECISE_DIARIZATION_FILES = Object.freeze({
+  segmentation: 'diarization/community1/segmentation-3.0.onnx',
+  embedding: 'diarization/community1/embedding-resnet34.onnx',
+  plda: 'diarization/community1/plda-params-vbx.json',
+})
+
+/** All model files needed by the accuracy-first speaker pipeline. */
 export function diarizationAvailable(models) {
-  return existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
+  return Object.values(PRECISE_DIARIZATION_FILES).every(file => existsSync(join(models, file)))
 }
 
 export const DIARIZE_DEFAULTS = {

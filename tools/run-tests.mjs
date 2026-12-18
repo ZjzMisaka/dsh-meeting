@@ -45,6 +45,8 @@ const TESTS = [
     args: ({ models }) => [models],
   },
   { name: 'cluster', file: 'test-cluster.js' },
+  { name: 'diarize-align', file: 'test-diarize-align.js' },
+  { name: 'diarize-models', file: 'test-diarize-models.mjs' },
   {
     name: 'timeline',
     file: 'test-timeline.js',

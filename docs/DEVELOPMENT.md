@@ -47,6 +47,8 @@ Test locations/roles:
 | `tools/test-notices.mjs`, `tools/test-resampler.mjs`, `tools/test-remote-mixer.mjs` | extracted client behaviour tested directly |
 | `tools/test-settings-version.mjs`, `tools/test-mic-settings.mjs`, `tools/test-overlay-setting.mjs` | settings migrations/defaults/patches |
 | `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
+| `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |
+| `tools/test-diarize.js` | manual model rehearsal for the accuracy-first pipeline (prints turns and aligned caption labels) |
 | `tools/test-*.mjs` / `tools/test-*.js` | domain, engine, host and protocol checks |
 
 ## Test-driven change pattern

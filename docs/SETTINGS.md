@@ -27,7 +27,7 @@ Stored in `settings.json` in the user data directory (by default `$DSH_HOME/data
 | `minutesLanguage` | `auto` | Language of the minutes: `auto` (meeting language), `zh`, `ja` or `en` |
 | `minutesPrompt` | empty | Extra minutes instructions appended to the prompt; use it for aliases, terms and corrections |
 | `minRms` | `0.002` | Segments quieter than this RMS are dropped (about -54 dBFS; raise for stricter filtering) |
-| `micExpectedSpeakers` | `0` | Expected active speakers on the microphone track; `0` estimates, `1` assigns one speaker group, `2–20` force that count |
+| `micExpectedSpeakers` | `0` | Expected active speakers on the microphone track; `0` estimates automatically, `1` assigns one speaker group, `2–20` is recorded as a requested count for comparison and no longer forces community-1's automatic count |
 | `remoteExpectedSpeakers` | `0` | Expected active speakers on the remote track, same semantics; counts only people actually speaking in the computer audio |
 | `expectedSpeakers` | `0` | Fallback for legacy single-track meetings. On the first upgraded load the old value moves into the microphone count and this field is zero in the effective settings; editing the microphone count retires it too |
 | `meetingLanguage` | `auto` | Meeting language: `auto` for multilingual meetings (detected per line), `zh` / `ja` / `en` lock it to one language |

@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { diarizationAvailable } from '../lib/diarize.js'
 import { modelStatus } from '../lib/models.js'
+import { ortInstalled, recutSupported } from '../lib/ort-runtime.js'
 import { segmentationAvailable } from '../lib/recut.js'
 import { whisperAvailable } from '../lib/whisper.js'
 import { readJsonBody, sendJson } from '../http.js'
@@ -54,8 +55,10 @@ export const recordingRoutes = [
         const { state } = ctx
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         if (state.status === 'recording') return sendJson(req, res, 409, { error: 'stop the meeting first' })
-        if (!diarizationAvailable(ctx.models)) return sendJson(req, res, 400, { error: 'diarization-model-missing' })
+        if (!diarizationAvailable(ctx.models) || !ortInstalled(ctx.cacheRoot) || !recutSupported())
+          return sendJson(req, res, 400, { error: 'diarization-model-missing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
         const sources = ctx.store.trackIds(dir)
@@ -85,6 +88,7 @@ export const recordingRoutes = [
     handler: (ctx, req, res) => {
       readJsonBody(req, res, async payload => {
         if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
+        if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         const target = ctx.store.resolveTarget(payload)
         if (!target) return sendJson(req, res, 400, { error: 'no-meeting' })
         // A re-cut lives in its original's recut/ child; asking to re-cut either

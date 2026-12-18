@@ -15,7 +15,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | AI correction (experimental) | Off by default. The raw caption appears first, then the selected model asynchronously revises it using a meeting prompt, with removed and added text shown as a red/green diff. The raw wording is kept; when translation is on, one call does both; minutes use both readings and verify them in context |
 | Translation | Per-caption translation into selected languages, with model, reasoning level and context settings |
 | Retranslation | Re-translates a whole meeting with a chosen model and reasoning level |
-| Speaker separation | Clusters the microphone and remote tracks independently; labels, renames and merges stay within a track; expected counts can be supplied |
+| Speaker separation | Runs pyannote community-1 over each track's full recording, then aligns frame-level turns to captions; labels, renames and merges stay within a track |
 | Replay and search | Plays one caption's audio on demand; keyword search moves between matches |
 | Refinement | Optional Whisper final pass, detected per language span and applied independently to each track |
 | Re-cut | Re-segments and re-transcribes the whole recording into the original's `recut/` directory while keeping the original; translations, minutes, speakers and refinement are separate |
@@ -43,7 +43,7 @@ Open **Meeting → ⚙ Settings → Local models** and download the components y
 | Component | Size | Required |
 |---|---|---|
 | Speech recognition (SenseVoice + Silero VAD) | about 232 MB | Yes |
-| Speaker separation (3D-Speaker CAM++) | about 27 MB | Optional |
+| Speaker separation (pyannote community-1 + ONNX Runtime) | about 34 MB (shares the re-cut runtime) | Optional |
 | Re-cut (pyannote segmentation + ONNX Runtime) | about 116 MB | Optional |
 | Whisper refinement (large-v3-turbo) | about 570 MB | Optional |
 
@@ -65,7 +65,7 @@ The script is repeatable and skips files that already exist. Use `-WithDiarizati
 - macOS 12 or later supports microphone meetings and the overlay; system audio requires macOS 14.2 or later and a Core Audio tap. Fresh installs keep Remote meeting off until it is enabled in Settings → Audio.
 - Uses the AppKit overlay `MeetingOverlay.app` and Core Audio helper `SystemAudio.app` under `sidecar/macos/`, with the same protocol as the Windows sidecars.
 - The first remote-track recording asks for `DSH Meeting System Audio` permission. If permission is denied or the helper is not ready, that meeting records the microphone only and Settings shows the reason and a retry action. Permission is under System Settings → Privacy & Security → Audio Recording.
-- Whisper refinement is not available on macOS; re-cut is limited to Apple Silicon. Live captions, translation, speaker separation and minutes remain available.
+- Whisper refinement is not available on macOS; re-cut and speaker separation are limited to Apple Silicon. Live captions, translation and minutes remain available.
 - Without a Developer ID, the macOS sidecars are ad-hoc signed. Permissions may need to be granted again after an upgrade. If macOS blocks an app, allow it under System Settings → Privacy & Security or run `xattr -dr com.apple.quarantine <path>` on the affected `.app`. See [Releasing](docs/RELEASING.md) for signing configuration.
 
 ## Quick start
@@ -109,4 +109,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [Architecture](docs/ARCHITECTURE.md), [D
 
 ## License
 
-MIT. Downloaded models keep their own licenses: SenseVoice, Silero VAD, 3D-Speaker CAM++, Whisper.
+MIT. Downloaded models and runtimes keep their own licenses: SenseVoice, Silero VAD, pyannote community-1, WeSpeaker, ONNX Runtime and Whisper; see [third-party notices](docs/THIRD_PARTY.md).

@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { downloadFile, downloadProblem, runCommand } from './download.js'
+import { diarizationAvailable, PRECISE_DIARIZATION_FILES } from './diarize.js'
 import { installOrt } from './ort-runtime.js'
 import { whisperAvailable, whisperSupported } from './whisper.js'
 
@@ -10,8 +11,8 @@ import { whisperAvailable, whisperSupported } from './whisper.js'
  * the same file, so a moved or re-pinned model cannot drift between the panel
  * download and the script download.
  *
- * @type {{senseVoice: string, vad: string, embedding: string, whisperBin: string,
- *         whisperModel: string, segmentation: string,
+ * @type {{senseVoice: string, vad: string, diarization: {segmentation: string, embedding: string, plda: string},
+ *         whisperBin: string, whisperModel: string, segmentation: string,
  *         onnxRuntime: {version: string, node: string, common: string}}}
  */
 const URLS = JSON.parse(readFileSync(new URL('./model-urls.json', import.meta.url), 'utf8'))
@@ -20,7 +21,7 @@ const URLS = JSON.parse(readFileSync(new URL('./model-urls.json', import.meta.ur
 // repository only holds the PyTorch weights; the .onnx lives in this export.
 const SENSE_VOICE = URLS.senseVoice
 const VAD = URLS.vad
-const EMBEDDING = URLS.embedding
+const DIARIZATION = URLS.diarization
 const WHISPER_BIN = URLS.whisperBin
 const WHISPER_MODEL = URLS.whisperModel
 const SEGMENTATION = URLS.segmentation
@@ -31,7 +32,7 @@ export function modelStatus(models) {
     existsSync(join(models, 'sensevoice', 'model.int8.onnx')) &&
     existsSync(join(models, 'sensevoice', 'tokens.txt')) &&
     existsSync(join(models, 'vad', 'silero_vad.onnx'))
-  const diarization = existsSync(join(models, 'diarization', '3dspeaker_campplus.onnx'))
+  const diarization = diarizationAvailable(models)
   const whisper = whisperAvailable(models)
   const segmentation = existsSync(join(models, 'segmentation', 'model.onnx'))
   return { core, diarization, whisper, segmentation }
@@ -51,7 +52,9 @@ export async function downloadModels({ models, cacheRoot, want, onProgress = () 
     files.push([VAD, join(models, 'vad', 'silero_vad.onnx')])
   }
   if (want.diarization) {
-    files.push([EMBEDDING, join(models, 'diarization', '3dspeaker_campplus.onnx')])
+    files.push([DIARIZATION.segmentation, join(models, PRECISE_DIARIZATION_FILES.segmentation)])
+    files.push([DIARIZATION.embedding, join(models, PRECISE_DIARIZATION_FILES.embedding)])
+    files.push([DIARIZATION.plda, join(models, PRECISE_DIARIZATION_FILES.plda)])
   }
   if (want.segmentation) {
     files.push([SEGMENTATION, join(models, 'segmentation', 'model.onnx')])
@@ -86,9 +89,10 @@ export async function downloadModels({ models, cacheRoot, want, onProgress = () 
     }
   }
 
-  // The re-cut cannot run without a generic ONNX runtime, and that runtime is not an
-  // install-time dependency; it arrives with the segmentation model.
-  if (want.segmentation) await installOrt({ cacheRoot, onProgress })
+  // The accuracy-first speaker pipeline and the re-cut both need the generic
+  // ONNX runtime, which is not an install-time dependency. Install it with
+  // either optional feature; sharing the cache means it downloads only once.
+  if (want.diarization || want.segmentation) await installOrt({ cacheRoot, onProgress })
 
   return modelStatus(models)
 }

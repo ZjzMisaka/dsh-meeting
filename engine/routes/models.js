@@ -18,14 +18,16 @@ export const modelRoutes = [
       if (ctx.download.isActive()) return sendJson(req, res, 409, { error: 'busy' })
       readJsonBody(req, res, want => {
         const installed = modelStatus(ctx.models)
+        const canUseOrt = recutSupported()
+        const ortPresent = ortInstalled(ctx.cacheRoot)
         // The re-cut needs the segmentation model and its ONNX runtime; the panel
-        // offers the download while either half is missing.
+        // offers the download while either half is missing. Speaker separation
+        // now needs the same runtime alongside its three community-1 files.
         const plan = {
           core: want.core === true && !installed.core,
-          diarization: want.diarization === true && !installed.diarization,
+          diarization: want.diarization === true && canUseOrt && (!installed.diarization || !ortPresent),
           whisper: want.whisper === true && whisperSupported() && !installed.whisper,
-          segmentation:
-            want.segmentation === true && recutSupported() && (!installed.segmentation || !ortInstalled(ctx.cacheRoot)),
+          segmentation: want.segmentation === true && canUseOrt && (!installed.segmentation || !ortPresent),
         }
         if (!plan.core && !plan.diarization && !plan.whisper && !plan.segmentation) {
           return sendJson(req, res, 400, { error: 'nothing-to-download' })
@@ -46,7 +48,7 @@ export const modelRoutes = [
             ctx.capabilities.invalidate()
             // A runtime that arrived with this download is usable immediately; loading
             // it here also keeps the ORT-before-sherpa order the engine relies on.
-            if (plan.segmentation) activateOrt(ctx)
+            if (plan.segmentation || plan.diarization) activateOrt(ctx)
             console.log('[engine] models downloaded:', JSON.stringify(modelStatus(ctx.models)))
           })
           .catch(error => {

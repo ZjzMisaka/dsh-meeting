@@ -8,9 +8,8 @@
  * noticed within one poll interval, and the download route invalidates explicitly
  * so a finished download is visible immediately.
  */
-import { diarizationAvailable } from './lib/diarize.js'
 import { modelStatus } from './lib/models.js'
-import { ortInstalled } from './lib/ort-runtime.js'
+import { ortInstalled, recutSupported } from './lib/ort-runtime.js'
 import { whisperAvailable } from './lib/whisper.js'
 
 /** How long one answer stays good, in ms. */
@@ -31,14 +30,23 @@ export function createCapabilities(models, cacheRoot, ttl = CAPABILITY_TTL_MS) {
     const now = Date.now()
     if (!cached || now - cached.at >= ttl) {
       const status = modelStatus(models)
+      // Both the accuracy-first speaker model and the re-cut also need the
+      // optional ONNX Runtime. Until all three pieces are present the feature
+      // is not installed, so the page keeps offering the download.
+      const onnxRuntime = ortInstalled(cacheRoot) && recutSupported()
+      const diarization = status.diarization && onnxRuntime
       cached = {
         at: now,
         value: {
           whisper: whisperAvailable(models),
-          diarization: diarizationAvailable(models),
+          diarization,
           // The re-cut is only usable once its runtime is here too, so the panel
           // offers the download while either half is missing.
-          models: { ...status, segmentation: status.segmentation && ortInstalled(cacheRoot) },
+          models: {
+            ...status,
+            diarization,
+            segmentation: status.segmentation && onnxRuntime,
+          },
         },
       }
     }

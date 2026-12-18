@@ -10,7 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { hostModulesDir } from './lib/deps.js'
-import { diarizationAvailable, DIARIZE_DEFAULTS } from './lib/diarize.js'
+import { diarizationAvailable } from './lib/diarize.js'
 import { normalizeSource, parseSpeakerKey, speakerKey, TRACK_IDS } from './lib/tracks.js'
 import {
   MEETING_FILES,
@@ -219,11 +219,10 @@ export function createDiarization(runtime) {
       const worker = new Worker(new URL('./lib/diarize-worker.js', import.meta.url), {
         workerData: {
           models: runtime.models,
+          cacheRoot: runtime.cacheRoot ?? runtime.dataRoot ?? runtime.root,
           wavPath: options.wavPath,
           captions: captions.map(caption => ({ id: caption.id, t0: caption.t0, t1: caption.t1 })),
-          maxSpeakers: DIARIZE_DEFAULTS.maxSpeakers,
           forceSpeakers: options.forceSpeakers ?? Number(settings.expectedSpeakers ?? 0),
-          minShare: DIARIZE_DEFAULTS.minShare,
           hostModules: hostModulesDir(),
         },
       })
@@ -331,8 +330,10 @@ export function createDiarization(runtime) {
         },
       )
       completedCaptions += own.length
-      const forced = expected > 1
-      if (result.quality.lowConfidence && !forced) {
+      // A requested count above 1 is only a hint passed to the worker. The
+      // accuracy-first model estimates its own count, so a low-confidence
+      // automatic result is still rejected rather than accepted as "forced".
+      if (result.quality.lowConfidence) {
         tracks[source] = {
           count: 0,
           quality: { ...result.quality, rejected: true },
@@ -425,7 +426,8 @@ export function createDiarization(runtime) {
 
       // Legacy meetings have one mixed stream. Their count comes from the old
       // field when explicitly set, otherwise from the visible microphone count;
-      // new tracked meetings never fall back across sources.
+      // new tracked meetings never fall back across sources. Only 1 is an
+      // exact answer; larger values are hints to the automatic model.
       const legacyExpected =
         Number(runtime.settings.micExpectedSpeakers ?? 0) || Number(runtime.settings.expectedSpeakers ?? 0)
       if (legacyExpected === 1) {
@@ -452,8 +454,7 @@ export function createDiarization(runtime) {
         wavPath: meetingAudioFile(dir),
         forceSpeakers: legacyExpected,
       })
-      const forced = legacyExpected > 1
-      if (result.quality.lowConfidence && !forced) {
+      if (result.quality.lowConfidence) {
         state.speakerQuality = { ...result.quality, rejected: true }
         console.log(`[engine] diarization rejected: ${JSON.stringify(result.quality)}`)
         runtime.broadcast({ type: 'diarization', dir, rejected: true, quality: state.speakerQuality })

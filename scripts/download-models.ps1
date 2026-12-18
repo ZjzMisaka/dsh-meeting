@@ -6,7 +6,7 @@ param(
 )
 # Download the local models used by dsh-meeting.
 #   scripts\download-models.ps1                  core only (recognition + VAD, ~232 MB)
-#   scripts\download-models.ps1 -WithDiarization add speaker separation (~27 MB)
+#   scripts\download-models.ps1 -WithDiarization add speaker separation (~34 MB + shared ONNX Runtime)
 #   scripts\download-models.ps1 -WithSegmentation add re-cut segmentation + ONNX Runtime (~116 MB)
 #   scripts\download-models.ps1 -WithWhisper     add Whisper refinement (~570 MB)
 #   scripts\download-models.ps1 -All             everything
@@ -23,6 +23,7 @@ $DataRoot = if ($env:DSH_MEETING_DATA) { $env:DSH_MEETING_DATA } else { Split-Pa
 New-Item -ItemType Directory -Force -Path `
   (Join-Path $Models 'sensevoice'), (Join-Path $Models 'vad') | Out-Null
 if ($WithDiarization) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'diarization') | Out-Null }
+if ($WithDiarization) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'diarization\community1') | Out-Null }
 if ($WithSegmentation) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'segmentation') | Out-Null }
 if ($WithWhisper) { New-Item -ItemType Directory -Force -Path (Join-Path $Models 'whisper') | Out-Null }
 
@@ -32,7 +33,7 @@ $Urls = Get-Content (Join-Path $PSScriptRoot '..\engine\lib\model-urls.json') -R
 
 $SenseVoice = $Urls.senseVoice
 $SileroVad = $Urls.vad
-$Embedding = $Urls.embedding
+$Diarization = $Urls.diarization
 $WhisperBin = $Urls.whisperBin
 $WhisperModel = $Urls.whisperModel
 $Segmentation = $Urls.segmentation
@@ -55,12 +56,18 @@ Get-File $SileroVad (Join-Path $Models 'vad\silero_vad.onnx') 'Silero VAD'
 
 # --- optional: speaker separation ---
 if ($WithDiarization) {
-  Get-File $Embedding (Join-Path $Models 'diarization\3dspeaker_campplus.onnx') 'CAM++ speaker embedding'
+  Get-File $Diarization.segmentation (Join-Path $Models 'diarization\community1\segmentation-3.0.onnx') 'pyannote community-1 segmentation'
+  Get-File $Diarization.embedding (Join-Path $Models 'diarization\community1\embedding-resnet34.onnx') 'WeSpeaker ResNet34 embedding'
+  Get-File $Diarization.plda (Join-Path $Models 'diarization\community1\plda-params-vbx.json') 'community-1 VBx parameters'
 }
 
-# --- optional: re-cut segmentation (+ the ONNX Runtime it loads) ---
+# --- optional: re-cut segmentation ---
 if ($WithSegmentation) {
   Get-File $Segmentation (Join-Path $Models 'segmentation\model.onnx') 'pyannote segmentation-3.0'
+}
+
+# --- shared by speaker separation and re-cut: the ONNX Runtime they load ---
+if ($WithDiarization -or $WithSegmentation) {
   # The panel downloads the runtime on demand; a script install has to place it too,
   # or an offline machine ends up with the model and no way to run it.
   $OrtRoot = Join-Path $DataRoot ('ort\' + $Urls.onnxRuntime.version)
@@ -103,7 +110,7 @@ if ($WithWhisper) {
 Write-Host ''
 Write-Host "models: $Models"
 Write-Host ("  recognition    : " + (Test-Path (Join-Path $Models 'sensevoice\model.int8.onnx')))
-Write-Host ("  speaker split  : " + (Test-Path (Join-Path $Models 'diarization\3dspeaker_campplus.onnx')))
+Write-Host ("  speaker split  : " + (Test-Path (Join-Path $Models 'diarization\community1\segmentation-3.0.onnx')))
 Write-Host ("  re-cut segment : " + (Test-Path (Join-Path $Models 'segmentation\model.onnx')))
 Write-Host ("  re-cut runtime : " + (Test-Path (Join-Path $DataRoot ('ort\' + $Urls.onnxRuntime.version + '\node_modules\onnxruntime-node\package.json'))))
 Write-Host ("  whisper refine : " + (Test-Path (Join-Path $Models 'whisper\ggml-large-v3-turbo-q5_0.bin')))

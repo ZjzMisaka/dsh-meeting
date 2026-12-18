@@ -42,6 +42,7 @@ try {
   let firstBroadcastMs = null
   let ticksWhileRecutting = 0
   let maxLagMs = 0
+  let recutting = false
   const started = performance.now()
   const runtime = {
     root,
@@ -54,6 +55,7 @@ try {
       if (message.recutting && firstBroadcastMs === null) {
         firstBroadcastMs = Math.round(performance.now() - started)
       }
+      if (typeof message.recutting === 'boolean') recutting = message.recutting
     },
   }
   let last = performance.now()
@@ -61,7 +63,7 @@ try {
     const now = performance.now()
     maxLagMs = Math.max(maxLagMs, now - last - 50)
     last = now
-    if (runtime.state.recutting) ticksWhileRecutting += 1
+    if (recutting) ticksWhileRecutting += 1
   }, 50)
 
   try {

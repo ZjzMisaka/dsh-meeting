@@ -14,11 +14,14 @@ import { readJsonl } from '../engine/meeting-files.js'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-meeting-tracks-'))
 const fakeModels = join(root, 'models')
-mkdirSync(join(fakeModels, 'diarization'), { recursive: true })
-writeFileSync(join(fakeModels, 'diarization', '3dspeaker_campplus.onnx'), '')
+const fakeDiarization = join(fakeModels, 'diarization', 'community1')
+mkdirSync(fakeDiarization, { recursive: true })
+writeFileSync(join(fakeDiarization, 'segmentation-3.0.onnx'), '')
+writeFileSync(join(fakeDiarization, 'embedding-resnet34.onnx'), '')
+writeFileSync(join(fakeDiarization, 'plda-params-vbx.json'), '{}')
 const caption = (id, source, t0) => ({ id, seq: Number(id.slice(1)), source, t0, t1: t0 + 1.5, text: id, lang: 'zh' })
 
-function fixture(name, expected = {}) {
+function fixture(name, expected = {}, { rejectWhenForced = false } = {}) {
   const dir = join(root, name)
   mkdirSync(dir, { recursive: true })
   writeFileSync(
@@ -73,8 +76,8 @@ function fixture(name, expected = {}) {
       quality: {
         silhouette: 0.62,
         maxShare: 0.55,
-        // Forced splits are deliberately accepted even when the metric is loud.
-        lowConfidence: options.forceSpeakers > 1,
+        // Expected counts above 1 are hints now; the automatic verdict stands.
+        lowConfidence: rejectWhenForced && options.forceSpeakers > 1,
         speakers: options.forceSpeakers || 2,
         units: captions.length,
       },
@@ -131,7 +134,8 @@ try {
   }
 
   // Explicit counts: 1 on mic is handled directly (no worker), 2 on remote is
-  // passed as the exact count to the worker and accepted despite the warning.
+  // passed to the worker as a requested hint without bypassing its confidence
+  // decision.
   {
     const f = fixture('counts', { micExpectedSpeakers: 1, remoteExpectedSpeakers: 2 })
     const captions = [
@@ -158,7 +162,7 @@ try {
     assert.equal(report.tracks.mic.count, 1)
     assert.equal(report.tracks.remote.count, 2)
     assert.equal(report.count, 3)
-    assert.equal(report.tracks.remote.quality.lowConfidence, true, 'forced result keeps its warning visible')
+    assert.equal(report.tracks.remote.quality.lowConfidence, false)
     assert.equal(report.tracks.remote.quality.rejected, undefined)
 
     // Names live in source-local namespaces: same number, different people.
@@ -184,6 +188,24 @@ try {
     )
     assert(captions.filter(c => c.source === 'remote').every(c => c.speaker === 1 && c.speakerName === '远端丙'))
     console.log('per-source expected counts, names and renumbering ok')
+  }
+
+  // A requested count is not permission to keep a low-confidence result. The
+  // new model estimates its own count; only expected=1 skips the worker.
+  {
+    const f = fixture('count-is-only-a-hint', { remoteExpectedSpeakers: 2 }, { rejectWhenForced: true })
+    const captions = [caption('s0001', 'remote', 1), caption('s0002', 'remote', 4)]
+    f.state.captions = captions
+    writeFileSync(join(f.dir, 'transcript.jsonl'), captions.map(c => JSON.stringify(c)).join('\n') + '\n')
+    const result = await f.service.startTracked(f.dir, captions, ['remote'])
+    assert.equal(f.calls[0].force, 2, 'the hint still reaches the worker for reporting')
+    assert.equal(result.tracks.remote.quality.rejected, true)
+    assert.equal(result.tracks.remote.count, 0)
+    assert(
+      captions.every(c => c.speaker == null),
+      'low-confidence labels from a hinted count are not stored',
+    )
+    console.log('expected counts above 1 remain hints and cannot bypass confidence ok')
   }
 
   // A rerun re-clusters people and may hand a different cluster the same number.

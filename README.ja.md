@@ -15,7 +15,7 @@ DeepSeek Harness 向けのローカル会議記録プラグインです。マイ
 | AI 補正（実験的） | 既定はオフ。元の字幕を先に表示し、選択したモデルが会議用プロンプトで非同期に補正します。削除と追加は赤・緑の差分で表示し、元の言葉は保持。翻訳が有効なら 1 回の呼び出しで補正と翻訳を行います。議事録は原文と補正文の両方を文脈で検証します |
 | 翻訳 | 字幕ごとに選択した言語へ翻訳し、言語別に表示。モデル、思考レベル、文脈数を設定可能 |
 | 再翻訳 | 会議全体を選んだモデルと思考レベルで翻訳し直します |
-| 話者分離 | マイクトラックとリモートトラックを個別にクラスタリング。ラベル、名前変更、統合はトラック内で独立し、想定人数も指定可能 |
+| 話者分離 | pyannote community-1 で各トラックの録音全体をフレーム単位で分離し、字幕に対応付けます。ラベル・名前変更・統合はトラック内で独立 |
 | 行の再生と検索 | 字幕の音声を必要時に再生し、キーワード検索で一致箇所を移動 |
 | 精修 | 任意の Whisper 終稿。言語区間ごとに認識し、トラック別の会議ではトラックごとに処理 |
 | 再分割 | 録音全体を再分割・再認識し、元会議の `recut/` に保存。元版を保持し、翻訳・議事録・発言者・精修は独立 |
@@ -43,7 +43,7 @@ dsh plugin --profile web add dsh-meeting-plugin
 | コンポーネント | サイズ | 必須 |
 |---|---|---|
 | 音声認識（SenseVoice + Silero VAD） | 約 232 MB | 必須 |
-| 話者分離（3D-Speaker CAM++） | 約 27 MB | 任意 |
+| 話者分離（pyannote community-1 + ONNX Runtime） | 約 34 MB（再分割とランタイムを共有） | 任意 |
 | 再分割（pyannote segmentation + ONNX Runtime） | 約 116 MB | 任意 |
 | Whisper 精修（large-v3-turbo） | 約 570 MB | 任意 |
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 - macOS 12 以降でマイク会議と字幕ウィンドウを利用できます。システム音声には macOS 14.2 以降と Core Audio tap が必要です。新規インストールでは「リモート会議」はオフなので、設定 → 音声で有効にしてください。
 - `sidecar/macos/` の AppKit 製 `MeetingOverlay.app` と Core Audio 製 `SystemAudio.app` を使用します。プロトコルは Windows のサイドカーと共通です。
 - 初めてリモートトラックを録音するとき、macOS が `DSH Meeting System Audio` の録音許可を求めます。拒否された場合やヘルパーが準備できていない場合、その会議はマイクのみを録音し、設定に理由と再試行項目が表示されます。許可は「システム設定 → プライバシーとセキュリティ → 音声の録音」で変更できます。
-- macOS では Whisper 精修を利用できず、再分割は Apple Silicon のみに対応します。リアルタイム字幕、翻訳、話者分離、議事録は利用できます。
+- macOS では Whisper 精修を利用できず、再分割と話者分離は Apple Silicon のみに対応します。リアルタイム字幕、翻訳、議事録は利用できます。
 - Developer ID を設定していない場合、macOS サイドカーは ad-hoc 署名になります。アップグレード後に権限の再付与が必要になる場合があります。macOS が起動を阻止した場合は「システム設定 → プライバシーとセキュリティ」で許可するか、該当する `.app` に `xattr -dr com.apple.quarantine <パス>` を実行してください。署名の設定は[リリース手順](docs/RELEASING.md)を参照してください。
 
 ## クイックスタート
@@ -109,4 +109,4 @@ pnpm test:offline   # モデル不要のテストのみ
 
 ## ライセンス
 
-MIT。ダウンロードするモデルはそれぞれのライセンスに従います：SenseVoice、Silero VAD、3D-Speaker CAM++、Whisper。
+MIT。ダウンロードするモデルとランタイムはそれぞれのライセンスに従います：SenseVoice、Silero VAD、pyannote community-1、WeSpeaker、ONNX Runtime、Whisper。詳しくは[サードパーティー表記](docs/THIRD_PARTY.md)を参照してください。

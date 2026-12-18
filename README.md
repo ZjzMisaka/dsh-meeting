@@ -15,7 +15,7 @@
 | AI校正（实验） | 默认关闭。原始转写先显示，再由所选模型按会议提示词异步校正，删除与新增内容以红绿 diff 显示；原文保留，翻译开启时校正与翻译合并为一次调用；纪要同时参考原文与校正文本并按语境核实 |
 | 翻译 | 每条字幕可翻译为多种语言，按语言标注；支持设置模型、思考档位和上文参考 |
 | 重新翻译 | 对整场会议重新翻译，可更换模型和思考档位，适用于补语言或提高质量 |
-| 说话人分离 | 麦克风轨与远程轨分别聚类，标签、改名和合并均按轨独立；可手动指定预计人数 |
+| 说话人分离 | pyannote community-1 对每轨整场音频做帧级分离，再对齐字幕；标签、改名和合并均按轨独立 |
 | 逐句回放与搜索 | 点击句首播放对应录音；关键词搜索并在命中之间跳转 |
 | 精修 | 可选的 Whisper 终稿，对多语种内容分段识别，分轨会议逐轨处理 |
 | 精切 | 按整场录音重新分段并识别，写入原会议的 `recut/`；原版保留，翻译、纪要、发言人与精修各自独立 |
@@ -43,7 +43,7 @@ dsh plugin --profile web add dsh-meeting-plugin
 | 组件 | 体积 | 说明 |
 |---|---|---|
 | 语音识别（SenseVoice + Silero VAD） | 约 232 MB | 必需 |
-| 说话人分离（3D-Speaker CAM++） | 约 27 MB | 可选 |
+| 说话人分离（pyannote community-1 + ONNX Runtime） | 约 34 MB（与精切共用运行库） | 可选 |
 | 精切（pyannote segmentation + ONNX Runtime） | 约 116 MB | 可选 |
 | Whisper 精修（large-v3-turbo） | 约 570 MB | 可选 |
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File scripts/download-models.ps1 -All
 - macOS 12 及以上支持麦克风会议与浮窗；系统声音采集需要 macOS 14.2 及以上，并使用 Core Audio tap。新装默认关闭「远程会议」，可在设置 → 音频中开启。
 - 使用 `sidecar/macos/` 下的 AppKit 浮窗 `MeetingOverlay.app` 与 Core Audio 助手 `SystemAudio.app`，与 Windows 侧车协议相同。
 - 首次录制远程轨时，macOS 会请求 `DSH Meeting System Audio` 的录制权限。权限被拒绝或助手尚未就绪时，本场只录麦克风，设置中会显示原因和重试入口。授权位置为系统设置 → 隐私与安全性 → 音频录制。
-- macOS 暂不提供 Whisper 精修；精切仅支持 Apple Silicon。实时字幕、翻译、说话人分离和纪要功能不受影响。
+- macOS 暂不提供 Whisper 精修；精切和说话人分离仅支持 Apple Silicon。实时字幕、翻译和纪要功能不受影响。
 - 未配置 Developer ID 时，macOS 侧车为 ad-hoc 签名。升级后可能需要重新授予麦克风或系统音频权限。若系统阻止打开，可在系统设置 → 隐私与安全性中允许，或对相应 `.app` 执行 `xattr -dr com.apple.quarantine <路径>`。签名与公证配置见[发布说明](docs/RELEASING.md)。
 
 ## 快速开始
@@ -109,4 +109,4 @@ pnpm test:offline   # 仅无模型测试
 
 ## 许可
 
-MIT。随项目下载的模型遵循各自许可：SenseVoice、Silero VAD、3D-Speaker CAM++、Whisper。
+MIT。随项目下载的模型与运行库遵循各自许可：SenseVoice、Silero VAD、pyannote community-1、WeSpeaker、ONNX Runtime、Whisper；详见[第三方说明](docs/THIRD_PARTY.md)。

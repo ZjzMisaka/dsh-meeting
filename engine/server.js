@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
 import { setHostModules, hostModulesDir, loadPackage } from './lib/deps.js'
+import { diarizationAvailable } from './lib/diarize.js'
 import { segmentationAvailable } from './lib/recut.js'
 import { loadOrt, ortInstalled } from './lib/ort-runtime.js'
 import { pcm16ToFloat } from './capture.js'
@@ -71,17 +72,20 @@ mkdirSync(CACHE_ROOT, { recursive: true })
  * engine that had never recorded anything.
  *
  * Loading ours at start-up fixes the order. It costs the DLL in every engine, so it
- * only happens when both the segmentation model and its runtime are present; the
- * runtime is downloaded beside the model and loaded again as soon as it arrives.
+ * only happens when a model that needs it (re-cut or speaker separation) and the
+ * runtime are present; the runtime is loaded again as soon as a download arrives.
  */
-const ortWanted = segmentationAvailable(MODELS)
+const ortWanted = segmentationAvailable(MODELS) || diarizationAvailable(MODELS)
 let ortReady = false
 if (ortWanted && ortInstalled(CACHE_ROOT)) {
   try {
     loadOrt(CACHE_ROOT)
     ortReady = true
   } catch (error) {
-    console.warn('[engine] onnxruntime-node is unusable, the re-cut will be disabled:', error.message)
+    console.warn(
+      '[engine] onnxruntime-node is unusable, the re-cut and speaker separation will be disabled:',
+      error.message,
+    )
   }
 }
 
