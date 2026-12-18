@@ -183,6 +183,7 @@ const fakeFetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') !== 'GET' && options.body) Object.assign(settingsPayload, JSON.parse(options.body))
     return json(settingsPayload)
   }
+  if (path === '/voiceprints') return json({ profiles: [{ id: 'profile-1', name: 'Alice', templates: [] }] })
   if (path === '/meetings') return json({ meetings: meetingList })
   if (path.startsWith('/meetings/')) {
     const detail = detailFor(decodeURIComponent(path.slice('/meetings/'.length)))

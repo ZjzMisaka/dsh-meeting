@@ -2757,6 +2757,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         hasRecut,
         supportsDiarize,
         speakerIds,
+        voiceprintCount,
         retranslate,
         retranslateActive,
         targets,
@@ -2792,19 +2793,21 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               reason: diarizeReason,
             }),
           )
-          const voiceprintReason = recording
-            ? t('reasonRecording')
-            : !supportsDiarize
-              ? t('reasonNoDiarization')
-              : speakerIds.length === 0
-                ? t('reasonNeedSpeakers')
-                : state.diarizing
-                  ? t('reasonDiarizing')
-                  : state.refining
-                    ? t('reasonRefining')
-                    : recutting
-                      ? t('reasonRecutting')
-                      : null
+          const voiceprintReason = !supportsDiarize
+            ? t('reasonNoDiarization')
+            : speakerIds.length === 0
+              ? t('reasonNeedSpeakers')
+              : voiceprintCount === 0
+                ? t('voiceprintNoProfiles')
+                : recording
+                  ? t('reasonRecording')
+                  : state.diarizing
+                    ? t('reasonDiarizing')
+                    : state.refining
+                      ? t('reasonRefining')
+                      : recutting
+                        ? t('reasonRecutting')
+                        : null
           buttons.push(
             actionButton(t('matchVoiceprints'), onMatchVoiceprints, {
               key: 'matchVoiceprints',
@@ -4246,20 +4249,27 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const [speakerMenu, setSpeakerMenu] = React.useState(null)
         const [renaming, setRenaming] = React.useState(null)
         const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+        const [voiceprintCount, setVoiceprintCount] = React.useState(0)
         const pushNotice = notices.push
         const clearNotice = notices.clear
         const loadRegistry = React.useCallback(async () => {
           const value = await getJson('/speakers/registry')
           if (value) setNameBook(value.names ?? [])
         }, [])
+        const loadVoiceprints = React.useCallback(async () => {
+          const value = await getJson('/voiceprints')
+          if (value) setVoiceprintCount(Array.isArray(value.profiles) ? value.profiles.length : 0)
+        }, [])
         React.useEffect(() => {
           void loadRegistry()
-        }, [loadRegistry])
+          void loadVoiceprints()
+        }, [loadRegistry, loadVoiceprints])
         const removeName = async name => {
           const value = await postAction('/speakers/registry/remove', { name })
           if (value) {
             setNameBook(value.names ?? [])
             pushNotice(eventNotice('voiceprintNotice', t('voiceprintRemoved', { name }), 'info'))
+            void loadVoiceprints()
           }
         }
         const rememberVoiceprint = async (speakerRef, name) => {
@@ -4277,6 +4287,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               result.ok ? 'success' : 'warning',
             ),
           )
+          if (result.ok) void loadVoiceprints()
         }
         const renamingRef = React.useRef(null)
         React.useEffect(() => {
@@ -4407,6 +4418,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           cancelRename,
           openSpeakerMenu,
           rememberVoiceprint,
+          voiceprintCount,
           matchVoiceprints,
           diarizeNow,
           deleteDiarization,
@@ -5176,6 +5188,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 hasRecut,
                 supportsDiarize,
                 speakerIds,
+                voiceprintCount: speakers.voiceprintCount,
                 retranslate,
                 retranslateActive,
                 targets: config.targets,
