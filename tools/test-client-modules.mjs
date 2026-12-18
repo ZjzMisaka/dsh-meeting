@@ -7,6 +7,7 @@ import { initialClientSettings } from '../src/client/initial-settings.js'
 import {
   autoSpeakerLabel,
   captionSpeakerLabel,
+  hasVoiceprintFor,
   parseSpeakerRef,
   sourceOfCaption,
   speakerKeyOf,
@@ -94,6 +95,17 @@ assert.equal(captionSpeakerLabel(t, { speaker: 3, source: 'remote' }), 'remoteSp
 assert.equal(speakerRefLabel(t, 'mic:3', '李四'), '李四')
 assert.equal(speakerRefLabel(t, 'mic:3', ''), 'micSpeaker:{"n":3}')
 assert.equal(speakerRefLabel(t, '3', null), 'speaker:{"n":3}')
+assert.equal(
+  hasVoiceprintFor([{ name: 'Alice', templates: [{ source: 'mic' }] }], ' alice ', 'mic'),
+  true,
+  'the saved badge follows the source-local voiceprint template',
+)
+assert.equal(
+  hasVoiceprintFor([{ name: 'Alice', templates: [{ source: 'mic' }] }], 'Alice', 'remote'),
+  false,
+  'a microphone template does not claim a remote speaker is saved',
+)
+assert.equal(hasVoiceprintFor([{ name: 'Alice', templates: [] }], 'Alice', 'mic'), false)
 
 // —— Pure transcript/minutes rendering ——
 {

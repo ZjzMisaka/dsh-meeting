@@ -183,7 +183,11 @@ const fakeFetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') !== 'GET' && options.body) Object.assign(settingsPayload, JSON.parse(options.body))
     return json(settingsPayload)
   }
-  if (path === '/voiceprints') return json({ profiles: [{ id: 'profile-1', name: 'Alice', templates: [] }] })
+  if (path === '/voiceprints') {
+    return json({
+      profiles: [{ id: 'profile-1', name: 'Alice', templates: [{ source: 'mic', seconds: 6, updatedAt: 1 }] }],
+    })
+  }
   if (path === '/meetings') return json({ meetings: meetingList })
   if (path.startsWith('/meetings/')) {
     const detail = detailFor(decodeURIComponent(path.slice('/meetings/'.length)))
@@ -571,6 +575,7 @@ try {
   renameInput.props.onKeyDown({ key: 'Escape' })
   tree = render()
   await settle()
+  engineState.captions[0].speakerName = 'Alice'
 
   click(tree, 'tabSpeakers')
   tree = render()
@@ -580,6 +585,20 @@ try {
   assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
   assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
   assert.ok(speakerSettingsText.includes('voiceprintMatchingLabel'), 'live voiceprint matching has its own switch')
+  assert.ok(speakerSettingsText.includes('voiceprintSaved'), 'a speaker with a saved template shows its badge')
+  const rememberVoice = buttons(tree).find(item => item.props?.key === 'rememberVoice-mic:1')
+  assert.ok(rememberVoice, 'a named speaker can be enrolled manually')
+  rememberVoice.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 40))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('voiceprintRemembered'), 'saving shows feedback inside the settings dialog')
+  await new Promise(resolve => setTimeout(resolve, 4200))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(textOf(tree).includes('voiceprintRemembered'), false, 'the inline feedback disappears after a while')
   let voiceprintToggle = null
   walk(tree, node => {
     if (node.type !== 'label' || !textOf(node).includes('voiceprintMatchingLabel')) return

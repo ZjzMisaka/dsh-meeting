@@ -24,6 +24,7 @@ import { noticeExpired, noticeSignature, noticeTtl } from './client/notice-polic
 import { createResampler } from './client/resampler.js'
 import {
   captionSpeakerLabel,
+  hasVoiceprintFor,
   parseSpeakerRef,
   sourceOfCaption,
   speakerKeyOf,
@@ -1981,6 +1982,7 @@ window.__ModuleLoader__.load({
       speakerCountText,
       onMergeSpeaker,
       onRememberVoice,
+      voiceprintProfiles,
       modelInstalled,
     }) {
       return h(
@@ -2099,6 +2101,7 @@ window.__ModuleLoader__.load({
                   speakerCountText,
                   onMergeSpeaker,
                   onRememberVoice,
+                  voiceprintProfiles,
                 })
               : null,
           ),
@@ -2642,7 +2645,27 @@ window.__ModuleLoader__.load({
       speakerCountText,
       onMergeSpeaker,
       onRememberVoice,
+      voiceprintProfiles,
     }) {
+      const [voiceprintNotice, setVoiceprintNotice] = React.useState(null)
+      const voiceprintTimer = React.useRef(null)
+      React.useEffect(
+        () => () => {
+          if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+        },
+        [],
+      )
+      const rememberVoice = async speaker => {
+        const name = lookupSpeakerName(speaker)
+        if (!name || !onRememberVoice) return
+        if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+        const ok = await onRememberVoice(speaker, name)
+        setVoiceprintNotice({
+          text: t(ok ? 'voiceprintRemembered' : 'voiceprintRememberFailed', { name }),
+          tone: ok ? '#86efac' : '#fbbf24',
+        })
+        voiceprintTimer.current = setTimeout(() => setVoiceprintNotice(null), 4000)
+      }
       return h(
         React.Fragment,
         null,
@@ -2661,6 +2684,17 @@ window.__ModuleLoader__.load({
           { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
           t('voiceprintMatchingHint'),
         ),
+        voiceprintNotice
+          ? h(
+              'div',
+              {
+                role: 'status',
+                'aria-live': 'polite',
+                style: { fontSize: 12, color: voiceprintNotice.tone, marginBottom: 10 },
+              },
+              voiceprintNotice.text,
+            )
+          : null,
         h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
         h(
           'div',
@@ -2706,16 +2740,20 @@ window.__ModuleLoader__.load({
                 h('span', { style: { minWidth: 120 } }, speakerRefLabel(t, speaker, lookupSpeakerName(speaker))),
                 h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                 h('span', { style: { flex: 1 } }),
-                lookupSpeakerName(speaker)
-                  ? actionButton(
-                      t('rememberVoiceprint'),
-                      () => void onRememberVoice(speaker, lookupSpeakerName(speaker)),
-                      {
-                        key: domKey('rememberVoice', speaker),
-                        size: 'small',
-                        title: t('rememberVoiceprintHint'),
-                      },
+                lookupSpeakerName(speaker) &&
+                  hasVoiceprintFor(voiceprintProfiles, lookupSpeakerName(speaker), parseSpeakerRef(speaker).source)
+                  ? h(
+                      'span',
+                      { title: t('voiceprintSavedHint'), style: { fontSize: 11, color: '#86efac' } },
+                      t('voiceprintSaved'),
                     )
+                  : null,
+                lookupSpeakerName(speaker)
+                  ? actionButton(t('rememberVoiceprint'), () => void rememberVoice(speaker), {
+                      key: domKey('rememberVoice', speaker),
+                      size: 'small',
+                      title: t('rememberVoiceprintHint'),
+                    })
                   : null,
                 speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length > 1
                   ? h(
@@ -3149,7 +3187,7 @@ window.__ModuleLoader__.load({
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
-      const [voiceprintCount, setVoiceprintCount] = React.useState(0)
+      const [voiceprintProfiles, setVoiceprintProfiles] = React.useState([])
       const pushNotice = notices.push
       const clearNotice = notices.clear
 
@@ -3160,7 +3198,7 @@ window.__ModuleLoader__.load({
 
       const loadVoiceprints = React.useCallback(async () => {
         const value = await getJson('/voiceprints')
-        if (value) setVoiceprintCount(Array.isArray(value.profiles) ? value.profiles.length : 0)
+        if (value) setVoiceprintProfiles(Array.isArray(value.profiles) ? value.profiles : [])
       }, [])
 
       // The name book feeds the rename datalist; it is fetched once per page.
@@ -3186,14 +3224,8 @@ window.__ModuleLoader__.load({
           source: parsed.source,
           name,
         })
-        pushNotice(
-          eventNotice(
-            'voiceprintNotice',
-            result.ok ? t('voiceprintRemembered', { name }) : t('voiceprintRememberFailed'),
-            result.ok ? 'success' : 'warning',
-          ),
-        )
-        if (result.ok) void loadVoiceprints()
+        if (result.ok) await loadVoiceprints()
+        return result.ok
       }
 
       /**
@@ -3348,7 +3380,8 @@ window.__ModuleLoader__.load({
         cancelRename,
         openSpeakerMenu,
         rememberVoiceprint,
-        voiceprintCount,
+        voiceprintCount: voiceprintProfiles.length,
+        voiceprintProfiles,
         matchVoiceprints,
         diarizeNow,
         deleteDiarization,
@@ -4414,6 +4447,7 @@ window.__ModuleLoader__.load({
               speakerCountText,
               onMergeSpeaker: speakers.mergeSpeaker,
               onRememberVoice: speakers.rememberVoiceprint,
+              voiceprintProfiles: speakers.voiceprintProfiles,
               modelInstalled,
             })
           : null,

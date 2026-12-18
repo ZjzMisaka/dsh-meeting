@@ -35,3 +35,20 @@ export const speakerRefLabel = (t, key, name) => {
   const parsed = parseSpeakerRef(key)
   return autoSpeakerLabel(t, parsed.source, parsed.speaker)
 }
+
+/** Whether a saved profile has a template from this speaker's capture source. */
+export const hasVoiceprintFor = (profiles, name, source) => {
+  const target = String(name ?? '')
+    .trim()
+    .toLocaleLowerCase()
+  if (!target) return false
+  const profile = (profiles ?? []).find(
+    item =>
+      String(item?.name ?? '')
+        .trim()
+        .toLocaleLowerCase() === target,
+  )
+  if (!profile) return false
+  const track = source === 'mic' || source === 'remote' ? source : 'legacy'
+  return (profile.templates ?? []).some(template => template?.source === track)
+}

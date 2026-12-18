@@ -128,6 +128,8 @@ export const DICT = {
     voiceprintMatchingLabel: '会中自动匹配声纹',
     voiceprintMatchingHint:
       '开会时用已保存的声纹异步匹配新字幕；匹配到的已知发言人以临时姓名显示，最终以会后说话人分离结果为准。',
+    voiceprintSaved: '已有声纹记录',
+    voiceprintSavedHint: '该发言人在当前音轨已有本机保存的声纹模板',
     matchVoiceprints: '匹配声纹',
     matchVoiceprintsHint: '用已保存的声纹匹配当前已区分的发言人',
     voiceprintMatchDone: '已匹配 {matched}/{total} 位发言人',
@@ -402,6 +404,8 @@ export const DICT = {
     voiceprintMatchingLabel: 'Match voiceprints during meetings',
     voiceprintMatchingHint:
       'New captions are matched asynchronously against saved voiceprints during a meeting. Known speakers are shown with a provisional name; post-meeting speaker separation remains the final result.',
+    voiceprintSaved: 'Voiceprint saved',
+    voiceprintSavedHint: 'A local voiceprint template already exists for this speaker on this track',
     matchVoiceprints: 'Match voiceprints',
     matchVoiceprintsHint: 'Match the speakers already separated in this meeting against saved voiceprints',
     voiceprintMatchDone: 'Matched {matched}/{total} speakers',
@@ -680,6 +684,8 @@ export const DICT = {
     voiceprintMatchingLabel: '会中に声紋を自動照合',
     voiceprintMatchingHint:
       '会議中、新しく確定した字幕を保存済みの声紋と非同期に照合します。一致した既知の話者は仮の名前で表示され、会議後の話者分離結果が優先されます。',
+    voiceprintSaved: '声紋の記録あり',
+    voiceprintSavedHint: 'この話者の声紋テンプレートがこの音声トラックに保存されています',
     matchVoiceprints: '声紋を照合',
     matchVoiceprintsHint: '保存済みの声紋で、この会議の区別済み話者を照合',
     voiceprintMatchDone: '{matched}/{total} 人の話者を照合しました',

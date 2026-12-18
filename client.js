@@ -258,6 +258,8 @@
       voiceprintMatchingLabel: '会中自动匹配声纹',
       voiceprintMatchingHint:
         '开会时用已保存的声纹异步匹配新字幕；匹配到的已知发言人以临时姓名显示，最终以会后说话人分离结果为准。',
+      voiceprintSaved: '已有声纹记录',
+      voiceprintSavedHint: '该发言人在当前音轨已有本机保存的声纹模板',
       matchVoiceprints: '匹配声纹',
       matchVoiceprintsHint: '用已保存的声纹匹配当前已区分的发言人',
       voiceprintMatchDone: '已匹配 {matched}/{total} 位发言人',
@@ -532,6 +534,8 @@
       voiceprintMatchingLabel: 'Match voiceprints during meetings',
       voiceprintMatchingHint:
         'New captions are matched asynchronously against saved voiceprints during a meeting. Known speakers are shown with a provisional name; post-meeting speaker separation remains the final result.',
+      voiceprintSaved: 'Voiceprint saved',
+      voiceprintSavedHint: 'A local voiceprint template already exists for this speaker on this track',
       matchVoiceprints: 'Match voiceprints',
       matchVoiceprintsHint: 'Match the speakers already separated in this meeting against saved voiceprints',
       voiceprintMatchDone: 'Matched {matched}/{total} speakers',
@@ -810,6 +814,8 @@
       voiceprintMatchingLabel: '会中に声紋を自動照合',
       voiceprintMatchingHint:
         '会議中、新しく確定した字幕を保存済みの声紋と非同期に照合します。一致した既知の話者は仮の名前で表示され、会議後の話者分離結果が優先されます。',
+      voiceprintSaved: '声紋の記録あり',
+      voiceprintSavedHint: 'この話者の声紋テンプレートがこの音声トラックに保存されています',
       matchVoiceprints: '声紋を照合',
       matchVoiceprintsHint: '保存済みの声紋で、この会議の区別済み話者を照合',
       voiceprintMatchDone: '{matched}/{total} 人の話者を照合しました',
@@ -1438,6 +1444,21 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
     if (name) return name
     const parsed = parseSpeakerRef(key)
     return autoSpeakerLabel(t, parsed.source, parsed.speaker)
+  }
+  var hasVoiceprintFor = (profiles, name, source) => {
+    const target = String(name ?? '')
+      .trim()
+      .toLocaleLowerCase()
+    if (!target) return false
+    const profile = (profiles ?? []).find(
+      item =>
+        String(item?.name ?? '')
+          .trim()
+          .toLocaleLowerCase() === target,
+    )
+    if (!profile) return false
+    const track = source === 'mic' || source === 'remote' ? source : 'legacy'
+    return (profile.templates ?? []).some(template => template?.source === track)
   }
 
   // src/client.js
@@ -3175,6 +3196,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         speakerCountText,
         onMergeSpeaker,
         onRememberVoice,
+        voiceprintProfiles,
         modelInstalled,
       }) {
         return h(
@@ -3293,6 +3315,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                     speakerCountText,
                     onMergeSpeaker,
                     onRememberVoice,
+                    voiceprintProfiles,
                   })
                 : null,
             ),
@@ -3820,7 +3843,27 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         speakerCountText,
         onMergeSpeaker,
         onRememberVoice,
+        voiceprintProfiles,
       }) {
+        const [voiceprintNotice, setVoiceprintNotice] = React.useState(null)
+        const voiceprintTimer = React.useRef(null)
+        React.useEffect(
+          () => () => {
+            if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+          },
+          [],
+        )
+        const rememberVoice = async speaker => {
+          const name = lookupSpeakerName(speaker)
+          if (!name || !onRememberVoice) return
+          if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+          const ok = await onRememberVoice(speaker, name)
+          setVoiceprintNotice({
+            text: t(ok ? 'voiceprintRemembered' : 'voiceprintRememberFailed', { name }),
+            tone: ok ? '#86efac' : '#fbbf24',
+          })
+          voiceprintTimer.current = setTimeout(() => setVoiceprintNotice(null), 4e3)
+        }
         return h(
           React.Fragment,
           null,
@@ -3839,6 +3882,17 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
             t('voiceprintMatchingHint'),
           ),
+          voiceprintNotice
+            ? h(
+                'div',
+                {
+                  role: 'status',
+                  'aria-live': 'polite',
+                  style: { fontSize: 12, color: voiceprintNotice.tone, marginBottom: 10 },
+                },
+                voiceprintNotice.text,
+              )
+            : null,
           h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
           h(
             'div',
@@ -3884,16 +3938,20 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                   h('span', { style: { minWidth: 120 } }, speakerRefLabel(t, speaker, lookupSpeakerName(speaker))),
                   h('span', { style: { fontSize: 11, opacity: 0.6 } }, speakerCountText(speaker)),
                   h('span', { style: { flex: 1 } }),
-                  lookupSpeakerName(speaker)
-                    ? actionButton(
-                        t('rememberVoiceprint'),
-                        () => void onRememberVoice(speaker, lookupSpeakerName(speaker)),
-                        {
-                          key: domKey('rememberVoice', speaker),
-                          size: 'small',
-                          title: t('rememberVoiceprintHint'),
-                        },
+                  lookupSpeakerName(speaker) &&
+                    hasVoiceprintFor(voiceprintProfiles, lookupSpeakerName(speaker), parseSpeakerRef(speaker).source)
+                    ? h(
+                        'span',
+                        { title: t('voiceprintSavedHint'), style: { fontSize: 11, color: '#86efac' } },
+                        t('voiceprintSaved'),
                       )
+                    : null,
+                  lookupSpeakerName(speaker)
+                    ? actionButton(t('rememberVoiceprint'), () => void rememberVoice(speaker), {
+                        key: domKey('rememberVoice', speaker),
+                        size: 'small',
+                        title: t('rememberVoiceprintHint'),
+                      })
                     : null,
                   speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length >
                     1
@@ -4249,7 +4307,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const [speakerMenu, setSpeakerMenu] = React.useState(null)
         const [renaming, setRenaming] = React.useState(null)
         const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
-        const [voiceprintCount, setVoiceprintCount] = React.useState(0)
+        const [voiceprintProfiles, setVoiceprintProfiles] = React.useState([])
         const pushNotice = notices.push
         const clearNotice = notices.clear
         const loadRegistry = React.useCallback(async () => {
@@ -4258,7 +4316,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         }, [])
         const loadVoiceprints = React.useCallback(async () => {
           const value = await getJson('/voiceprints')
-          if (value) setVoiceprintCount(Array.isArray(value.profiles) ? value.profiles.length : 0)
+          if (value) setVoiceprintProfiles(Array.isArray(value.profiles) ? value.profiles : [])
         }, [])
         React.useEffect(() => {
           void loadRegistry()
@@ -4280,14 +4338,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             source: parsed.source,
             name,
           })
-          pushNotice(
-            eventNotice(
-              'voiceprintNotice',
-              result.ok ? t('voiceprintRemembered', { name }) : t('voiceprintRememberFailed'),
-              result.ok ? 'success' : 'warning',
-            ),
-          )
-          if (result.ok) void loadVoiceprints()
+          if (result.ok) await loadVoiceprints()
+          return result.ok
         }
         const renamingRef = React.useRef(null)
         React.useEffect(() => {
@@ -4418,7 +4470,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           cancelRename,
           openSpeakerMenu,
           rememberVoiceprint,
-          voiceprintCount,
+          voiceprintCount: voiceprintProfiles.length,
+          voiceprintProfiles,
           matchVoiceprints,
           diarizeNow,
           deleteDiarization,
@@ -5349,6 +5402,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 speakerCountText,
                 onMergeSpeaker: speakers.mergeSpeaker,
                 onRememberVoice: speakers.rememberVoiceprint,
+                voiceprintProfiles: speakers.voiceprintProfiles,
                 modelInstalled,
               })
             : null,
