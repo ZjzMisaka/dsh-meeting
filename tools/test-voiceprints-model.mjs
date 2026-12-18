@@ -91,7 +91,7 @@ try {
 
   // Swap the numeric ids: rematching must follow the voices, not old numbers.
   writeCaptions(captions.map(item => ({ ...item, speaker: item.speaker === 1 ? 2 : 1 })))
-  const rematched = await service.rematchMeeting({ dir })
+  const rematched = await service.matchMeeting({ dir })
   assert.equal(rematched.ok, true)
   assert.equal(rematched.matched, 2, JSON.stringify(rematched))
   assert.equal(names['mic:2'], 'Alice')

@@ -1423,63 +1423,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Options shown before a manual speaker-separation pass. */
-    function DiarizeDialog({ t, dialog, confirmLabel, onClose, onToggleMatch, onConfirm }) {
-      if (!dialog) return null
-      return h(
-        React.Fragment,
-        null,
-        h('div', {
-          style: { position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(8,10,16,.25)' },
-          onMouseDown: onClose,
-        }),
-        h(
-          'div',
-          {
-            role: 'dialog',
-            'aria-modal': 'true',
-            'aria-label': t('diarizeDialogTitle'),
-            style: {
-              position: 'fixed',
-              left: '50%',
-              top: '22%',
-              transform: 'translateX(-50%)',
-              zIndex: 31,
-              width: 'min(420px, calc(100% - 32px))',
-              padding: 16,
-              borderRadius: 12,
-              background: '#1e222c',
-              color: '#f2f3f5',
-              border: '1px solid rgba(255,255,255,.14)',
-              boxShadow: '0 18px 48px rgba(0,0,0,.45)',
-            },
-          },
-          h('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('diarizeDialogTitle')),
-          h(
-            'label',
-            { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' } },
-            h('input', {
-              type: 'checkbox',
-              checked: dialog.matchVoiceprints === true,
-              onChange: event => onToggleMatch(event.target.checked),
-            }),
-            h('span', null, t('diarizeMatchVoiceprints')),
-          ),
-          h(
-            'div',
-            { style: { fontSize: 11, color: '#9aa4b2', lineHeight: 1.5, margin: '6px 0 14px' } },
-            t('diarizeMatchVoiceprintsHint'),
-          ),
-          h(
-            'div',
-            { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-            actionButton(t('cancel'), onClose, { key: 'cancelDiarize' }),
-            actionButton(confirmLabel, onConfirm, { key: 'confirmDiarize' }),
-          ),
-        ),
-      )
-    }
-
     /** The speaker popover: rename, reassign this caption, or merge speakers. */
     function SpeakerMenu({ t, menu, speakerIds, lookupSpeakerName, onClose, onAssign, onMerge, onRename }) {
       if (!menu) return null
@@ -1602,6 +1545,7 @@ window.__ModuleLoader__.load({
       hasMinutes,
       minutesBusy,
       onDiarize,
+      onMatchVoiceprints,
       onAskDeleteDiarization,
       onRefine,
       onRecut,
@@ -1628,6 +1572,27 @@ window.__ModuleLoader__.load({
             key: 'diarize',
             disabled: diarizeReason !== null,
             reason: diarizeReason,
+          }),
+        )
+        const voiceprintReason = recording
+          ? t('reasonRecording')
+          : !supportsDiarize
+            ? t('reasonNoDiarization')
+            : speakerIds.length === 0
+              ? t('reasonNeedSpeakers')
+              : state.diarizing
+                ? t('reasonDiarizing')
+                : state.refining
+                  ? t('reasonRefining')
+                  : recutting
+                    ? t('reasonRecutting')
+                    : null
+        buttons.push(
+          actionButton(t('matchVoiceprints'), onMatchVoiceprints, {
+            key: 'matchVoiceprints',
+            disabled: voiceprintReason !== null,
+            reason: voiceprintReason,
+            title: t('matchVoiceprintsHint'),
           }),
         )
         // Deleting labels cleans up an existing result; it appears once there is
@@ -3181,7 +3146,6 @@ window.__ModuleLoader__.load({
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
-      const [diarizeDialog, setDiarizeDialog] = React.useState(null)
       const pushNotice = notices.push
       const clearNotice = notices.clear
 
@@ -3262,20 +3226,8 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
-      const openDiarizeDialog = () => {
-        setConfirmDiarizeDelete(false)
-        setSpeakerMenu(null)
-        setDiarizeDialog({ matchVoiceprints: false })
-      }
-
-      const closeDiarizeDialog = () => setDiarizeDialog(null)
-
-      const toggleDiarizeMatch = checked =>
-        setDiarizeDialog(previous => (previous ? { ...previous, matchVoiceprints: checked } : previous))
-
       /** Speaker separation is explicit: run it, re-run it, or delete the result. */
-      const diarizeNow = async (options = {}) => {
-        setDiarizeDialog(null)
+      const diarizeNow = async () => {
         setConfirmDiarizeDelete(false)
         setSpeakerMenu(null)
         clearNotice('speakerNotice')
@@ -3284,10 +3236,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              ...(viewing ? { id: viewing.id } : {}),
-              ...(options.matchVoiceprints === true ? { matchVoiceprints: true } : {}),
-            }),
+            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           if (!response.ok) {
             let code = ''
@@ -3307,6 +3256,29 @@ window.__ModuleLoader__.load({
         } catch {
           pushNotice(eventNotice('speakerNotice', t('diarizeFailed'), 'error', { meetingId }))
         }
+      }
+
+      const matchVoiceprints = async () => {
+        clearNotice('speakerNotice')
+        const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
+        const result = await postJson('/voiceprints/match', viewing ? { id: viewing.id } : {})
+        if (!result.ok) {
+          pushNotice(eventNotice('speakerNotice', t('voiceprintMatchFailed'), 'warning', { meetingId }))
+          return
+        }
+        if ((result.data.profiles ?? 0) === 0) {
+          pushNotice(eventNotice('speakerNotice', t('voiceprintNoProfiles'), 'info', { meetingId }))
+          return
+        }
+        pushNotice(
+          eventNotice(
+            'speakerNotice',
+            t('voiceprintMatchDone', { matched: result.data.matched ?? 0, total: result.data.total ?? 0 }),
+            result.data.matched > 0 ? 'success' : 'info',
+            { meetingId },
+          ),
+        )
+        if (viewing) void loadMeeting(viewing.id, { open: true })
       }
 
       const deleteDiarization = async () => {
@@ -3364,10 +3336,7 @@ window.__ModuleLoader__.load({
         cancelRename,
         openSpeakerMenu,
         rememberVoiceprint,
-        diarizeDialog,
-        openDiarizeDialog,
-        closeDiarizeDialog,
-        toggleDiarizeMatch,
+        matchVoiceprints,
         diarizeNow,
         deleteDiarization,
         assignSpeaker,
@@ -4275,7 +4244,8 @@ window.__ModuleLoader__.load({
               targets: config.targets,
               hasMinutes,
               minutesBusy: minutes.busy,
-              onDiarize: speakers.openDiarizeDialog,
+              onDiarize: speakers.diarizeNow,
+              onMatchVoiceprints: speakers.matchVoiceprints,
               onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
               onRefine: jobs.refineNow,
               onRecut: jobs.recutNow,
@@ -4433,15 +4403,6 @@ window.__ModuleLoader__.load({
               modelInstalled,
             })
           : null,
-        h(DiarizeDialog, {
-          t,
-          dialog: speakers.diarizeDialog,
-          confirmLabel: speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'),
-          onClose: speakers.closeDiarizeDialog,
-          onToggleMatch: speakers.toggleDiarizeMatch,
-          onConfirm: () =>
-            void speakers.diarizeNow({ matchVoiceprints: speakers.diarizeDialog?.matchVoiceprints === true }),
-        }),
         h(SpeakerMenu, {
           t,
           menu: speakers.speakerMenu,

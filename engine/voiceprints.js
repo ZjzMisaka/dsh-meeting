@@ -198,8 +198,8 @@ export function createVoiceprints(runtime) {
     }
   }
 
-  /** Re-evaluate every diarized speaker of an existing meeting against profiles. */
-  service.rematchMeeting = async ({ dir }) => {
+  /** Match every diarized speaker of a meeting against the saved profiles. */
+  service.matchMeeting = async ({ dir }) => {
     if (!canLearn()) throw new Error('voiceprints-unavailable')
     if (manualActive) throw new Error('voiceprints-busy')
     const captions = readMeetingCaptions(dir)
@@ -212,7 +212,7 @@ export function createVoiceprints(runtime) {
     }
     if (keys.size === 0) throw new Error('no-speakers')
     const document = readDocument()
-    if (document.profiles.length === 0) return { ok: true, total: keys.size, matched: 0, matches: [] }
+    if (document.profiles.length === 0) return { ok: true, total: keys.size, matched: 0, matches: [], profiles: 0 }
     manualActive = true
     try {
       const groups = [...keys.values()].map(group => ({
@@ -252,6 +252,7 @@ export function createVoiceprints(runtime) {
       runtime.broadcast({ type: 'voiceprints', kind: 'rematched', dir })
       return {
         ok: true,
+        profiles: document.profiles.length,
         total: keys.size,
         matched: chosen.length,
         matches: chosen.map(item => ({

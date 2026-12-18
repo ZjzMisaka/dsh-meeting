@@ -594,40 +594,52 @@ try {
   tree = render()
   assert.equal(settingsPayload.voiceprintMatching, true, 'enabling live voiceprint matching posts its setting')
 
-  // Diarization opens a choice dialog; its checkbox is passed to the engine.
-  let diarizeButton = buttons(tree).find(item => item.props?.key === 'diarize')
-  assert.ok(diarizeButton, 'the separation button is rendered')
-  diarizeButton.props.onClick()
+  // Matching saved voiceprints is a separate button, disabled until speaker
+  // separation has produced speaker labels; diarization itself posts directly.
+  const captionsWithSpeakers = engineState.captions
+  engineState.captions = captionsWithSpeakers.map(caption => {
+    const copy = { ...caption }
+    delete copy.speaker
+    delete copy.speakerName
+    return copy
+  })
   tree = render()
   await settle()
   tree = render()
-  let diarizeDialog = null
-  walk(tree, node => {
-    if (node.props?.role === 'dialog' && textOf(node).includes('diarizeDialogTitle')) diarizeDialog = node
-  })
-  assert.ok(diarizeDialog, 'the separation button opens an options dialog')
-  let matchVoiceprints = null
-  walk(diarizeDialog, node => {
-    if (node.type === 'input' && node.props?.type === 'checkbox') matchVoiceprints = node
-  })
-  assert.ok(matchVoiceprints)
-  assert.equal(matchVoiceprints.props.checked, false, 'matching saved voiceprints is an explicit choice')
-  matchVoiceprints.props.onChange({ target: { checked: true } })
+  let matchButton = buttons(tree).find(item => item.props?.key === 'matchVoiceprints')
+  assert.ok(matchButton, 'the voiceprint matching button is rendered')
+  assert.equal(matchButton.props['aria-disabled'], 'true', 'matching waits for speaker separation')
+  assert.equal(matchButton.props.title, 'reasonNeedSpeakers', 'the disabled reason points to separation first')
+  engineState.captions = captionsWithSpeakers
   tree = render()
   await settle()
   tree = render()
-  const confirmDiarize = buttons(tree).find(item => item.props?.key === 'confirmDiarize')
-  assert.ok(confirmDiarize, 'the options dialog has a confirmation button')
-  confirmDiarize.props.onClick()
+  matchButton = buttons(tree).find(item => item.props?.key === 'matchVoiceprints')
+  assert.equal(matchButton.props['aria-disabled'], undefined, 'matching activates once speakers are separated')
+  const beforeMatchCalls = fetchCalls.filter(call => call === 'POST /voiceprints/match').length
+  matchButton.props.onClick()
   await new Promise(resolve => setTimeout(resolve, 30))
   await settle()
-  const diarizeRequest = fetchBodies.filter(item => item.path === '/diarize').at(-1)
-  assert.ok(diarizeRequest, 'confirming posts the separation request')
   assert.equal(
-    JSON.parse(diarizeRequest.body).matchVoiceprints,
-    true,
-    'the selected voiceprint matching choice is sent',
+    fetchCalls.filter(call => call === 'POST /voiceprints/match').length,
+    beforeMatchCalls + 1,
+    'the separate button posts a voiceprint match request',
   )
+  tree = render()
+  await settle()
+  tree = render()
+  const diarizeButton = buttons(tree).find(item => item.props?.key === 'diarize')
+  const beforeDiarizeCalls = fetchCalls.filter(call => call === 'POST /diarize').length
+  diarizeButton.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await settle()
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /diarize').length,
+    beforeDiarizeCalls + 1,
+    'the diarization button posts immediately without a dialog',
+  )
+  const diarizeRequest = fetchBodies.filter(item => item.path === '/diarize').at(-1)
+  assert.equal('matchVoiceprints' in JSON.parse(diarizeRequest.body), false)
   tree = render()
   await settle()
   tree = render()

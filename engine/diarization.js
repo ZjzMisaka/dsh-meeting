@@ -181,23 +181,10 @@ export function createDiarization(runtime) {
   }
 
   /** Persist the labels of a finished legacy single-track pass. */
-  service.saveResult = async (dir, captions, quality, groups, matchVoiceprints = false) => {
+  service.saveResult = (dir, captions, quality, groups) => {
     writeFinalTranscript(dir, captions)
     applySpeakerNames(dir, captions)
-    const voiceprints = matchVoiceprints ? await runVoiceprintMatch(dir) : null
     service.saveReport(dir, { quality, groups })
-    return voiceprints
-  }
-
-  /** Optional post-pass: match the freshly assigned speakers to saved profiles. */
-  async function runVoiceprintMatch(dir) {
-    if (!runtime.voiceprints) return null
-    try {
-      return await runtime.voiceprints.rematchMeeting({ dir })
-    } catch (error) {
-      console.warn('[voiceprints] match after speaker separation skipped:', error.message)
-      return { ok: false, error: error.message }
-    }
   }
 
   /**
@@ -265,7 +252,7 @@ export function createDiarization(runtime) {
    * A tracked meeting: segment each source independently, with its own expected
    * count, embedding space and quality verdict.
    */
-  service.startTracked = async (dir, captions, sources, matchVoiceprints = false) => {
+  service.startTracked = async (dir, captions, sources) => {
     const { state, settings } = runtime
     const started = Date.now()
     const previousKeys = new Map(captions.map(caption => [String(caption.id), captionSpeakerKey(caption)]))
@@ -394,7 +381,6 @@ export function createDiarization(runtime) {
       if (tracks[source]) tracks[source].groups = groups.filter(group => group.source === source)
     }
     writeFinalTranscript(dir, captions)
-    const voiceprints = matchVoiceprints ? await runVoiceprintMatch(dir) : null
     service.saveReport(dir, { groups, tracks })
     // A saved meeting's notice is still scoped by diarizeDir in the page. The
     // report above only updates live state when the target is the live one.
@@ -405,22 +391,15 @@ export function createDiarization(runtime) {
         (rejected.length ? ` (rejected: ${rejected.join(', ')})` : '') +
         ` in ${((Date.now() - started) / 1000).toFixed(1)}s`,
     )
-    return {
-      ok: true,
-      groups,
-      tracks,
-      ...(rejected.length ? { rejected } : {}),
-      ...(voiceprints ? { voiceprints } : {}),
-    }
+    return { ok: true, groups, tracks, ...(rejected.length ? { rejected } : {}) }
   }
 
   /**
    * Manual speaker separation: embed every caption, cluster them per source,
    * and either store the labels or refuse a track the quality report calls weak.
    */
-  service.start = async (dir, options = {}) => {
+  service.start = async dir => {
     const { state } = runtime
-    const matchVoiceprints = options.matchVoiceprints === true
     if (active) return { error: 'busy' }
     if (!diarizationAvailable(runtime.models)) return { error: 'models-missing' }
     const captions = service.captionsFor(dir)
@@ -442,7 +421,7 @@ export function createDiarization(runtime) {
     progress = { done: 0, total: captions.length }
     runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress })
     try {
-      if (sources.length > 0) return await service.startTracked(dir, captions, sources, matchVoiceprints)
+      if (sources.length > 0) return await service.startTracked(dir, captions, sources)
 
       // Legacy meetings have one mixed stream. Their count comes from the old
       // field when explicitly set, otherwise from the visible microphone count;
@@ -467,8 +446,8 @@ export function createDiarization(runtime) {
           units: captions.length,
           forced: true,
         }
-        const voiceprints = await service.saveResult(dir, captions, quality, groups, matchVoiceprints)
-        return { ok: true, quality, groups, ...(voiceprints ? { voiceprints } : {}) }
+        service.saveResult(dir, captions, quality, groups)
+        return { ok: true, quality, groups }
       }
       const result = await service.runWorker(dir, captions, {
         wavPath: meetingAudioFile(dir),
@@ -493,18 +472,13 @@ export function createDiarization(runtime) {
         }
       }
       carrySpeakerNamesAcrossRerun(dir, previousKeys, captions)
-      const voiceprints = await service.saveResult(dir, captions, result.quality, result.groups, matchVoiceprints)
+      service.saveResult(dir, captions, result.quality, result.groups)
       console.log(
         `[engine] diarized ${result.quality.units} captions / ${result.quality.speakers} speakers` +
           ` (silhouette ${result.quality.silhouette}, max share ${result.quality.maxShare})` +
           ` in ${((Date.now() - started) / 1000).toFixed(1)}s`,
       )
-      return {
-        ok: true,
-        quality: result.quality,
-        groups: result.groups,
-        ...(voiceprints ? { voiceprints } : {}),
-      }
+      return { ok: true, quality: result.quality, groups: result.groups }
     } catch (error) {
       console.error('[engine] diarization failed:', error.message)
       state.speakerQuality = { failed: true }
