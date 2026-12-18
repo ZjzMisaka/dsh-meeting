@@ -40,6 +40,8 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
   /** Correction has its own small retry budget; a failed one never hides raw. */
   const correctionRetries = new Map()
   const correctionFailed = new Set()
+  /** Tokens for AI revisions currently in flight; minutes waits for these before freezing evidence. */
+  const correcting = new Set()
   let tickTimer = null
   let progressTimer = null
   let reportedProgress = ''
@@ -335,6 +337,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
         failed.clear()
         correctionRetries.clear()
         correctionFailed.clear()
+        correcting.clear()
         reportedProgress = ''
         log(
           `translation attached to ${String(lastDir ?? '(no meeting)')
@@ -396,8 +399,11 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
             item.correct === true && !correctionFailed.has(item.id)
               ? correctOne(item, queue, translationTargets)
               : translateOne(item, queue.translateModel, queue.translateEffort)
+          const correctionToken = item.correct === true && !correctionFailed.has(item.id) ? { id: item.id } : null
+          if (correctionToken) correcting.add(correctionToken)
           void revision.finally(() => {
             inFlight.delete(item.id)
+            if (correctionToken) correcting.delete(correctionToken)
             scheduleTick(0)
           })
         }
@@ -544,5 +550,5 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     if (progressTimer) clearTimeout(progressTimer)
   }
 
-  return { start, stop, stopEvents }
+  return { start, stop, stopEvents, isCorrecting: () => correcting.size > 0 }
 }

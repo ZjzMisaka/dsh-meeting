@@ -44,6 +44,7 @@ const state = {
 const prompts = []
 const generated = []
 const detailIds = []
+let correcting = true
 
 const client = {
   status: async () => state,
@@ -56,7 +57,15 @@ const client = {
       return {
         captions: [
           { id: 's0001', seq: 1, t0: 0, t1: 1, text: 'RECUT ONE', lang: 'en' },
-          { id: 's0002', seq: 2, t0: 1, t1: 2, text: 'RECUT TWO', lang: 'en' },
+          {
+            id: 's0002',
+            seq: 2,
+            t0: 1,
+            t1: 2,
+            text: 'RECUT TWO',
+            lang: 'en',
+            ai: { text: 'RECUT TWO FIXED', changed: true },
+          },
         ],
       }
     }
@@ -88,7 +97,9 @@ const llm = {
             claimId: 'c002',
             status: 'supported',
             reason: 'The second caption says this.',
-            supporting: [{ id: 's0002', quote: 'RECUT TWO' }],
+            correction: 'reasonable',
+            correctionReason: 'The corrected wording fits the context.',
+            supporting: [{ id: 's0002', quote: 'RECUT TWO', correctedQuote: 'RECUT TWO FIXED' }],
           },
         ],
       }
@@ -98,7 +109,10 @@ const llm = {
       brief: { paragraph: [], topics: [] },
       summary: [
         { text: 'RECUT ONE', evidence: [{ id: 's0001', quote: 'RECUT ONE' }] },
-        { text: 'RECUT TWO', evidence: [{ id: 's0002', quote: 'RECUT TWO' }] },
+        {
+          text: 'RECUT TWO FIXED',
+          evidence: [{ id: 's0002', quote: 'RECUT TWO', correctedQuote: 'RECUT TWO FIXED' }],
+        },
       ],
       decisions: [],
       actions: [],
@@ -113,15 +127,25 @@ const service = createMinutes({
   log: () => {},
   logThrottled: () => {},
   paths: { meetings: join(root, 'meetings') },
+  isCorrecting: () => correcting,
 })
 
 let failure = null
 try {
   service.start()
+  await sleep(4500)
+  assert.equal(
+    existsSync(join(recutDir, 'minutes.md')),
+    false,
+    'minutes wait for an in-flight live AI revision before freezing their evidence snapshot',
+  )
+  assert.equal(state.minutesGenerating, false, 'a waiting manual request is not consumed')
+  correcting = false
   assert.ok(await waitFor(() => existsSync(join(recutDir, 'minutes.md')), 10000), 'the re-cut minutes file is written')
   const written = readFileSync(join(recutDir, 'minutes.md'), 'utf8')
   assert.match(written, /# Recut minutes/)
   assert.match(written, /- RECUT ONE \[00:00\]\(#s0001\)/)
+  assert.match(written, /- RECUT TWO FIXED \[00:01\]\(#s0002\)/)
   assert.ok(existsSync(join(recutDir, 'minutes.audit.json')), 'the audit is written beside the minutes')
   const audit = JSON.parse(readFileSync(join(recutDir, 'minutes.audit.json'), 'utf8'))
   assert.equal(audit.status, 'verified')
@@ -135,9 +159,21 @@ try {
     'the prompt uses the re-cut transcript',
   )
   assert.ok(
+    prompts.some(prompt => prompt.includes('RAW: RECUT TWO') && prompt.includes('AI-CORRECTED: RECUT TWO FIXED')),
+    'the minutes generator receives both raw and corrected text together',
+  )
+  assert.ok(
     prompts.some(prompt => prompt.includes('independent fact checker') && prompt.includes('RECUT TWO')),
     'a separate verifier call reads the same re-cut transcript',
   )
+  assert.ok(
+    prompts.some(prompt => prompt.includes('Do not assume RAW is semantically correct')),
+    'the verifier is told neither raw nor corrected text is automatically true',
+  )
+  assert.equal(audit.claims[1].evidence[0].quote, 'RECUT TWO')
+  assert.equal(audit.claims[1].evidence[0].correctedQuote, 'RECUT TWO FIXED')
+  assert.equal(audit.claims[1].verdict.correction, 'reasonable')
+  assert.equal(audit.correctionsDigest !== undefined, true)
 
   // The engine can restart without the host: its request counter starts over at
   // 1 (the value the host already consumed). The target directory must still

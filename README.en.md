@@ -12,7 +12,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 |---|---|
 | Recording | Saves microphone and optional computer-output tracks as separate 16 kHz mono WAVs on one capture timeline; falls back to microphone-only when system audio is unavailable |
 | Live captions | Local voice-activity detection and speech recognition for Chinese, Japanese, English, Cantonese and Korean; a separate overlay shows the latest lines |
-| AI correction (experimental) | Off by default. The raw caption appears first, then the selected model asynchronously revises it using a meeting prompt, with removed and added text shown as a red/green diff. The raw wording is kept; when translation is on, one call does both |
+| AI correction (experimental) | Off by default. The raw caption appears first, then the selected model asynchronously revises it using a meeting prompt, with removed and added text shown as a red/green diff. The raw wording is kept; when translation is on, one call does both; minutes use both readings and verify them in context |
 | Translation | Per-caption translation into selected languages, with model, reasoning level and context settings |
 | Retranslation | Re-translates a whole meeting with a chosen model and reasoning level |
 | Speaker separation | Clusters the microphone and remote tracks independently; labels, renames and merges stay within a track; expected counts can be supplied |

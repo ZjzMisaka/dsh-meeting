@@ -25,7 +25,9 @@ Each meeting is a local-time directory id, `YYYYMMDD-HHMMSS`, under the configur
 
 Do not rename these files in a cleanup. Add a new format plus a reader fallback, and keep compatibility fixtures in tests.
 
-AI corrections are display metadata, not a replacement of the transcript: `transcript.jsonl`, `transcript.final.jsonl` and minutes still use the original recognised `text`. Later translation requests use the accepted revised text when present. When a meeting is read, `ai-corrections.json` adds `ai: {text, diff, changed, model, signature, at}` and `aiRevision` to the in-memory caption. Older meetings without this file behave exactly as before.
+AI corrections are interpretation metadata, not a replacement of the transcript: `transcript.jsonl` and `transcript.final.jsonl` still keep the original recognised `text`. Later translation requests use the accepted revised text when present. When a meeting is read, `ai-corrections.json` adds `ai: {text, diff, changed, model, signature, at}` and `aiRevision` to the in-memory caption. Older meetings without this file behave exactly as before.
+
+Minutes generation and its independent verification receive both versions under the same caption id. A citation's `quote` must still be an exact substring of raw `text`; an optional `correctedQuote` must be an exact substring of that caption's AI-corrected text. Evidence also records `correctedText` when a correction exists. The verifier returns a `correction` assessment (`unchanged`, `reasonable`, `unclear` or `distorts`) alongside its support verdict. Safe claims may use corrected wording, while a suspicious or materially meaning-changing correction cannot be marked verified. Audit schema 2 adds `correctionsDigest`, which invalidates the audit when the corrected evidence changes; schema 1 audits remain readable and keep checking their original transcript digest.
 
 ## Tracks and speaker keys
 

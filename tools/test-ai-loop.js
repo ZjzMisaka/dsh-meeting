@@ -8,6 +8,10 @@ globalThis.WebSocket = class {
   addEventListener() {}
   close() {}
 }
+let releaseFirst
+const firstGate = new Promise(resolve => {
+  releaseFirst = resolve
+})
 
 const world = {
   pending: [],
@@ -64,6 +68,7 @@ const llm = {
     assert.equal(preferred, 'vendor|correction-model')
     assert.equal(options.effort, 'off')
     if (prompt.includes('Raw ASR subtitle:\n悬界芯片')) {
+      await firstGate
       return { text: '玄戒芯片', translations: { en: 'Xuanjie chip', ja: 'ignored' } }
     }
     if (prompt.includes('Raw ASR subtitle:\n公投安装')) return { text: '弓头安装', translations: {} }
@@ -98,6 +103,9 @@ const loop = createTranslateLoop({
 })
 loop.start()
 try {
+  for (let attempt = 0; attempt < 40 && world.prompts.length < 1; attempt++) await sleep(100)
+  assert.equal(loop.isCorrecting(), true, 'an in-flight AI revision is visible to the minutes snapshot gate')
+  releaseFirst()
   for (let attempt = 0; attempt < 40 && world.posts.length < 1; attempt++) await sleep(100)
   assert.equal(world.posts.length, 1, 'the combined correction+translation result is posted')
   const first = world.posts[0]
@@ -109,6 +117,8 @@ try {
   assert.ok(world.prompts[0].includes('上一句：讨论芯片'))
   assert.ok(world.prompts[0].includes('玄戒芯片'))
   assert.ok(world.prompts[0].includes('en (English)'))
+  for (let attempt = 0; attempt < 20 && loop.isCorrecting(); attempt++) await sleep(50)
+  assert.equal(loop.isCorrecting(), false)
 
   // With no translation targets, the same loop still corrects because aiCorrect is on.
   world.targets = []

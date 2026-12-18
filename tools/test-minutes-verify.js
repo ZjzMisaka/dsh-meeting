@@ -13,12 +13,15 @@ import {
   MINUTES_AUDIT_VERSION,
   applyVerification,
   buildMinutes,
+  correctedCaptionText,
+  correctionsDigest,
   formatMinuteTime,
   inspectDraft,
   minuteSpeakerKey,
   minuteSpeakerLabel,
   textDigest,
   transcriptDigest,
+  verificationPrompt,
 } from '../lib/minutes-verify.js'
 
 const captions = [
@@ -519,6 +522,268 @@ try {
   assert.equal(readMinutesAudit(dir, { minutes: built.markdown, captions }), null)
 } finally {
   rmSync(dir, { recursive: true, force: true })
+}
+
+// —— AI-corrected captions: raw remains the citation anchor, correction is contextual evidence ——
+{
+  const aiCaptions = [
+    {
+      id: 'a0001',
+      t0: 0,
+      t1: 2,
+      text: '我们决定采用县城池。',
+      lang: 'zh',
+      source: 'mic',
+      speaker: 1,
+      speakerName: '张三',
+      ai: { text: '我们决定采用线程池。', changed: true, model: 'test-model', signature: 'sig-1' },
+    },
+    {
+      id: 'a0002',
+      t0: 3,
+      t1: 5,
+      text: '预算是一百二十元。',
+      lang: 'zh',
+      source: 'mic',
+      speaker: 1,
+      speakerName: '张三',
+      ai: { text: '预算是一千二百元。', changed: true, model: 'test-model', signature: 'sig-1' },
+    },
+  ]
+  assert.equal(correctedCaptionText(aiCaptions[0]), '我们决定采用线程池。')
+  assert.equal(correctedCaptionText(captions[0]), '')
+  assert.equal(transcriptDigest(aiCaptions), transcriptDigest([{ ...aiCaptions[0], ai: undefined }, aiCaptions[1]]))
+  const correctionsDigestBefore = correctionsDigest(aiCaptions)
+  assert.equal(
+    correctionsDigest(aiCaptions.map(c => ({ ...c, ai: { ...c.ai, model: 'another-model' } }))),
+    correctionsDigestBefore,
+    'provenance metadata alone is not an evidence-text change',
+  )
+  assert.notEqual(
+    correctionsDigest(
+      aiCaptions.map((c, i) => (i === 0 ? { ...c, ai: { ...c.ai, text: '我们决定采用协程池。' } } : c)),
+    ),
+    correctionsDigestBefore,
+    'changing a corrected reading invalidates a dual-version audit',
+  )
+
+  const correctedDraft = inspectDraft(
+    {
+      title: '技术方案会',
+      summary: [
+        {
+          text: '团队决定采用线程池。',
+          evidence: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用线程池。' }],
+        },
+        {
+          text: '会议批准了一千二百元预算。',
+          evidence: [{ id: 'a0002', quote: '预算是一百二十元。', correctedQuote: '预算是一千二百元。' }],
+        },
+      ],
+      decisions: [],
+      actions: [],
+      openQuestions: [],
+    },
+    aiCaptions,
+  )
+  assert.deepEqual(
+    correctedDraft.claims.flatMap(claim => claim.issues),
+    [],
+  )
+  assert.equal(correctedDraft.claims[0].evidence[0].quote, '我们决定采用县城池。')
+  assert.equal(correctedDraft.claims[0].evidence[0].correctedQuote, '我们决定采用线程池。')
+  assert.equal(correctedDraft.claims[0].evidence[0].correctedText, '我们决定采用线程池。')
+  const prompt = verificationPrompt(correctedDraft, [
+    '[a0001 00:00] 张三:\n  RAW: 我们决定采用县城池。\n  AI-CORRECTED: 我们决定采用线程池。',
+  ])
+  assert.ok(prompt.includes('Do not assume RAW is semantically correct'))
+  assert.ok(prompt.includes('AI-CORRECTED'))
+  assert.ok(prompt.includes('correctionReason'))
+  assert.ok(prompt.includes('"correctedQuote"'))
+
+  const correctedQuoteMismatch = inspectDraft(
+    {
+      summary: [
+        {
+          text: '团队决定采用线程池。',
+          evidence: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用协程池。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  assert.ok(correctedQuoteMismatch.claims[0].issues.some(issue => issue.code === 'corrected-quote-mismatch'))
+  const missingCorrectedQuote = inspectDraft(
+    {
+      summary: [
+        {
+          text: '团队决定采用线程池。',
+          evidence: [{ id: 'a0001', quote: '我们决定采用县城池。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  assert.ok(missingCorrectedQuote.claims[0].issues.some(issue => issue.code === 'corrected-quote-missing'))
+  const missingSupportingCorrectedQuote = applyVerification(
+    missingCorrectedQuote,
+    {
+      verdicts: [
+        {
+          claimId: 'c001',
+          status: 'supported',
+          reason: '只有原文字段。',
+          correction: 'reasonable',
+          supporting: [{ id: 'a0001', quote: '我们决定采用县城池。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  assert.equal(missingSupportingCorrectedQuote.claims[0].status, 'pending')
+  assert.ok(
+    missingSupportingCorrectedQuote.claims[0].issues.some(issue => issue.code === 'support-corrected-quote-missing'),
+  )
+
+  const verdicts = {
+    verdicts: [
+      {
+        claimId: 'c001',
+        status: 'supported',
+        reason: '上下文明确在讨论线程池。',
+        correction: 'reasonable',
+        correctionReason: '“线程池”符合上下文，原文“县城池”是同音误识别。',
+        supporting: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用线程池。' }],
+      },
+      {
+        claimId: 'c002',
+        status: 'supported',
+        reason: '预算数字已说明。',
+        correction: 'distorts',
+        correctionReason: '把一百二十改成一千二百会改变预算金额。',
+        supporting: [{ id: 'a0002', quote: '预算是一百二十元。', correctedQuote: '预算是一千二百元。' }],
+      },
+    ],
+  }
+  const checked = applyVerification(correctedDraft, verdicts, aiCaptions)
+  assert.equal(checked.claims[0].status, 'verified')
+  assert.equal(checked.claims[0].verdict.correction, 'reasonable')
+  assert.equal(checked.claims[0].evidence[0].correctedQuote, '我们决定采用线程池。')
+  assert.equal(checked.claims[1].status, 'pending')
+  assert.equal(checked.claims[1].verdict.correction, 'distorts')
+  assert.ok(checked.claims[1].issues.some(issue => issue.code === 'correction-distorts'))
+  assert.equal(checked.status, 'partial')
+  assert.equal(checked.counts.verified, 1)
+
+  const missingAssessment = applyVerification(
+    correctedDraft,
+    {
+      verdicts: [
+        {
+          claimId: 'c001',
+          status: 'supported',
+          reason: '原文本身就比改后的词更常见。',
+          supporting: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用线程池。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  assert.equal(missingAssessment.claims[0].status, 'pending')
+  assert.ok(missingAssessment.claims[0].issues.some(issue => issue.code === 'correction-review-missing'))
+
+  for (const correction of ['unclear', 'distorts']) {
+    const tested = applyVerification(
+      inspectDraft(
+        {
+          summary: [
+            {
+              text: '团队决定采用线程池。',
+              evidence: [{ id: 'a0001', quote: '我们决定采用县城池。' }],
+            },
+          ],
+        },
+        aiCaptions,
+      ),
+      {
+        verdicts: [
+          {
+            claimId: 'c001',
+            status: 'supported',
+            reason: '候选结论。',
+            correction,
+            correctionReason: '需要审核。',
+            supporting: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用线程池。' }],
+          },
+        ],
+      },
+      aiCaptions,
+    )
+    assert.equal(tested.claims[0].status, 'pending')
+    assert.ok(tested.claims[0].issues.some(issue => issue.code === `correction-${correction}`))
+  }
+
+  const invalidSupport = applyVerification(
+    inspectDraft(
+      {
+        summary: [
+          {
+            text: '团队决定采用线程池。',
+            evidence: [{ id: 'a0001', quote: '我们决定采用县城池。' }],
+          },
+        ],
+      },
+      aiCaptions,
+    ),
+    {
+      verdicts: [
+        {
+          claimId: 'c001',
+          status: 'supported',
+          reason: '候选结论。',
+          correction: 'reasonable',
+          supporting: [{ id: 'a0001', quote: '我们决定采用县城池。', correctedQuote: '我们决定采用协程池。' }],
+        },
+      ],
+    },
+    aiCaptions,
+  )
+  assert.equal(invalidSupport.claims[0].status, 'pending')
+  assert.ok(invalidSupport.claims[0].issues.some(issue => issue.code === 'support-corrected-quote-invalid'))
+
+  const dualBuilt = buildMinutes(
+    { ...checked, title: '技术方案会', language: 'zh' },
+    { meetingId: '20260101-000007', writer: 'automatic', captions: aiCaptions },
+  )
+  assert.equal(dualBuilt.audit.schema, 2)
+  assert.equal(dualBuilt.audit.correctionsDigest, correctionsDigest(aiCaptions))
+  assert.equal(dualBuilt.audit.claims[0].evidence[0].correctedQuote, '我们决定采用线程池。')
+  assert.equal(dualBuilt.audit.claims[0].verdict.correction, 'reasonable')
+  assert.equal(dualBuilt.audit.claims[1].verdict.correction, 'distorts')
+  assert.equal(dualBuilt.audit.claims[1].verdict.correctionReason, '把一百二十改成一千二百会改变预算金额。')
+
+  const dualDir = mkdtempSync(join(tmpdir(), 'dsh-minutes-corrections-'))
+  try {
+    writeFileSync(join(dualDir, 'minutes.md'), dualBuilt.markdown)
+    writeFileSync(join(dualDir, 'minutes.audit.json'), JSON.stringify(dualBuilt.audit))
+    assert.equal(readMinutesAudit(dualDir, { minutes: dualBuilt.markdown, captions: aiCaptions }).stale, false)
+    const changedCorrection = aiCaptions.map((c, i) =>
+      i === 0 ? { ...c, ai: { ...c.ai, text: '我们决定采用协程池。' } } : c,
+    )
+    const stale = readMinutesAudit(dualDir, { minutes: dualBuilt.markdown, captions: changedCorrection })
+    assert.equal(stale.stale, true)
+    assert.ok(stale.staleReasons.includes('corrections-changed'))
+    const legacy = { ...dualBuilt.audit, schema: 1 }
+    delete legacy.correctionsDigest
+    writeFileSync(join(dualDir, 'minutes.audit.json'), JSON.stringify(legacy))
+    assert.equal(
+      readMinutesAudit(dualDir, { minutes: dualBuilt.markdown, captions: changedCorrection }).stale,
+      false,
+      'an older raw-only audit remains readable and is not invalidated by display corrections it never used',
+    )
+  } finally {
+    rmSync(dualDir, { recursive: true, force: true })
+  }
 }
 
 console.log('minutes verify: all assertions passed')

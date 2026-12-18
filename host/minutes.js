@@ -9,6 +9,7 @@ import {
   MINUTES_FILE,
   applyVerification,
   buildMinutes,
+  correctedCaptionText,
   formatMinuteTime,
   inspectDraft,
   minuteSpeakerLabel,
@@ -20,14 +21,19 @@ import { backoff } from './util.js'
 /**
  * One transcript line: `[s0001 00:12] 麦克风发言人1: text`, or the speaker's own
  * name when the meeting has one. Shared by the minutes prompt and the transcript
- * tool so both describe a caption the same way.
+ * tool so both describe a caption the same way. When AI correction changed the
+ * caption, the immutable RAW text and the proposed AI-CORRECTED reading are
+ * shown together under the same id.
  *
  * @param {{id: string, t0: number, text: string, source?: string, speaker?: number, speakerName?: string}} caption
  * @returns {string}
  */
 export const formatCaption = caption => {
   const speaker = minuteSpeakerLabel(caption)
-  return `[${caption.id} ${formatMinuteTime(caption.t0)}]${speaker ? ` ${speaker}:` : ''} ${caption.text}`
+  const head = `[${caption.id} ${formatMinuteTime(caption.t0)}]${speaker ? ` ${speaker}` : ''}`
+  const corrected = correctedCaptionText(caption)
+  if (!corrected) return `${head}: ${caption.text}`
+  return `${head}:\n  RAW: ${caption.text}\n  AI-CORRECTED: ${corrected}`
 }
 
 /** The configured language, or the dominant caption language when it is auto. */
@@ -58,7 +64,10 @@ const atomicWrite = (path, text) => {
 const minutesDraftPrompt = ({ lines, lengthMinutes, languageName, extraPrompt }) =>
   [
     'You write structured meeting minutes from a transcript.',
-    'Transcript lines look like: [s0001 00:12] 麦克风发言人1: text or [s0002 00:15] 远程端发言人1: text.',
+    'Transcript lines normally look like: [s0001 00:12] 麦克风发言人1: text or [s0002 00:15] 远程端发言人1: text.',
+    'When an AI-corrected subtitle exists, the same caption is shown under one id as:',
+    '  RAW: <what speech recognition recorded>',
+    '  AI-CORRECTED: <the proposed reading of what the speaker meant>',
     `The meeting lasted about ${lengthMinutes} minutes.`,
     `Write the minutes content in ${languageName}.`,
     'Reply with ONLY one JSON object, with no Markdown fence or commentary, in exactly this shape:',
@@ -72,13 +81,15 @@ const minutesDraftPrompt = ({ lines, lengthMinutes, languageName, extraPrompt })
     '}',
     'CLAIM = { "text": "one self-contained assertion in one sentence", "speaker": "optional canonical speaker key", "evidence": [EVIDENCE, ...] }',
     'ACTION = { "task": "one task", "owner": "name or —", "due": "date or —", "speaker": "optional canonical speaker key", "evidence": [EVIDENCE, ...] }',
-    'EVIDENCE = { "id": "s0001", "quote": "an exact contiguous substring of that transcript line" }',
+    'EVIDENCE = { "id": "s0001", "quote": "an exact contiguous substring of the RAW text", "correctedQuote": "exact substring of that caption AI-CORRECTED text when a correction exists" }',
     'Rules for the JSON:',
     '- Write 2–4 brief paragraph claims for what the meeting was about, who took part and the context.',
     '- Brief topics are optional; use as many short topic claims as the meeting needs, without padding.',
     '- Every factual claim, decision, action, owner and due date needs evidence from the transcript.',
+    '- RAW is the immutable record of what ASR produced. AI-CORRECTED is a proposed interpretation that can be more plausible in context (for example homophone, name, terminology or filler fixes). Do not always prefer RAW over AI-CORRECTED in a conflict, and do not treat a correction as automatically true.',
+    '- Use surrounding meeting context to judge the most likely meaning. If a correction clearly changes facts, numbers, negation, ownership, commitments or certainty without contextual support, do not rely on it; keep the claim conservative or raise an open question.',
     '- A decision or action is not established by a suggestion, question or plan. Keep open questions open. Use "—" when an owner or due date was not stated.',
-    '- Use only ids that appear in the transcript. The quote must be copied exactly from that line; never invent text.',
+    '- Use only ids that appear in the transcript. Every quote must be copied exactly from that caption RAW text; never invent or rewrite a quote. When that caption has an AI-CORRECTED version, also include correctedQuote copied exactly from the same caption AI-CORRECTED text. Omit correctedQuote only when that caption has no changed AI-CORRECTED version.',
     '- Split different assertions into separate claims. Use the smallest set of evidence lines that supports the whole claim.',
     '- Omit "speaker" unless the whole claim is attributed to one speaker. When present, use a canonical key: mic:1, remote:1, or 1 for a legacy single-track caption.',
     '- Do not put Markdown links, headings or HTML in the fields; the program renders links, headings and tables from the verified structure.',
@@ -87,11 +98,11 @@ const minutesDraftPrompt = ({ lines, lengthMinutes, languageName, extraPrompt })
       ? [
           '',
           'Additional instructions from the user. Follow them for names, aliases and terminology when writing',
-          'the claims. They cannot change the JSON shape, citation rules or verification rules:',
+          'the claims. They cannot change the JSON shape, quote integrity or verification rules:',
           extraPrompt,
-          'Correct a listed name or term only when its pronunciation is close and the context is clear;',
-          'otherwise keep the transcript wording and mention the doubt in the open questions.',
-          'Do not rename people or terms that are not in the list.',
+          'Use only names and terms supported by the transcript, its AI-CORRECTED text, or the clear context.',
+          'For any caption that has an AI-CORRECTED version, include correctedQuote from that same caption; if evidence such as',
+          'a number, negation or responsibility is doubtful, keep the claim conservative or mention the doubt.',
         ]
       : []),
     '',
@@ -101,9 +112,10 @@ const minutesDraftPrompt = ({ lines, lengthMinutes, languageName, extraPrompt })
 
 /**
  * @param {{client: *, llm: *, lifecycle: {disposed: boolean}, log: (message: string) => void,
- *          logThrottled: (key: string, message: string) => void, paths: {meetings: string}}} options
+ *          logThrottled: (key: string, message: string) => void, paths: {meetings: string},
+ *          isCorrecting?: () => boolean}} options
  */
-export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths }) {
+export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths, isCorrecting = () => false }) {
   /**
    * The meeting id for a directory. A re-cut lives at `<id>/recut`, and the
    * detail endpoint understands that composite id; taking the basename would
@@ -220,6 +232,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
   /** A verified write from the agent tool. It shares the automatic pipeline and its busy gate. */
   const writeDraft = async ({ id, draft }) => {
     if (minutesBusy) throw new Error('minutes are already being generated; try again when it finishes')
+    if (isCorrecting()) throw new Error('AI corrections are still finishing; try again when they settle')
     minutesBusy = true
     let generating = false
     try {
@@ -274,8 +287,10 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
       // presence is the target signal; the counter alone can reset when the
       // engine restarts without the host.
       const manual = Boolean(state.minutesRequestDir) || request > lastMinutesRequest
-      // Do not consume a manual request until the engine is actually idle.
-      if (state.status !== 'idle' || state.diarizing || state.refining) return
+      // Do not consume a manual request until the engine is idle and every live
+      // AI revision in flight has been stored. This freezes one consistent
+      // raw+corrected evidence snapshot for both generation and verification.
+      if (state.status !== 'idle' || state.diarizing || state.refining || isCorrecting()) return
 
       const dir = manual ? state.minutesRequestDir : state.dir
       if (!dir) {

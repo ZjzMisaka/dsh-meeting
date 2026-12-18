@@ -18,7 +18,12 @@ const evidenceSchema = {
       quote: {
         type: 'string',
         required: true,
-        description: 'Exact contiguous text copied from that caption; never paraphrase or invent it.',
+        description: 'Exact contiguous text copied from that caption raw ASR text; never paraphrase or invent it.',
+      },
+      correctedQuote: {
+        type: 'string',
+        description:
+          'Exact contiguous text from this same caption AI-corrected version. Required whenever that caption has a changed AI-corrected version; never mix captions.',
       },
     },
   },
@@ -90,7 +95,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
     defineTool({
       name: 'meeting_transcript',
       description:
-        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程端发言人N: text (or a user-assigned name). The two source prefixes are separate speaker groups. To write minutes, read this transcript and pass a structured draft to meeting_write_minutes; that tool verifies every citation and writes minutes.md. Do not write minutes.md directly with a generic file tool if you want it marked verified. Do not paste the transcript into minutes.md.',
+        'Read the live meeting transcript, one line per caption, formatted as [segment_id mm:ss] 麦克风发言人N: text or 远程端发言人N: text (or a user-assigned name). When AI correction changed a caption, the same id shows RAW and AI-CORRECTED versions. RAW is the citation record; AI-CORRECTED is a proposed contextual reading that can be the better meaning. The two source prefixes are separate speaker groups. To write minutes, read this transcript and pass a structured draft to meeting_write_minutes; that tool verifies every citation and writes minutes.md. Do not write minutes.md directly with a generic file tool if you want it marked verified. Do not paste the transcript into minutes.md.',
       parameters: {
         limit: { type: 'number', description: 'Maximum number of recent captions to return (default 400, max 2000).' },
         id: {
@@ -144,7 +149,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
     defineTool({
       name: 'meeting_write_minutes',
       description:
-        'Verify and write structured meeting minutes for a meeting. Supply candidate claims with transcript ids and exact quotes. The tool deterministically checks that ids, quotes, times and speakers are real, then uses an independent model call to check that the cited words actually support every material part of each claim. It replaces bad citations only with validated evidence from the transcript, drops unsupported claims from the main minutes into a review section, and writes minutes.md plus minutes.audit.json. Use meeting_transcript first. Never use this tool to self-certify raw Markdown.',
+        'Verify and write structured meeting minutes for a meeting. Supply candidate claims with transcript ids, exact raw quotes, and exact corrected quotes from the same caption AI-corrected text whenever that caption has a changed correction. The tool deterministically checks ids, raw quotes, corrected quotes, times and speakers, then uses an independent model call to assess whether the cited evidence and any AI correction plausibly support every material part of each claim. The raw and corrected readings are weighed in context rather than treating either as automatically true. Unsupported or uncertain claims move to a review section; minutes.md and minutes.audit.json are written. Use meeting_transcript first. Never use this tool to self-certify raw Markdown.',
       parameters: {
         id: {
           type: 'string',
@@ -155,7 +160,7 @@ export function registerTools({ ctx, client, meetings, minutes, logThrottled }) 
           required: true,
           additionalProperties: false,
           description:
-            'Structured draft. Shape: { title, brief: { paragraph: Claim[], topics: Claim[] }, summary: Claim[], decisions: Claim[], actions: { task, owner, due, speaker?, evidence: Evidence[] }[], openQuestions: Claim[] }. Claim = { text, speaker?, evidence: { id, quote }[] }. Evidence.id is a caption id such as s0001; quote is an exact contiguous substring of that caption. speaker is optional and only for a claim wholly attributed to one canonical key (mic:1, remote:1). Use — for an unstated owner or due date.',
+            'Structured draft. Shape: { title, brief: { paragraph: Claim[], topics: Claim[] }, summary: Claim[], decisions: Claim[], actions: { task, owner, due, speaker?, evidence: Evidence[] }[], openQuestions: Claim[] }. Claim = { text, speaker?, evidence: { id, quote, correctedQuote? }[] }. Evidence.id is a caption id such as s0001; quote is an exact contiguous substring of that caption RAW text; correctedQuote is required when that caption has a changed AI-CORRECTED version and must be an exact contiguous substring of that same caption AI-CORRECTED text. speaker is optional and only for a claim wholly attributed to one canonical key (mic:1, remote:1). Use — for an unstated owner or due date.',
           properties: {
             title: { type: 'string', required: true, description: 'Short title.' },
             brief: {

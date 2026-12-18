@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
 import { MEETING_FILES, TRACKS_FILE } from '../lib/contracts.js'
-import { MINUTES_AUDIT_VERSION, textDigest, transcriptDigest } from '../lib/minutes-verify.js'
+import { MINUTES_AUDIT_VERSION, correctionsDigest, textDigest, transcriptDigest } from '../lib/minutes-verify.js'
 import { normalizeSource, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 
 export { MEETING_FILES }
@@ -297,11 +297,12 @@ export function readMinutesAudit(dir, current = {}) {
   }
   if (
     !audit ||
-    audit.schema !== MINUTES_AUDIT_VERSION ||
+    ![1, MINUTES_AUDIT_VERSION].includes(audit.schema) ||
     !['verified', 'partial', 'review'].includes(audit.status) ||
     !Array.isArray(audit.claims) ||
     typeof audit.minutesDigest !== 'string' ||
-    typeof audit.transcriptDigest !== 'string'
+    typeof audit.transcriptDigest !== 'string' ||
+    (audit.schema === MINUTES_AUDIT_VERSION && typeof audit.correctionsDigest !== 'string')
   ) {
     return null
   }
@@ -310,6 +311,12 @@ export function readMinutesAudit(dir, current = {}) {
     staleReasons.push('minutes-changed')
   if (Array.isArray(current.captions) && transcriptDigest(current.captions) !== audit.transcriptDigest)
     staleReasons.push('transcript-changed')
+  if (
+    typeof audit.correctionsDigest === 'string' &&
+    Array.isArray(current.captions) &&
+    correctionsDigest(current.captions) !== audit.correctionsDigest
+  )
+    staleReasons.push('corrections-changed')
   return { ...audit, stale: staleReasons.length > 0, staleReasons }
 }
 

@@ -29,6 +29,7 @@ export const minuteRoutes = [
           try {
             const captions = ctx.store.readCaptions(ctx.state.dir)
             ctx.diarization.applyNames(ctx.state.dir, captions)
+            ctx.translate.applyTo(ctx.state.dir, captions)
             audit = readMinutesAudit(ctx.state.dir, { minutes, captions })
           } catch {
             // A record that cannot be checked against the current transcript

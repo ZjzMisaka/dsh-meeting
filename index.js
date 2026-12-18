@@ -108,7 +108,7 @@ export function apply(ctx) {
   context.llm = createLlm(context)
   const translate = createTranslateLoop(context)
   const retranslate = createRetranslateLoop(context)
-  const minutes = createMinutes(context)
+  const minutes = createMinutes({ ...context, isCorrecting: () => translate.isCorrecting() })
   const engine = createEngineProcess({
     ...paths,
     port: PORT,
