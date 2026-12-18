@@ -152,6 +152,10 @@ export function createVoiceprints(runtime) {
     return diarizationAvailable(runtime.models)
   }
 
+  function canLiveMatch() {
+    return runtime.settings.voiceprintMatching === true && canLearn()
+  }
+
   /**
    * Add one speaker's current-meeting centroid under its accepted display name.
    * Used by the explicit "remember this voice" action and after an automatic
@@ -264,7 +268,7 @@ export function createVoiceprints(runtime) {
 
   /** Queue one freshly saved live caption; newest always runs first. */
   service.offerLive = (caption, samples) => {
-    if (!canLearn()) return
+    if (!canLiveMatch()) return
     const state = runtime.state
     if (state.status !== 'recording' || !state.dir) return
     if (!samples || samples.length < 8000) return
@@ -291,12 +295,26 @@ export function createVoiceprints(runtime) {
       while (liveQueue.length > 0) {
         const job = liveQueue.pop() // newest pending caption first
         const state = runtime.state
-        if (job.epoch !== liveEpoch || state.status !== 'recording' || state.dir !== job.dir) continue
+        if (
+          job.epoch !== liveEpoch ||
+          state.status !== 'recording' ||
+          state.dir !== job.dir ||
+          runtime.settings.voiceprintMatching !== true
+        ) {
+          continue
+        }
         try {
           const document = readDocument()
           if (!document.profiles.length) continue
           const [vector] = await embedClips([{ samples: job.samples }])
-          if (job.epoch !== liveEpoch || state.status !== 'recording' || state.dir !== job.dir) continue
+          if (
+            job.epoch !== liveEpoch ||
+            state.status !== 'recording' ||
+            state.dir !== job.dir ||
+            runtime.settings.voiceprintMatching !== true
+          ) {
+            continue
+          }
           const caption = state.captions.find(item => item.id === job.captionId)
           if (!caption || !vector) continue
           const match = matchVoiceprint(vector, document.profiles, job.source)

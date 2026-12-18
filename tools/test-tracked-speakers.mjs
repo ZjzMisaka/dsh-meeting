@@ -195,6 +195,30 @@ try {
     console.log('per-source expected counts, names and renumbering ok')
   }
 
+  // Choosing "also match saved voiceprints" in the separation dialog runs the
+  // matcher only after the new labels and final transcript are on disk.
+  {
+    const f = fixture('diarize-voiceprint-option', { remoteExpectedSpeakers: 2 })
+    const captions = [caption('s0001', 'remote', 1), caption('s0002', 'remote', 4)]
+    f.state.captions = captions
+    writeFileSync(join(f.dir, 'transcript.jsonl'), captions.map(c => JSON.stringify(c)).join('\n') + '\n')
+    let matchedDir = null
+    f.runtime.voiceprints = {
+      rematchMeeting: async ({ dir }) => {
+        matchedDir = dir
+        return { ok: true, total: 2, matched: 1, matches: [{ key: 'remote:1', name: 'Alice', score: 0.9 }] }
+      },
+    }
+    const result = await f.service.startTracked(f.dir, captions, ['remote'], true)
+    assert.equal(matchedDir, f.dir)
+    assert.equal(result.voiceprints.matched, 1)
+    assert.equal(
+      JSON.parse(readFileSync(join(f.dir, 'transcript.final.jsonl'), 'utf8').trim().split('\n')[0]).speaker,
+      1,
+    )
+    console.log('voiceprint matching is part of the separation pass when selected ok')
+  }
+
   // A requested count is not permission to keep a low-confidence result. The
   // new model estimates its own count; only expected=1 skips the worker.
   {

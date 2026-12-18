@@ -1423,6 +1423,63 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Options shown before a manual speaker-separation pass. */
+    function DiarizeDialog({ t, dialog, confirmLabel, onClose, onToggleMatch, onConfirm }) {
+      if (!dialog) return null
+      return h(
+        React.Fragment,
+        null,
+        h('div', {
+          style: { position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(8,10,16,.25)' },
+          onMouseDown: onClose,
+        }),
+        h(
+          'div',
+          {
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': t('diarizeDialogTitle'),
+            style: {
+              position: 'fixed',
+              left: '50%',
+              top: '22%',
+              transform: 'translateX(-50%)',
+              zIndex: 31,
+              width: 'min(420px, calc(100% - 32px))',
+              padding: 16,
+              borderRadius: 12,
+              background: '#1e222c',
+              color: '#f2f3f5',
+              border: '1px solid rgba(255,255,255,.14)',
+              boxShadow: '0 18px 48px rgba(0,0,0,.45)',
+            },
+          },
+          h('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('diarizeDialogTitle')),
+          h(
+            'label',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: dialog.matchVoiceprints === true,
+              onChange: event => onToggleMatch(event.target.checked),
+            }),
+            h('span', null, t('diarizeMatchVoiceprints')),
+          ),
+          h(
+            'div',
+            { style: { fontSize: 11, color: '#9aa4b2', lineHeight: 1.5, margin: '6px 0 14px' } },
+            t('diarizeMatchVoiceprintsHint'),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+            actionButton(t('cancel'), onClose, { key: 'cancelDiarize' }),
+            actionButton(confirmLabel, onConfirm, { key: 'confirmDiarize' }),
+          ),
+        ),
+      )
+    }
+
     /** The speaker popover: rename, reassign this caption, or merge speakers. */
     function SpeakerMenu({ t, menu, speakerIds, lookupSpeakerName, onClose, onAssign, onMerge, onRename }) {
       if (!menu) return null
@@ -1956,7 +2013,6 @@ window.__ModuleLoader__.load({
       speakerCountText,
       onMergeSpeaker,
       onRememberVoice,
-      onRematchVoices,
       modelInstalled,
     }) {
       return h(
@@ -2075,7 +2131,6 @@ window.__ModuleLoader__.load({
                   speakerCountText,
                   onMergeSpeaker,
                   onRememberVoice,
-                  onRematchVoices,
                 })
               : null,
           ),
@@ -2619,24 +2674,24 @@ window.__ModuleLoader__.load({
       speakerCountText,
       onMergeSpeaker,
       onRememberVoice,
-      onRematchVoices,
     }) {
       return h(
         React.Fragment,
         null,
         h(
-          'div',
-          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, margin: '14px 0 10px' } },
-          t('voiceprintsHint'),
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.voiceprintMatching === true,
+            onChange: event => void onPatch({ voiceprintMatching: event.target.checked }),
+          }),
+          h('span', null, t('voiceprintMatchingLabel')),
         ),
         h(
           'div',
-          { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
-          actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
-            key: 'rematchVoiceprints',
-            title: t('rematchVoiceprintsHint'),
-            size: 'small',
-          }),
+          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+          t('voiceprintMatchingHint'),
         ),
         h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
         h(
@@ -3126,6 +3181,7 @@ window.__ModuleLoader__.load({
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+      const [diarizeDialog, setDiarizeDialog] = React.useState(null)
       const pushNotice = notices.push
       const clearNotice = notices.clear
 
@@ -3162,22 +3218,6 @@ window.__ModuleLoader__.load({
             result.ok ? 'success' : 'warning',
           ),
         )
-      }
-
-      const rematchVoiceprints = async () => {
-        const result = await postJson('/voiceprints/rematch', viewing ? { id: viewing.id } : {})
-        if (!result.ok) {
-          pushNotice(eventNotice('voiceprintNotice', t('voiceprintRematchFailed'), 'warning'))
-          return
-        }
-        pushNotice(
-          eventNotice(
-            'voiceprintNotice',
-            t('voiceprintRematchDone', { matched: result.data.matched ?? 0, total: result.data.total ?? 0 }),
-            result.data.matched > 0 ? 'success' : 'info',
-          ),
-        )
-        if (viewing) void loadMeeting(viewing.id, { open: true })
       }
 
       /**
@@ -3222,8 +3262,20 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
+      const openDiarizeDialog = () => {
+        setConfirmDiarizeDelete(false)
+        setSpeakerMenu(null)
+        setDiarizeDialog({ matchVoiceprints: false })
+      }
+
+      const closeDiarizeDialog = () => setDiarizeDialog(null)
+
+      const toggleDiarizeMatch = checked =>
+        setDiarizeDialog(previous => (previous ? { ...previous, matchVoiceprints: checked } : previous))
+
       /** Speaker separation is explicit: run it, re-run it, or delete the result. */
-      const diarizeNow = async () => {
+      const diarizeNow = async (options = {}) => {
+        setDiarizeDialog(null)
         setConfirmDiarizeDelete(false)
         setSpeakerMenu(null)
         clearNotice('speakerNotice')
@@ -3232,7 +3284,10 @@ window.__ModuleLoader__.load({
           const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+            body: JSON.stringify({
+              ...(viewing ? { id: viewing.id } : {}),
+              ...(options.matchVoiceprints === true ? { matchVoiceprints: true } : {}),
+            }),
           })
           if (!response.ok) {
             let code = ''
@@ -3309,7 +3364,10 @@ window.__ModuleLoader__.load({
         cancelRename,
         openSpeakerMenu,
         rememberVoiceprint,
-        rematchVoiceprints,
+        diarizeDialog,
+        openDiarizeDialog,
+        closeDiarizeDialog,
+        toggleDiarizeMatch,
         diarizeNow,
         deleteDiarization,
         assignSpeaker,
@@ -4217,7 +4275,7 @@ window.__ModuleLoader__.load({
               targets: config.targets,
               hasMinutes,
               minutesBusy: minutes.busy,
-              onDiarize: speakers.diarizeNow,
+              onDiarize: speakers.openDiarizeDialog,
               onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
               onRefine: jobs.refineNow,
               onRecut: jobs.recutNow,
@@ -4372,10 +4430,18 @@ window.__ModuleLoader__.load({
               speakerCountText,
               onMergeSpeaker: speakers.mergeSpeaker,
               onRememberVoice: speakers.rememberVoiceprint,
-              onRematchVoices: speakers.rematchVoiceprints,
               modelInstalled,
             })
           : null,
+        h(DiarizeDialog, {
+          t,
+          dialog: speakers.diarizeDialog,
+          confirmLabel: speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'),
+          onClose: speakers.closeDiarizeDialog,
+          onToggleMatch: speakers.toggleDiarizeMatch,
+          onConfirm: () =>
+            void speakers.diarizeNow({ matchVoiceprints: speakers.diarizeDialog?.matchVoiceprints === true }),
+        }),
         h(SpeakerMenu, {
           t,
           menu: speakers.speakerMenu,

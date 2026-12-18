@@ -578,7 +578,59 @@ try {
   const speakerSettingsText = textOf(tree)
   assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
   assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
-  assert.ok(speakerSettingsText.includes('voiceprintsHint'), 'manual voiceprint enrollment is explained')
+  assert.ok(speakerSettingsText.includes('voiceprintMatchingLabel'), 'live voiceprint matching has its own switch')
+  let voiceprintToggle = null
+  walk(tree, node => {
+    if (node.type !== 'label' || !textOf(node).includes('voiceprintMatchingLabel')) return
+    walk(node, child => {
+      if (child.type === 'input' && child.props?.type === 'checkbox') voiceprintToggle = child
+    })
+  })
+  assert.ok(voiceprintToggle, 'the live voiceprint matching checkbox is rendered')
+  voiceprintToggle.props.onChange({ target: { checked: true } })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(settingsPayload.voiceprintMatching, true, 'enabling live voiceprint matching posts its setting')
+
+  // Diarization opens a choice dialog; its checkbox is passed to the engine.
+  let diarizeButton = buttons(tree).find(item => item.props?.key === 'diarize')
+  assert.ok(diarizeButton, 'the separation button is rendered')
+  diarizeButton.props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  let diarizeDialog = null
+  walk(tree, node => {
+    if (node.props?.role === 'dialog' && textOf(node).includes('diarizeDialogTitle')) diarizeDialog = node
+  })
+  assert.ok(diarizeDialog, 'the separation button opens an options dialog')
+  let matchVoiceprints = null
+  walk(diarizeDialog, node => {
+    if (node.type === 'input' && node.props?.type === 'checkbox') matchVoiceprints = node
+  })
+  assert.ok(matchVoiceprints)
+  assert.equal(matchVoiceprints.props.checked, false, 'matching saved voiceprints is an explicit choice')
+  matchVoiceprints.props.onChange({ target: { checked: true } })
+  tree = render()
+  await settle()
+  tree = render()
+  const confirmDiarize = buttons(tree).find(item => item.props?.key === 'confirmDiarize')
+  assert.ok(confirmDiarize, 'the options dialog has a confirmation button')
+  confirmDiarize.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await settle()
+  const diarizeRequest = fetchBodies.filter(item => item.path === '/diarize').at(-1)
+  assert.ok(diarizeRequest, 'confirming posts the separation request')
+  assert.equal(
+    JSON.parse(diarizeRequest.body).matchVoiceprints,
+    true,
+    'the selected voiceprint matching choice is sent',
+  )
+  tree = render()
+  await settle()
+  tree = render()
 
   // The overlay tab switches the window off without touching the meeting pipeline.
   click(tree, 'tabOverlay')

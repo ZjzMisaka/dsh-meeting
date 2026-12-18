@@ -64,7 +64,7 @@ export const recordingRoutes = [
         const sources = ctx.store.trackIds(dir)
         const missingTrack = sources.some(source => !meetingAudioFile(dir, source))
         if (!existsSync(meetingAudioFile(dir)) || missingTrack) return sendJson(req, res, 400, { error: 'no-audio' })
-        void ctx.diarization.start(dir)
+        void ctx.diarization.start(dir, { matchVoiceprints: payload.matchVoiceprints === true })
         return sendJson(req, res, 202, { started: true })
       })
     },

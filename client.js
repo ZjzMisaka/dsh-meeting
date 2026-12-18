@@ -31,6 +31,7 @@
     expectedSpeakers: 0,
     micExpectedSpeakers: 0,
     remoteExpectedSpeakers: 0,
+    voiceprintMatching: false,
     overlayEnabled: true,
     overlayScale: 1,
     overlayDrag: false,
@@ -254,16 +255,16 @@
       speakerNew: '新建',
       speakerClear: '未确定',
       speakerHint: '点句子里的发言人标签，可改名、改归属或合并',
-      voiceprintsHint:
-        '声纹不会自动建档。给发言人改名后，点「记住此声音」才会从当前会议的高置信度发言提取声纹并只保存在本机。会中只对达到阈值的已知声纹显示姓名，最终仍以会后说话人分离为准。',
+      voiceprintMatchingLabel: '会中自动匹配声纹',
+      voiceprintMatchingHint:
+        '开会时用已保存的声纹异步匹配新字幕；匹配到的已知发言人以临时姓名显示，最终以会后说话人分离结果为准。',
+      diarizeDialogTitle: '区分说话人',
+      diarizeMatchVoiceprints: '同时匹配已保存的声纹',
+      diarizeMatchVoiceprintsHint: '区分完成后，将发言人与本机已保存的声纹档案比对，达到阈值的填入姓名。',
       rememberVoiceprint: '记住此声音',
       rememberVoiceprintHint: '从当前会议中该发言人的高置信度发言提取声纹',
       voiceprintRemembered: '已保存「{name}」的声纹',
       voiceprintRememberFailed: '声纹保存失败（发言太短或模型不可用）',
-      rematchVoiceprints: '按声纹重新匹配',
-      rematchVoiceprintsHint: '用已保存的声纹重新匹配当前会议中已区分的发言人',
-      voiceprintRematchDone: '已匹配 {matched}/{total} 位发言人',
-      voiceprintRematchFailed: '声纹重新匹配失败',
       voiceprintRemoved: '已移除「{name}」的名称和声纹',
       voiceprintLiveHint: '会中声纹匹配，待会后确认',
       playClip: '播放这句',
@@ -525,16 +526,17 @@
       speakerNew: 'New',
       speakerClear: 'Unknown',
       speakerHint: 'Click a speaker chip to rename it, reassign this caption, or merge speakers',
-      voiceprintsHint:
-        'Voiceprints are never created automatically. After naming a speaker, press “Remember this voice” to extract a template from this meeting’s high-confidence speech and store it only on this computer. Live matching names only clear known matches; post-meeting diarization remains final.',
+      voiceprintMatchingLabel: 'Match voiceprints during meetings',
+      voiceprintMatchingHint:
+        'New captions are matched asynchronously against saved voiceprints during a meeting. Known speakers are shown with a provisional name; post-meeting speaker separation remains the final result.',
+      diarizeDialogTitle: 'Separate speakers',
+      diarizeMatchVoiceprints: 'Also match saved voiceprints',
+      diarizeMatchVoiceprintsHint:
+        'After separation, compare speakers with voiceprints saved on this computer and fill in names for confident matches.',
       rememberVoiceprint: 'Remember this voice',
       rememberVoiceprintHint: 'Extract a voiceprint from this speaker’s high-confidence speech in this meeting',
       voiceprintRemembered: 'Saved the voiceprint for “{name}”',
       voiceprintRememberFailed: 'Could not save the voiceprint (too little speech or model unavailable)',
-      rematchVoiceprints: 'Rematch by voiceprint',
-      rematchVoiceprintsHint: 'Match this meeting’s separated speakers against saved voiceprints',
-      voiceprintRematchDone: 'Matched {matched}/{total} speakers',
-      voiceprintRematchFailed: 'Voiceprint rematch failed',
       voiceprintRemoved: 'Removed the name and voiceprint for “{name}”',
       voiceprintLiveHint: 'Live voiceprint match; confirmed after the meeting',
       playClip: 'Play this caption',
@@ -800,16 +802,16 @@
       speakerNew: '新規',
       speakerClear: '未定',
       speakerHint: '話者タグをクリックすると、改名・この行の変更・統合ができます',
-      voiceprintsHint:
-        '声紋は自動登録されません。話者を改名したあと「この声を記憶」を押したときだけ、この会議の高信頼発言から声紋を抽出してこの端末に保存します。会中は基準を満たす既知の声紋だけに名前を表示し、最終結果は会議後の話者分離を優先します。',
+      voiceprintMatchingLabel: '会中に声紋を自動照合',
+      voiceprintMatchingHint:
+        '会議中、新しく確定した字幕を保存済みの声紋と非同期に照合します。一致した既知の話者は仮の名前で表示され、会議後の話者分離結果が優先されます。',
+      diarizeDialogTitle: '話者を分ける',
+      diarizeMatchVoiceprints: '保存済みの声紋も照合する',
+      diarizeMatchVoiceprintsHint: '分離後に、この端末に保存済みの声紋と話者を照合し、基準を満たした名前を入れます。',
       rememberVoiceprint: 'この声を記憶',
       rememberVoiceprintHint: 'この会議の当該話者の高信頼発言から声紋を抽出',
       voiceprintRemembered: '「{name}」の声紋を保存しました',
       voiceprintRememberFailed: '声紋を保存できませんでした（発言が短いか、モデルがありません）',
-      rematchVoiceprints: '声紋で再照合',
-      rematchVoiceprintsHint: '保存済みの声紋で、この会議の区別済み話者を照合',
-      voiceprintRematchDone: '{matched}/{total} 人の話者を照合しました',
-      voiceprintRematchFailed: '声紋の再照合に失敗しました',
       voiceprintRemoved: '「{name}」の名前と声紋を削除しました',
       voiceprintLiveHint: '会中の声紋照合（会議後に確定）',
       playClip: 'この行を再生',
@@ -2636,6 +2638,61 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           }),
         )
       }
+      function DiarizeDialog({ t, dialog, confirmLabel, onClose, onToggleMatch, onConfirm }) {
+        if (!dialog) return null
+        return h(
+          React.Fragment,
+          null,
+          h('div', {
+            style: { position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(8,10,16,.25)' },
+            onMouseDown: onClose,
+          }),
+          h(
+            'div',
+            {
+              role: 'dialog',
+              'aria-modal': 'true',
+              'aria-label': t('diarizeDialogTitle'),
+              style: {
+                position: 'fixed',
+                left: '50%',
+                top: '22%',
+                transform: 'translateX(-50%)',
+                zIndex: 31,
+                width: 'min(420px, calc(100% - 32px))',
+                padding: 16,
+                borderRadius: 12,
+                background: '#1e222c',
+                color: '#f2f3f5',
+                border: '1px solid rgba(255,255,255,.14)',
+                boxShadow: '0 18px 48px rgba(0,0,0,.45)',
+              },
+            },
+            h('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('diarizeDialogTitle')),
+            h(
+              'label',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: dialog.matchVoiceprints === true,
+                onChange: event => onToggleMatch(event.target.checked),
+              }),
+              h('span', null, t('diarizeMatchVoiceprints')),
+            ),
+            h(
+              'div',
+              { style: { fontSize: 11, color: '#9aa4b2', lineHeight: 1.5, margin: '6px 0 14px' } },
+              t('diarizeMatchVoiceprintsHint'),
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+              actionButton(t('cancel'), onClose, { key: 'cancelDiarize' }),
+              actionButton(confirmLabel, onConfirm, { key: 'confirmDiarize' }),
+            ),
+          ),
+        )
+      }
       function SpeakerMenu({ t, menu, speakerIds, lookupSpeakerName, onClose, onAssign, onMerge, onRename }) {
         if (!menu) return null
         const current = menu.key
@@ -3140,7 +3197,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         speakerCountText,
         onMergeSpeaker,
         onRememberVoice,
-        onRematchVoices,
         modelInstalled,
       }) {
         return h(
@@ -3259,7 +3315,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                     speakerCountText,
                     onMergeSpeaker,
                     onRememberVoice,
-                    onRematchVoices,
                   })
                 : null,
             ),
@@ -3787,24 +3842,24 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         speakerCountText,
         onMergeSpeaker,
         onRememberVoice,
-        onRematchVoices,
       }) {
         return h(
           React.Fragment,
           null,
           h(
-            'div',
-            { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, margin: '14px 0 10px' } },
-            t('voiceprintsHint'),
+            'label',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
+            h('input', {
+              type: 'checkbox',
+              checked: settings.voiceprintMatching === true,
+              onChange: event => void onPatch({ voiceprintMatching: event.target.checked }),
+            }),
+            h('span', null, t('voiceprintMatchingLabel')),
           ),
           h(
             'div',
-            { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
-            actionButton(t('rematchVoiceprints'), () => void onRematchVoices(), {
-              key: 'rematchVoiceprints',
-              title: t('rematchVoiceprintsHint'),
-              size: 'small',
-            }),
+            { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+            t('voiceprintMatchingHint'),
           ),
           h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
           h(
@@ -4216,6 +4271,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const [speakerMenu, setSpeakerMenu] = React.useState(null)
         const [renaming, setRenaming] = React.useState(null)
         const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
+        const [diarizeDialog, setDiarizeDialog] = React.useState(null)
         const pushNotice = notices.push
         const clearNotice = notices.clear
         const loadRegistry = React.useCallback(async () => {
@@ -4248,21 +4304,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             ),
           )
         }
-        const rematchVoiceprints = async () => {
-          const result = await postJson('/voiceprints/rematch', viewing ? { id: viewing.id } : {})
-          if (!result.ok) {
-            pushNotice(eventNotice('voiceprintNotice', t('voiceprintRematchFailed'), 'warning'))
-            return
-          }
-          pushNotice(
-            eventNotice(
-              'voiceprintNotice',
-              t('voiceprintRematchDone', { matched: result.data.matched ?? 0, total: result.data.total ?? 0 }),
-              result.data.matched > 0 ? 'success' : 'info',
-            ),
-          )
-          if (viewing) void loadMeeting(viewing.id, { open: true })
-        }
         const renamingRef = React.useRef(null)
         React.useEffect(() => {
           renamingRef.current = renaming
@@ -4294,7 +4335,16 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             y: Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 800) - height - 8)),
           })
         }, [])
-        const diarizeNow = async () => {
+        const openDiarizeDialog = () => {
+          setConfirmDiarizeDelete(false)
+          setSpeakerMenu(null)
+          setDiarizeDialog({ matchVoiceprints: false })
+        }
+        const closeDiarizeDialog = () => setDiarizeDialog(null)
+        const toggleDiarizeMatch = checked =>
+          setDiarizeDialog(previous => (previous ? { ...previous, matchVoiceprints: checked } : previous))
+        const diarizeNow = async (options = {}) => {
+          setDiarizeDialog(null)
           setConfirmDiarizeDelete(false)
           setSpeakerMenu(null)
           clearNotice('speakerNotice')
@@ -4303,7 +4353,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(viewing ? { id: viewing.id } : {}),
+              body: JSON.stringify({
+                ...(viewing ? { id: viewing.id } : {}),
+                ...(options.matchVoiceprints === true ? { matchVoiceprints: true } : {}),
+              }),
             })
             if (!response.ok) {
               let code = ''
@@ -4370,7 +4423,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           cancelRename,
           openSpeakerMenu,
           rememberVoiceprint,
-          rematchVoiceprints,
+          diarizeDialog,
+          openDiarizeDialog,
+          closeDiarizeDialog,
+          toggleDiarizeMatch,
           diarizeNow,
           deleteDiarization,
           assignSpeaker,
@@ -5144,7 +5200,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 targets: config.targets,
                 hasMinutes,
                 minutesBusy: minutes.busy,
-                onDiarize: speakers.diarizeNow,
+                onDiarize: speakers.openDiarizeDialog,
                 onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
                 onRefine: jobs.refineNow,
                 onRecut: jobs.recutNow,
@@ -5298,10 +5354,18 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 speakerCountText,
                 onMergeSpeaker: speakers.mergeSpeaker,
                 onRememberVoice: speakers.rememberVoiceprint,
-                onRematchVoices: speakers.rematchVoiceprints,
                 modelInstalled,
               })
             : null,
+          h(DiarizeDialog, {
+            t,
+            dialog: speakers.diarizeDialog,
+            confirmLabel: speakerIds.length > 0 ? t('diarizeAgain') : t('diarizeNow'),
+            onClose: speakers.closeDiarizeDialog,
+            onToggleMatch: speakers.toggleDiarizeMatch,
+            onConfirm: () =>
+              void speakers.diarizeNow({ matchVoiceprints: speakers.diarizeDialog?.matchVoiceprints === true }),
+          }),
           h(SpeakerMenu, {
             t,
             menu: speakers.speakerMenu,

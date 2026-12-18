@@ -71,21 +71,4 @@ export const voiceprintRoutes = [
       })
     },
   },
-  {
-    method: 'POST',
-    pattern: '/voiceprints/rematch',
-    handler: (ctx, req, res) => {
-      readJsonBody(req, res, async payload => {
-        try {
-          if (ctx.state.status === 'recording') return sendJson(req, res, 409, { error: 'meeting-recording' })
-          const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : ctx.state.dir
-          if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
-          const result = await ctx.voiceprints.rematchMeeting({ dir })
-          return sendJson(req, res, 200, result)
-        } catch (error) {
-          return failure(req, res, error)
-        }
-      })
-    },
-  },
 ]

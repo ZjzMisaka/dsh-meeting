@@ -61,6 +61,7 @@ assert.deepEqual(Object.keys(DEFAULT_SETTINGS), [
   'expectedSpeakers',
   'micExpectedSpeakers',
   'remoteExpectedSpeakers',
+  'voiceprintMatching',
   'overlayEnabled',
   'overlayScale',
   'overlayDrag',

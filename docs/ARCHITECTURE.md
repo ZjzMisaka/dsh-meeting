@@ -52,7 +52,7 @@ Other shared modules:
 | `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement |
 | `translate` | translation and live AI-correction queue, retries, automatic backfill window, stale-result guard and manual retranslation job state |
 | `diarization` | background pyannote community-1 frame-level separation per source track, owns separation activity/progress, and applies aligned caption speaker reports |
-| `voiceprints` | explicitly enrolled local speaker profiles, WeSpeaker embedding worker, low-priority newest-first live matching, and offline rematch for diarized meetings |
+| `voiceprints` | explicitly enrolled local speaker profiles, WeSpeaker embedding worker, opt-in low-priority newest-first live matching, and match-after-separation via the diarization pass |
 | `recut` | whole-meeting re-segmentation in a worker, owns re-cut activity/progress, and atomically replaces `recut/` |
 | `minutes` | request/result handshake between the page and the host-owned minutes model call: request directory, generating flag, and last error |
 | `refinement` | Whisper pass reservation, progress, skip/failure record and completion revision |
