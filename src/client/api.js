@@ -1,5 +1,5 @@
 /** The browser's HTTP boundary to the loopback engine. */
-import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../../lib/contracts.js'
+import { DEFAULT_ENGINE_PORT, ENGINE_HOST, MEETING_AUTH_GLOBAL } from '../../lib/contracts.js'
 
 /**
  * Build the request helpers for one engine origin.
@@ -8,16 +8,24 @@ import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../../lib/contracts.js'
  * treat both as "not available". Mutating calls return a status record so a
  * notice can explain a refusal. The fetch implementation is injectable for tests.
  *
- * @param {{port?: number, fetchImpl?: typeof fetch}} [options]
+ * @param {{port?: number, token?: string, fetchImpl?: typeof fetch}} [options]
  */
-export function createEngineApi({ port = DEFAULT_ENGINE_PORT, fetchImpl } = {}) {
+export function createEngineApi({
+  port = DEFAULT_ENGINE_PORT,
+  token = globalThis[MEETING_AUTH_GLOBAL] ?? '',
+  fetchImpl,
+} = {}) {
   const baseUrl = `http://${ENGINE_HOST}:${port}`
   const request = fetchImpl ?? ((...args) => globalThis.fetch(...args))
+  const authorization = token ? { authorization: `Bearer ${token}` } : {}
 
   /** GET a JSON resource; null when the engine refuses or does not answer. */
   const getJson = async path => {
     try {
-      const response = await request(`${baseUrl}${path}`, { cache: 'no-store' })
+      const response = await request(`${baseUrl}${path}`, {
+        cache: 'no-store',
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      })
       if (!response.ok) return null
       return await response.json()
     } catch {
@@ -30,7 +38,7 @@ export function createEngineApi({ port = DEFAULT_ENGINE_PORT, fetchImpl } = {}) 
     try {
       const response = await request(`${baseUrl}${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...authorization, 'content-type': 'application/json' },
         body: JSON.stringify(body === undefined ? {} : body),
       })
       if (!response.ok) return null
@@ -45,7 +53,7 @@ export function createEngineApi({ port = DEFAULT_ENGINE_PORT, fetchImpl } = {}) 
     try {
       const response = await request(`${baseUrl}${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...authorization, 'content-type': 'application/json' },
         body: JSON.stringify(body === undefined ? {} : body),
       })
       const payload = await response.json().catch(() => ({}))
@@ -58,7 +66,10 @@ export function createEngineApi({ port = DEFAULT_ENGINE_PORT, fetchImpl } = {}) 
   /** POST with no body: the recording control routes read the query only. */
   const postControl = async path => {
     try {
-      const response = await request(`${baseUrl}${path}`, { method: 'POST' })
+      const response = await request(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      })
       const payload = await response.json().catch(() => ({}))
       return { ok: response.ok, status: response.status, data: payload }
     } catch (error) {

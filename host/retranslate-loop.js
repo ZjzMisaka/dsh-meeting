@@ -106,10 +106,10 @@ export function createRetranslateLoop({ client, llm, lifecycle, log, logThrottle
     return entries
   }
 
-  const reportRetranslateFailures = async entries => {
+  const reportRetranslateFailures = async (entries, job) => {
     if (entries.length === 0) return
     try {
-      await client.retranslateRequest('/translate/retranslate/progress', { failed: entries })
+      await client.retranslateRequest('/translate/retranslate/progress', { jobId: job.jobId, failed: entries })
     } catch (error) {
       log(`retranslate progress failed: ${error.message}`)
     }
@@ -134,7 +134,10 @@ export function createRetranslateLoop({ client, llm, lifecycle, log, logThrottle
     }
     if (!entries || entries.length === 0) {
       if (items.length === 1 || depth >= RETRANSLATE_SPLIT_DEPTH) {
-        await reportRetranslateFailures(items.map(item => ({ id: item.id, reason: 'no translation in the reply' })))
+        await reportRetranslateFailures(
+          items.map(item => ({ id: item.id, reason: 'no translation in the reply' })),
+          job,
+        )
         return
       }
       const half = Math.ceil(items.length / 2)
@@ -142,7 +145,7 @@ export function createRetranslateLoop({ client, llm, lifecycle, log, logThrottle
       await runRetranslateBatch(items.slice(half), job, depth + 1)
       return
     }
-    await client.retranslateRequest('/translate/retranslate/results', { items: entries })
+    await client.retranslateRequest('/translate/retranslate/results', { jobId: job.jobId, items: entries })
     const answered = new Set(entries.map(entry => entry.id))
     const rest = items.filter(item => !answered.has(item.id))
     if (rest.length > 0) await runRetranslateBatch(rest, job, depth + 1)
@@ -167,13 +170,13 @@ export function createRetranslateLoop({ client, llm, lifecycle, log, logThrottle
         }
         if (queue.items.length === 0) {
           await client
-            .retranslateRequest('/translate/retranslate/finish', {})
+            .retranslateRequest('/translate/retranslate/finish', { jobId: queue.jobId })
             .catch(error => logThrottled('retranslate-finish', `retranslate finish failed: ${error.message}`))
           retranslateStall = { key: '', stalled: 0, progress: -1 }
           return
         }
         if (retranslateCallsLeft <= 0 || Date.now() > retranslateDeadline) return
-        const key = String(queue.startedAt ?? '')
+        const key = String(queue.jobId ?? '')
         if (retranslateStall.key !== key) retranslateStall = { key, stalled: 0, progress: -1 }
         const progress = Number(queue.done ?? 0) + Number(queue.failed ?? 0)
         if (progress <= retranslateStall.progress) {
@@ -183,7 +186,10 @@ export function createRetranslateLoop({ client, llm, lifecycle, log, logThrottle
             // will never move again.
             log(`retranslate of ${queue.meetingId} stalled at ${queue.done}/${queue.total}; canceling`)
             await client
-              .retranslateRequest('/translate/retranslate/cancel', {})
+              .retranslateRequest('/translate/retranslate/cancel', {
+                jobId: queue.jobId,
+                reason: 'translator made no progress',
+              })
               .catch(error => logThrottled('retranslate-cancel', `retranslate cancel failed: ${error.message}`))
             retranslateStall = { key: '', stalled: 0, progress: -1 }
             return

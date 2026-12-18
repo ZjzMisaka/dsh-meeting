@@ -31,8 +31,10 @@ Test locations/roles:
 | File or pattern | Role |
 |---|---|
 | `tools/test-contracts.mjs` | shared constants, file names, platform defaults and single-source invariants |
+| `tools/test-auth-contract.mjs` | page capability injection and authenticated host/browser engine clients |
 | `tools/test-http-contract.mjs` | engine origin/CORS policy, route matching, paging and JSON body limits |
 | `tools/test-meeting-paths.mjs` | meeting-id traversal refusal, re-cut lookup, transcript normalization and target resolution |
+| `tools/test-meeting-work.mjs`, `tools/test-persistence-merge.js` | exclusive meeting leases, complete transcript/translation merges and atomic replacement |
 | `tools/test-docs.mjs` | README tone guardrails, release-reference link and local Markdown targets/headings |
 | `tools/test-awesome-entry.mjs` | marketplace metadata accuracy, stable tarball URL and ASCII-safe PowerShell helper |
 | `tools/test-runtime-state.mjs` | per-runtime state independence, service-owned re-cut/separation state, `/state` field contract, bounded captions and fallback settings |
@@ -48,6 +50,7 @@ Test locations/roles:
 | `tools/test-settings-version.mjs`, `tools/test-mic-settings.mjs`, `tools/test-overlay-setting.mjs` | settings migrations/defaults/patches |
 | `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
 | `tools/test-ai-carry.js` | AI correction token edits projected across re-cut ids, splits, merges and file round-trip |
+| `tools/test-ai-loop.js`, `tools/test-ai-giveup.js`, `tools/test-translation-binding.js` | AI correction lifecycle, stopping after a failed correction budget, and meeting/text/ticket binding for late translation results |
 | `tools/test-voiceprints.js` | voiceprint normalization, enrollment merge, source isolation, margin/threshold and public-vector rules |
 | `tools/test-voiceprints-model.mjs` | real-model enroll, swapped-id meeting rematch and live matching |
 | `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |

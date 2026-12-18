@@ -23,6 +23,7 @@ import { aiSettingsSignature } from '../engine/lib/ai-correction.js'
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const STAMP = '20261210-120000'
 const OLDER = '20261210-110000'
+const TEST_TOKEN = 'translate-queue-capability'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -38,11 +39,12 @@ function freePort() {
 }
 
 async function api(port, path, body) {
+  const headers = { authorization: `Bearer ${TEST_TOKEN}` }
   const response = await fetch(
     `http://127.0.0.1:${port}${path}`,
     body === undefined
-      ? undefined
-      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+      ? { headers }
+      : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) },
   )
   return { status: response.status, value: await response.json() }
 }
@@ -168,7 +170,17 @@ writeFileSync(
 const port = await freePort()
 const engine = spawn(
   process.execPath,
-  [join(ROOT, 'engine', 'server.js'), '--models', models, '--root', meetings, '--port', String(port)],
+  [
+    join(ROOT, 'engine', 'server.js'),
+    '--models',
+    models,
+    '--root',
+    meetings,
+    '--port',
+    String(port),
+    '--token',
+    TEST_TOKEN,
+  ],
   { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
 )
 
@@ -223,6 +235,8 @@ try {
   assert.equal(started.value.total, 7, 'every caption with text owes the other language')
   assert.equal(started.value.model, 'auto')
   assert.deepEqual(started.value.langs, ['zh', 'en'])
+  const jobId = started.value.jobId
+  assert.ok(jobId, 'the job carries an opaque id')
 
   const rq = (await api(port, '/translate/retranslate/queue?limit=3')).value
   assert.equal(rq.active, true)
@@ -245,6 +259,7 @@ try {
 
   const stored = (
     await api(port, '/translate/retranslate/results', {
+      jobId,
       items: [
         { id: 's0001', lang: 'en', text: 'First line (v2)' },
         { id: 's0002', lang: 'zh', text: '第二句（v2）' },
@@ -259,15 +274,24 @@ try {
   // A second entry for a finished line is ignored, so a duplicated batch cannot
   // clobber a translation the user already accepted.
   const duplicate = (
-    await api(port, '/translate/retranslate/results', { items: [{ id: 's0001', lang: 'en', text: 'First line (v3)' }] })
+    await api(port, '/translate/retranslate/results', {
+      jobId,
+      items: [{ id: 's0001', lang: 'en', text: 'First line (v3)' }],
+    })
   ).value
   assert.equal(duplicate.applied, 0, 'a completed line is not rewritten')
   assert.equal(JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8')).s0001.en, 'First line (v2)')
 
-  await api(port, '/translate/retranslate/results', { items: [{ id: 's0005', lang: 'en', text: 'fifth (v2)' }] })
+  await api(port, '/translate/retranslate/results', {
+    jobId,
+    items: [{ id: 's0005', lang: 'en', text: 'fifth (v2)' }],
+  })
 
   // A partial answer leaves the line open; only the missing language is asked for again.
-  await api(port, '/translate/retranslate/results', { items: [{ id: 's0008', lang: 'zh', text: '你好（v2）' }] })
+  await api(port, '/translate/retranslate/results', {
+    jobId,
+    items: [{ id: 's0008', lang: 'zh', text: '你好（v2）' }],
+  })
   const partially = (await api(port, '/translate/retranslate/queue?limit=100')).value
   const partial = partially.items.find(item => item.id === 's0008')
   assert.ok(partial, 'a half-answered line stays in the queue')
@@ -275,6 +299,7 @@ try {
 
   const reported = (
     await api(port, '/translate/retranslate/progress', {
+      jobId,
       failed: [{ id: 's0007', reason: 'model returned prose' }],
     })
   ).value
@@ -286,7 +311,7 @@ try {
     'a failed line leaves the queue',
   )
 
-  const finished = (await api(port, '/translate/retranslate/finish', {})).value
+  const finished = (await api(port, '/translate/retranslate/finish', { jobId })).value
   assert.equal(finished.active, false)
   const doneState = (await api(port, '/state')).value
   assert.equal(doneState.retranslate.active, false)
@@ -297,13 +322,17 @@ try {
   const olderStart = await api(port, '/translate/retranslate/start', { id: OLDER, langs: ['zh', 'en'] })
   assert.equal(olderStart.status, 202)
   assert.equal(olderStart.value.total, 2, 'both older captions need the other language')
+  const olderJobId = olderStart.value.jobId
   const olderQueue = (await api(port, '/translate/retranslate/queue?limit=10')).value
   assert.deepEqual(
     olderQueue.items.map(item => item.id),
     ['o0001', 'o0002'],
   )
   assert.deepEqual(olderQueue.items[0].langs, ['en'])
-  await api(port, '/translate/retranslate/results', { items: [{ id: 'o0001', lang: 'en', text: 'old one (v2)' }] })
+  await api(port, '/translate/retranslate/results', {
+    jobId: olderJobId,
+    items: [{ id: 'o0001', lang: 'en', text: 'old one (v2)' }],
+  })
   const olderSaved = JSON.parse(readFileSync(join(older, 'translations.json'), 'utf8'))
   assert.equal(olderSaved.o0001.en, 'old one (v2)')
   assert.equal(olderSaved.o0001.ja, '旧一のja', 'a language that was not requested survives')
@@ -312,9 +341,22 @@ try {
   assert.equal(stillCurrent.dir, meeting)
   assert.equal(stillCurrent.retranslate.dir, older)
 
-  const canceled = (await api(port, '/translate/retranslate/cancel', {})).value
+  const canceled = (await api(port, '/translate/retranslate/cancel', { jobId: olderJobId })).value
   assert.equal(canceled.active, false)
   assert.equal(canceled.canceled, true)
+  const replacement = await api(port, '/translate/retranslate/start', { id: OLDER, langs: ['zh', 'en'] })
+  assert.equal(replacement.status, 202)
+  assert.notEqual(replacement.value.jobId, olderJobId, 'every manual job gets a new opaque identity')
+  const lateOldJob = await api(port, '/translate/retranslate/results', {
+    jobId: olderJobId,
+    items: [{ id: 'o0002', lang: 'zh', text: 'stale job result' }],
+  })
+  assert.equal(lateOldJob.value.applied, 0)
+  assert.equal(lateOldJob.value.stale, true, 'a canceled job cannot write into its replacement')
+  const replacementQueue = (await api(port, '/translate/retranslate/queue?limit=10')).value
+  assert.ok(replacementQueue.items.some(item => item.id === 'o0002' && item.langs.includes('zh')))
+  assert.equal(JSON.parse(readFileSync(join(older, 'translations.json'), 'utf8')).o0002?.zh, undefined)
+  await api(port, '/translate/retranslate/cancel', { jobId: replacement.value.jobId })
 
   const refused = await api(port, '/translate/retranslate/start', { id: '20240101-000000', langs: ['zh'] })
   assert.equal(refused.status, 404, 'an unknown meeting is refused')
@@ -370,6 +412,37 @@ try {
     items: [{ id: 's0001', baseText: '第一句', baseAiRevision: 1, text: '迟到结果' }],
   })
   assert.equal(aiLate.value.stale, true, 'turning the switch off invalidates in-flight work')
+
+  // —— Automatic translation results are bound to the meeting and text version. ——
+  const wrongMeeting = await api(port, '/translations', {
+    dir: `${meeting}-other`,
+    items: [{ id: 's0007', lang: 'zh', text: '迟到译文', baseText: 'Seventh line', aiRevision: 0 }],
+  })
+  assert.equal(wrongMeeting.value.applied, 0)
+  assert.equal(wrongMeeting.value.stale, true, 'an answer for another meeting is refused')
+  const wrongText = await api(port, '/translations', {
+    dir: meeting,
+    items: [{ id: 's0007', lang: 'zh', text: '旧文本译文', baseText: 'old wording', aiRevision: 0 }],
+  })
+  assert.equal(wrongText.value.applied, 0)
+  assert.equal(wrongText.value.stale, true, 'an answer based on an older caption text is refused')
+  const appliedTranslation = await api(port, '/translations', {
+    dir: meeting,
+    items: [{ id: 's0007', lang: 'zh', text: '第七行', baseText: 'Seventh line', aiRevision: 0 }],
+  })
+  assert.equal(appliedTranslation.value.applied, 1)
+  assert.equal(appliedTranslation.value.stale, false)
+  const duplicateAutomatic = await api(port, '/translations', {
+    dir: meeting,
+    items: [{ id: 's0007', lang: 'zh', text: '迟到覆盖', baseText: 'Seventh line', aiRevision: 0 }],
+  })
+  assert.equal(duplicateAutomatic.value.applied, 0)
+  assert.equal(duplicateAutomatic.value.stale, true, 'an automatic answer never replaces an existing translation')
+  assert.equal(
+    JSON.parse(readFileSync(join(meeting, 'translations.json'), 'utf8')).s0007.zh,
+    '第七行',
+    'the accepted translation is the one that survives the duplicate',
+  )
 
   console.log('engine translation queue: all assertions passed')
 } catch (error) {

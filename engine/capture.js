@@ -97,7 +97,7 @@ export function createCapture(runtime) {
     // A post-meeting pass owns refinement/speaker separation; starting a recording now
     // would clear those flags while the job is still writing, so the HTTP route
     // refuses it first and this guard covers the WebSocket control frame too.
-    if (runtime.refinement.isActive() || runtime.diarization.isActive()) return
+    if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) return
     if (!modelStatus(runtime.models).core) {
       state.modelError = '缺少语音识别模型'
       return
@@ -377,6 +377,8 @@ export function createCapture(runtime) {
   /** Whisper rewrite of the current meeting, shared by the automatic pass and /refine. */
   service.runWhisperRefine = async (dir, captions) => {
     const { state, settings } = runtime
+    const lease = runtime.meetingWork.acquire(dir, 'refine')
+    if (!lease) throw new Error('meeting-busy')
     runtime.refinement.begin(dir)
     runtime.broadcast({
       type: 'status',
@@ -448,6 +450,7 @@ export function createCapture(runtime) {
       runtime.refinement.fail(dir)
     } finally {
       runtime.refinement.finish()
+      runtime.meetingWork.release(lease)
       runtime.broadcast({
         type: 'status',
         status: 'idle',

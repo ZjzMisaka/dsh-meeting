@@ -18,7 +18,7 @@ DSH web page
   src/client.js + src/client/*
 ```
 
-- `index.js` is the host entry. It resolves state, cache and meeting paths, starts the engine, wires translation/minutes loops and registers `meeting_*` tools. It contains no domain algorithm.
+- `index.js` is the host entry. It resolves state, cache and meeting paths, mints the per-launch engine capability, injects it into the DSH page through `webServer.tapIndex`, starts the engine, wires translation/minutes loops and registers `meeting_*` tools. It contains no domain algorithm. `host/browser-auth.js` owns the injection transform; the capability itself is never stored in plugin files.
 - `client.js` is the browser bundle loaded through `window.__ModuleLoader__.load`. Its module ID must equal the package name. Its source is `src/client.js` plus `src/client/*`; build it with `pnpm build:client`. The bundle must run again on every evaluation because the loader invalidates the old factory for HMR.
 - `engine/server.js` is the engine process: argument parsing, HTTP dispatch, the `/ingest` WebSocket and shutdown. It composes `engine/runtime.js`; it does not own meeting formats or job logic.
 - `engine/routes/*` are transport adapters. They validate request shape, call runtime services and format responses. New business logic should not be added to a route unless it is genuinely HTTP-specific.
@@ -59,13 +59,23 @@ Other shared modules:
 | `download` | model-download busy flag, label, byte progress and result |
 | `sidecars` | overlay and system-audio child processes; owns the remote-audio port, per-launch token and readiness object |
 | `capabilities` | model/runtime availability reported to the page |
+| `meetingWork` | exclusive per-meeting write leases; refine, diarize, re-cut, voiceprints and manual retranslation hold one across awaits, while synchronous edits check it before writing |
 | `store`, `names`, `settingsStore` | narrow adapters over meeting files, the speaker name book and settings persistence |
+
+All HTTP routes except `/health` and the helper-token `/system-audio/status`
+require the engine capability, as a bearer header from the page/host or the
+`token` query parameter used by the native overlay. CORS and Origin checks remain
+a second boundary; they are not authentication. `host/engine-client.js` and
+`src/client/api.js` attach the bearer header, while the overlay and `/ingest`
+WebSocket use a query token because browser WebSocket clients cannot set a
+header. The token reaches the engine through its child environment, not argv.
 
 Concurrency rules:
 
 - CPU-heavy ONNX/Whisper work runs in worker threads or separate processes; HTTP handlers should not block on it.
 - Long background jobs publish progress through `runtime.broadcast` and `/state`, not through a request held open until completion.
 - Engine files use temporary paths and replace/rename for settings, minutes and re-cut output where a crash could otherwise leave a partial result.
+- `engine/meeting-files.js` reads raw and final transcripts as a union (final fields win per caption). `withLiveCaptions()` overlays the live objects, and full-file writers use it or the complete stored transcript; the bounded UI window is never the only input to a persistent rewrite. Translation and AI sidecars merge with what is already on disk and replace through `engine/lib/atomic-file.js`.
 
 ## Host responsibilities
 

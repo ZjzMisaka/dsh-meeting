@@ -6,10 +6,11 @@
  * (`dir === ctx.state.dir`) stays with the runtime, because only it knows which
  * meeting is being recorded.
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, relative, sep, resolve as resolvePath } from 'node:path'
 import { MEETING_FILES, TRACKS_FILE } from '../lib/contracts.js'
 import { MINUTES_AUDIT_VERSION, correctionsDigest, textDigest, transcriptDigest } from '../lib/minutes-verify.js'
+import { writeFileAtomic } from './lib/atomic-file.js'
 import { normalizeSource, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 
 export { MEETING_FILES }
@@ -46,32 +47,56 @@ export function readJsonl(path) {
   return items
 }
 
-/** Saved captions prefer the final transcript, which carries speaker/refined. */
+/**
+ * Saved captions are the union of raw and final transcripts. Final wins for the
+ * fields it carries, but it is allowed to be a partial projection; the raw log
+ * remains the source of the complete caption sequence.
+ */
 export function readMeetingCaptions(dir) {
-  for (const name of [MEETING_FILES.finalTranscript, MEETING_FILES.transcript]) {
-    const captions = readJsonl(join(dir, name))
-    if (captions.length > 0) return captions
+  const captions = new Map()
+  for (const name of [MEETING_FILES.transcript, MEETING_FILES.finalTranscript]) {
+    for (const caption of readJsonl(join(dir, name))) {
+      if (caption && caption.id != null) captions.set(String(caption.id), caption)
+    }
   }
-  return []
+  return [...captions.values()]
+}
+
+/**
+ * The complete saved captions, with the live in-memory objects overlaid where
+ * they exist. Only the tail is retained in memory, so callers that rewrite a
+ * whole meeting must use this rather than `state.captions`.
+ */
+export function withLiveCaptions(dir, liveCaptions = []) {
+  const captions = new Map(readMeetingCaptions(dir).map(caption => [String(caption.id), caption]))
+  for (const caption of liveCaptions ?? []) {
+    if (caption && caption.id != null) captions.set(String(caption.id), caption)
+  }
+  return [...captions.values()]
 }
 
 /** The saved transcript the page reads back: the serialized subset of a caption. */
 export function writeFinalTranscript(dir, captions) {
-  const lines = captions.map(caption =>
-    JSON.stringify({
-      id: caption.id,
-      seq: caption.seq,
-      t0: caption.t0,
-      t1: caption.t1,
-      text: caption.text,
-      lang: caption.lang,
-      ...(normalizeSource(caption.source) ? { source: normalizeSource(caption.source) } : {}),
-      speaker: caption.speaker ?? null,
-      speakerConfidence: caption.speakerConfidence ?? null,
-      refined: caption.refined,
-    }),
-  )
-  writeFileSync(join(dir, MEETING_FILES.finalTranscript), lines.join('\n') + '\n')
+  const serialized = caption => ({
+    id: caption.id,
+    seq: caption.seq,
+    t0: caption.t0,
+    t1: caption.t1,
+    text: caption.text,
+    lang: caption.lang,
+    ...(normalizeSource(caption.source) ? { source: normalizeSource(caption.source) } : {}),
+    speaker: caption.speaker ?? null,
+    speakerConfidence: caption.speakerConfidence ?? null,
+    refined: caption.refined,
+  })
+  // A bounded live window or a saved-meeting job may hand us only the rows it
+  // touched. Never let that turn a complete final transcript into a tail.
+  const merged = new Map(readMeetingCaptions(dir).map(caption => [String(caption.id), serialized(caption)]))
+  for (const caption of captions) {
+    if (caption && caption.id != null) merged.set(String(caption.id), serialized(caption))
+  }
+  const lines = [...merged.values()].map(caption => JSON.stringify(caption))
+  writeFileAtomic(join(dir, MEETING_FILES.finalTranscript), lines.join('\n') + '\n')
 }
 
 /** A meeting id, or `<id>/recut`; reject anything that could escape ROOT. */

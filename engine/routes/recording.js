@@ -2,8 +2,9 @@
  * Recording control and the post-meeting jobs that rewrite a finished meeting:
  * refine, diarize, re-cut, and start/stop themselves.
  *
- * The start/stop pair is the only place a `token` query parameter is checked; the
- * overlay and the page both hold it, and everything else on loopback is trusted.
+ * These routes share the engine-wide per-launch capability checked in server.js;
+ * the overlay and page both present it. Job ownership is separate: meetingWork
+ * leases keep edits and other jobs out while a long writer holds the meeting.
  */
 import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -36,6 +37,7 @@ export const recordingRoutes = [
             ? sendJson(req, res, 404, { error: 'no-such-meeting' })
             : sendJson(req, res, 400, { error: 'no-meeting' })
         }
+        if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
         const captions = ctx.store.readCaptions(dir)
         if (captions.length === 0) return sendJson(req, res, 400, { error: 'no-meeting' })
         const sources = ctx.store.trackIds(dir)
@@ -61,6 +63,7 @@ export const recordingRoutes = [
           return sendJson(req, res, 400, { error: 'diarization-model-missing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
         const sources = ctx.store.trackIds(dir)
         const missingTrack = sources.some(source => !meetingAudioFile(dir, source))
         if (!existsSync(meetingAudioFile(dir)) || missingTrack) return sendJson(req, res, 400, { error: 'no-audio' })
@@ -77,6 +80,7 @@ export const recordingRoutes = [
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : ctx.state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
         ctx.diarization.clear(dir)
         return sendJson(req, res, 200, { ok: true })
       })
@@ -89,11 +93,14 @@ export const recordingRoutes = [
       readJsonBody(req, res, async payload => {
         if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'already-recutting' })
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'already-diarizing' })
+        if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'already-refining' })
+        if (ctx.state.status === 'recording') return sendJson(req, res, 409, { error: 'meeting-recording' })
         const target = ctx.store.resolveTarget(payload)
         if (!target) return sendJson(req, res, 400, { error: 'no-meeting' })
         // A re-cut lives in its original's recut/ child; asking to re-cut either
         // version regenerates that one child from the original recording.
         const dir = basename(target) === 'recut' ? dirname(target) : target
+        if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
         const missingTrack = ctx.store.trackIds(dir).some(source => !meetingAudioFile(dir, source))
         if (!existsSync(join(dir, ctx.files.audio)) || missingTrack)
           return sendJson(req, res, 400, { error: 'no-audio' })
@@ -132,6 +139,7 @@ function startOrStop(ctx, req, res, params, url) {
   if (url.pathname === '/start') {
     if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'refining' })
     if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'diarizing' })
+    if (ctx.recut.isActive()) return sendJson(req, res, 409, { error: 'recutting' })
     if (!modelStatus(ctx.models).core) return sendJson(req, res, 400, { error: 'models-missing' })
     ctx.capture.start()
   } else {

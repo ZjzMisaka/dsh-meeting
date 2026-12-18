@@ -4,6 +4,7 @@
  */
 import { mkdirSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_ENGINE_PORT } from './lib/contracts.js'
@@ -18,9 +19,10 @@ import { registerTools } from './host/tools.js'
 import { createTranslateLoop } from './host/translate-loop.js'
 import { resolveMeetingPaths } from './lib/paths.js'
 import { migrateLegacyData } from './host/data-migration.js'
+import { injectEngineToken } from './host/browser-auth.js'
 
 export const name = 'dsh-meeting-plugin'
-export const inject = ['tools', 'llm']
+export const inject = ['tools', 'llm', 'webServer']
 
 const PORT = DEFAULT_ENGINE_PORT
 const ROOT = dirname(fileURLToPath(import.meta.url))
@@ -90,6 +92,7 @@ export function apply(ctx) {
 
   /** Set by every disposer; read by every loop before it re-arms anything. */
   const lifecycle = { disposed: false }
+  const token = randomBytes(32).toString('base64url')
   /**
    * @type {{ctx: *, lifecycle: {disposed: boolean}, port: number, paths: object,
    *         log: (message: string) => void, logThrottled: (key: string, message: string) => void,
@@ -99,12 +102,13 @@ export function apply(ctx) {
     ctx,
     lifecycle,
     port: PORT,
+    token,
     paths,
     log: logging.log,
     logThrottled: logging.logThrottled,
   }
 
-  context.client = createEngineClient({ port: PORT, log: logging.log })
+  context.client = createEngineClient({ port: PORT, token, log: logging.log })
   context.llm = createLlm(context)
   const translate = createTranslateLoop(context)
   const retranslate = createRetranslateLoop(context)
@@ -112,6 +116,7 @@ export function apply(ctx) {
   const engine = createEngineProcess({
     ...paths,
     port: PORT,
+    token,
     writeLog: logging.makeLogger('engine'),
     // A restarted engine has forgotten the catalogue the page's model picker reads,
     // so clear the publish latch and let the 5s catalogue tick send it again.
@@ -122,6 +127,7 @@ export function apply(ctx) {
   // Registration order matches the order the loops start in: engine first, then the
   // live stream, the model catalogue, the manual pass and finally minutes.
   engine.start()
+  ctx.effect(() => ctx.webServer.tapIndex(html => injectEngineToken(html, token)), 'meeting: engine capability')
   ctx.effect(
     () => () => {
       lifecycle.disposed = true

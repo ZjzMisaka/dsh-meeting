@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDiarization, loadSpeakerNames, saveSpeakerNames, applySpeakerNames } from '../engine/diarization.js'
+import { createMeetingWork } from '../engine/meeting-work.js'
 import { readJsonl } from '../engine/meeting-files.js'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-meeting-tracks-'))
@@ -41,6 +42,7 @@ function fixture(name, expected = {}, { rejectWhenForced = false } = {}) {
   const settings = { micExpectedSpeakers: 0, remoteExpectedSpeakers: 0, expectedSpeakers: 0, ...expected }
   const runtime = {
     root,
+    meetingWork: createMeetingWork(),
     models: fakeModels,
     state,
     settings,
@@ -327,6 +329,7 @@ try {
     const state = { diarizing: false, dir, captions: [], speakerCount: 0, speakerQuality: null, speakerTracks: null }
     const runtime = {
       root,
+      meetingWork: createMeetingWork(),
       models: fakeModels,
       state,
       settings: { expectedSpeakers: 0, micExpectedSpeakers: 2, remoteExpectedSpeakers: 0 },
@@ -401,6 +404,7 @@ try {
     }
     const oneRuntime = {
       root,
+      meetingWork: createMeetingWork(),
       models: fakeModels,
       state: oneState,
       settings: { expectedSpeakers: 0, micExpectedSpeakers: 1, remoteExpectedSpeakers: 0 },
@@ -428,6 +432,35 @@ try {
     assert.equal(oneResult.quality.forced, true)
     assert.equal(oneResult.groups.length, 1)
     console.log('legacy single-stream meetings keep their old namespace and report ok')
+  }
+
+  // Diarizing a saved meeting must not clear or replace the live meeting's
+  // speaker projection. The old condition wrote a saved meeting's reports into
+  // state.speakerTracks and wiped its quality before the job even started.
+  {
+    const f = fixture('saved-target', { micExpectedSpeakers: 1, remoteExpectedSpeakers: 1 })
+    const liveDir = join(root, 'live-owner')
+    mkdirSync(liveDir, { recursive: true })
+    const liveQuality = { silhouette: 0.9, speakers: 2 }
+    const liveTracks = { mic: { count: 2, quality: { silhouette: 0.9 }, groups: [] } }
+    f.state.dir = liveDir
+    f.state.speakerQuality = liveQuality
+    f.state.speakerTracks = liveTracks
+    f.state.speakerCount = 2
+    const captions = [caption('s0001', 'mic', 0), caption('s0002', 'mic', 3)]
+    f.state.captions = captions
+    writeFileSync(join(f.dir, 'transcript.jsonl'), captions.map(item => JSON.stringify(item)).join('\n') + '\n')
+    const held = f.runtime.meetingWork.acquire(f.dir, 'recut')
+    assert.deepEqual(await f.service.start(f.dir), { error: 'meeting-busy' }, 'a re-cut blocks diarization')
+    f.runtime.meetingWork.release(held)
+    const result = await f.service.start(f.dir)
+    assert.equal(result.ok, true)
+    assert.equal(f.state.dir, liveDir)
+    assert.equal(f.state.speakerQuality, liveQuality, 'the live quality object was not cleared')
+    assert.equal(f.state.speakerTracks, liveTracks, 'a saved report did not replace live tracks')
+    assert.equal(f.state.speakerCount, 2)
+    assert.equal(JSON.parse(readFileSync(join(f.dir, 'speakers.json'), 'utf8')).tracks.mic.count, 1)
+    assert.equal(f.runtime.meetingWork.isBusy(f.dir), false, 'the job released its meeting lease')
   }
 
   console.log('tracked speakers: all checks passed')

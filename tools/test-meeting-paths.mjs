@@ -78,12 +78,13 @@ try {
 
   writeFileSync(join(recut, 'transcript.jsonl'), '{"id":"s0001","text":"one"}\n\nnot-json\n')
   writeFileSync(join(dir, 'transcript.jsonl'), '{"id":"s0000","text":"fallback"}\n')
-  assert.deepEqual(readMeetingCaptions(recut), [{ id: 's0001', text: 'one' }], 'final transcript wins when present')
+  assert.deepEqual(readMeetingCaptions(recut), [{ id: 's0001', text: 'one' }], 'drops a torn raw tail')
   assert.deepEqual(readMeetingCaptions(dir), [{ id: 's0000', text: 'fallback' }])
   writeFinalTranscript(dir, [
     { id: 's0001', seq: 1, t0: 0, t1: 1, text: '原文', lang: 'zh', source: 'mic', speaker: 2, extra: 'drop' },
   ])
   assert.deepEqual(readMeetingCaptions(dir), [
+    { id: 's0000', text: 'fallback', speaker: null, speakerConfidence: null },
     {
       id: 's0001',
       seq: 1,

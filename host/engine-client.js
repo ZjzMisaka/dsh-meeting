@@ -54,10 +54,11 @@ export const withDeadline = (value, ms) =>
   })
 
 /**
- * @param {{port: number, log: (message: string) => void}} options
+ * @param {{port: number, token?: string, log: (message: string) => void}} options
  */
-export function createEngineClient({ port, log }) {
+export function createEngineClient({ port, token = '', log }) {
   const base = `http://${ENGINE_HOST}:${port}`
+  const authorization = token ? { authorization: `Bearer ${token}` } : {}
   let legacyQueueWarned = false
   let retranslateMissing = false
 
@@ -72,7 +73,7 @@ export function createEngineClient({ port, log }) {
   const request = (path, { method = 'GET', body, timeoutMs = 15000 } = {}) =>
     fetch(base + path, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: { ...authorization, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: timeoutMs ? timeoutSignal(timeoutMs) : undefined,
     })

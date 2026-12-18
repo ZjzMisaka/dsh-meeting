@@ -4,17 +4,20 @@
  * Nothing here reaches into engine state; a helper that needs the runtime takes
  * it as an argument, so this file can be exercised on its own.
  */
+import { timingSafeEqual } from 'node:crypto'
 
 /**
- * Who may read this engine. Two callers do:
+ * Which browser origins may receive CORS response headers. This is a browser
+ * boundary, not authentication: every non-public route also requires the
+ * per-launch bearer capability checked in server.js. Two browser callers exist:
  *
  * - the DSH desktop window, whose page origin is the app's own privileged scheme
  *   (`dsh-app://…`, registered as a standard/secure/cors scheme by Electron), and
  * - a browser pointed at the loopback dev URL, when DSH is used that way.
  *
  * Anything else — including a page on the open internet — gets no CORS grant.
- * `Origin: null` (a sandboxed iframe, a `file://` page) is deliberately refused:
- * echoing it would let any site that sandboxes an iframe read transcripts. A
+ * The server also refuses those origins outright. `Origin: null` (a sandboxed
+ * iframe, a `file://` page) is deliberately refused. A
  * deployment with a different origin can name it in DSH_MEETING_ALLOW_ORIGIN.
  */
 const ALLOWED_ORIGIN = /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+|dsh-app:\/\/.*)$/
@@ -41,6 +44,24 @@ export function allowedOrigin(req) {
 export function corsHeadersFor(req) {
   const origin = allowedOrigin(req)
   return origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}
+}
+
+/** The `Authorization: Bearer` value, or an empty string when it is absent. */
+export function bearerToken(req) {
+  const value = req.headers.authorization
+  if (typeof value !== 'string' || !value.startsWith('Bearer ')) return ''
+  return value.slice('Bearer '.length)
+}
+
+/**
+ * Constant-time comparison for capability tokens. The length check is public;
+ * the bytes are compared only for equal-length candidates.
+ */
+export function sameToken(expected, supplied) {
+  if (typeof expected !== 'string' || typeof supplied !== 'string' || !expected) return false
+  const a = Buffer.from(expected, 'utf8')
+  const b = Buffer.from(supplied, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /**

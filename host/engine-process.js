@@ -4,6 +4,7 @@
  * unload.
  */
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -67,9 +68,10 @@ const findHostModules = () => {
  * @param {{root: string, enginePath: string, models: string, meetings: string, overlay: string,
  *          systemAudio: string, port: number, writeLog: (line: string) => void,
  *          dataRoot?: string, cacheRoot?: string,
+ *          token?: string,
  *          onSpawn?: (child: import('node:child_process').ChildProcess) => void,
  *          onRestart?: (child: import('node:child_process').ChildProcess) => void}} options
- * @returns {{start: () => void, stop: () => void}}
+ * @returns {{start: () => void, stop: () => void, token: string}}
  */
 export function createEngineProcess({
   root,
@@ -81,6 +83,7 @@ export function createEngineProcess({
   overlay,
   systemAudio,
   port,
+  token = randomBytes(32).toString('base64url'),
   writeLog,
   onSpawn,
   onRestart,
@@ -122,9 +125,6 @@ export function createEngineProcess({
         meetings,
         '--port',
         String(port),
-        // No token is passed: the engine is loopback-only and its CORS/WS origin
-        // checks are what keep other pages out. An empty `--token` only looked
-        // like authentication that was configured.
         '--overlay',
         existsSync(overlay) ? overlay : '',
         '--system-audio',
@@ -135,7 +135,10 @@ export function createEngineProcess({
       ],
       {
         cwd: root,
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        // The capability travels in the environment, not argv. The DSH page gets
+        // the same value through a host-injected script; native sidecars keep
+        // receiving it explicitly through their own spawn arguments.
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_MEETING_TOKEN: token },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       },
@@ -202,5 +205,5 @@ export function createEngineProcess({
     child = null
   }
 
-  return { start, stop }
+  return { start, stop, token }
 }

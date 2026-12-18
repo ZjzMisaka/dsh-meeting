@@ -24,8 +24,11 @@ const TOOLS = dirname(fileURLToPath(import.meta.url))
 /** @type {{name: string, file: string, needs?: string[], args?: (fixtures: object) => string[]}[]} */
 const TESTS = [
   { name: 'contracts', file: 'test-contracts.mjs' },
+  { name: 'auth-contract', file: 'test-auth-contract.mjs' },
   { name: 'http-contract', file: 'test-http-contract.mjs' },
   { name: 'meeting-paths', file: 'test-meeting-paths.mjs' },
+  { name: 'meeting-work', file: 'test-meeting-work.mjs' },
+  { name: 'persistence-merge', file: 'test-persistence-merge.js' },
   { name: 'docs', file: 'test-docs.mjs' },
   { name: 'awesome-entry', file: 'test-awesome-entry.mjs' },
   { name: 'runtime-state', file: 'test-runtime-state.mjs' },
@@ -95,8 +98,10 @@ const TESTS = [
     args: ({ models }) => [models],
   },
   { name: 'ai-loop', file: 'test-ai-loop.js' },
+  { name: 'ai-giveup', file: 'test-ai-giveup.js' },
   { name: 'translate-queue', file: 'test-translate-queue.js' },
   { name: 'translate-loop', file: 'test-translate-loop.js' },
+  { name: 'translation-binding', file: 'test-translation-binding.js' },
   { name: 'engine-smoke', file: 'smoke-engine.mjs' },
   { name: 'engine-host', file: 'test-engine-host.mjs' },
   { name: 'engine-restart', file: 'test-engine-restart.mjs' },

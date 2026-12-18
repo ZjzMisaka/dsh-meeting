@@ -38,6 +38,7 @@ export const speakerRoutes = [
         const { state } = ctx
         const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
         if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+        if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
         const speaker = Number(payload.speaker)
         const name = String(payload.name ?? '').trim()
         if (!Number.isInteger(speaker) || speaker <= 0) return sendJson(req, res, 400, { error: 'bad-speaker' })
@@ -79,6 +80,7 @@ function assignOrMerge(ctx, req, res, params, url) {
     const { state } = ctx
     const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : state.dir
     if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+    if (ctx.meetingWork.isBusy(dir)) return sendJson(req, res, 409, { error: 'meeting-busy' })
     const captions = ctx.diarization.captionsFor(dir)
     if (url.pathname === '/speakers/merge') {
       const from = Number(payload.from)

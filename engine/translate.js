@@ -5,8 +5,9 @@
  * A job keeps its own copy of the captions, so it can run while the page looks
  * at another meeting; a new recording cancels it outright.
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import {
   aiSettingsSignature,
   applyAiCorrections,
@@ -15,8 +16,15 @@ import {
   saveAiCorrections,
 } from './lib/ai-correction.js'
 import { BACKFILL_WINDOW_MS, autoMode, autoMissing, epochsFor } from './lib/translate-gate.js'
-import { MEETING_FILES, meetingIdOf, readMeetingCaptions, validatedMeetingDir } from './meeting-files.js'
+import {
+  MEETING_FILES,
+  meetingIdOf,
+  readMeetingCaptions,
+  validatedMeetingDir,
+  withLiveCaptions,
+} from './meeting-files.js'
 import { normalizeBudget, normalizeContext, normalizeTargets } from './settings-store.js'
+import { writeFileAtomic } from './lib/atomic-file.js'
 
 /** Targets one caption still needs; a caption without text is never translatable. */
 export function missingTargets(caption, targets) {
@@ -43,11 +51,17 @@ export function translationContext(captions, caption, count) {
 /** The one writer of a meeting's translations.json, live meeting or not. */
 export function saveTranslations(dir, captions) {
   if (!dir) return
-  const map = {}
+  let map = {}
+  try {
+    const previous = JSON.parse(readFileSync(join(dir, MEETING_FILES.translations), 'utf8'))
+    if (previous && typeof previous === 'object' && !Array.isArray(previous)) map = previous
+  } catch {
+    /* first translation */
+  }
   for (const caption of captions) {
     if (caption.translations && Object.keys(caption.translations).length > 0) map[caption.id] = caption.translations
   }
-  writeFileSync(join(dir, MEETING_FILES.translations), JSON.stringify(map, null, 2))
+  writeFileAtomic(join(dir, MEETING_FILES.translations), JSON.stringify(map, null, 2))
 }
 
 /** Merge translations.json back into the given captions. */
@@ -199,8 +213,8 @@ export function createTranslate(runtime) {
         // already produced from the raw wording belongs to the old text. The
         // empty-translations clone asks "which targets could this line have?"
         // rather than "which ones are still missing?".
-        const requested = correct ? autoMissing({ ...caption, translations: {} }, targets, service.epoch) : missing
-        if (missing.length > 0 || correct) pending.push({ caption, missing: requested, correct })
+        const refresh = correct ? autoMissing({ ...caption, translations: {} }, targets, service.epoch) : []
+        if (missing.length > 0 || correct) pending.push({ caption, missing, refresh, correct })
       }
     }
     // Oldest first for the backfill, but always keep the newest ones: those are the
@@ -239,6 +253,10 @@ export function createTranslate(runtime) {
           text: item.caption.ai?.text || item.caption.text,
           rawText: item.caption.text,
           missing: item.missing,
+          // Languages to refresh *if* the correction succeeds. `missing` stays
+          // the real translation debt, so giving up on correction cannot loop
+          // over languages that already have a translation.
+          refresh: item.refresh,
           correct: item.correct === true,
           aiRev: item.caption.aiRevision ?? 0,
           context: translationContext(captions, item.caption, contextCount),
@@ -334,11 +352,14 @@ export function createTranslate(runtime) {
 
   service.retranslateView = () => {
     const job = retranslateJob
-    if (!job) return { active: false, dir: null, total: 0, done: 0, failed: 0, rev: retranslateRevision }
+    if (!job) {
+      return { active: false, jobId: null, dir: null, total: 0, done: 0, failed: 0, rev: retranslateRevision }
+    }
     return {
       active: job.active === true,
       canceled: job.canceled === true,
       error: job.error ?? null,
+      jobId: job.jobId ?? null,
       dir: job.dir,
       meetingId: job.meetingId,
       langs: job.langs,
@@ -369,14 +390,11 @@ export function createTranslate(runtime) {
     if (dir === state.dir && state.status === 'recording') return { error: 'meeting-recording', status: 409 }
     const langs = normalizeTargets(payload.langs ?? settings.translateTo)
     if (langs.length === 0) return { error: 'no-targets', status: 400 }
-    let captions
-    if (dir === state.dir) {
-      captions = state.captions
-    } else {
-      captions = readMeetingCaptions(dir)
-      applyTranslations(dir, captions)
-      applyAiCorrections(dir, captions)
-    }
+    const captions = dir === state.dir ? withLiveCaptions(dir, state.captions) : readMeetingCaptions(dir)
+    // A bounded live window has no translations/AI revisions for its older rows;
+    // both sidecars are authoritative for them even while this meeting is live.
+    applyTranslations(dir, captions)
+    applyAiCorrections(dir, captions)
     const items = new Map()
     const order = []
     for (const caption of captions) {
@@ -397,6 +415,7 @@ export function createTranslate(runtime) {
     order.sort((a, b) => items.get(a).seq - items.get(b).seq || a.localeCompare(b))
     return {
       job: {
+        jobId: randomUUID(),
         active: true,
         canceled: false,
         error: null,
@@ -427,8 +446,14 @@ export function createTranslate(runtime) {
   service.beginRetranslation = payload => {
     const { state } = runtime
     if (retranslateJob?.active) return { error: 'already-running', status: 409 }
+    if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) {
+      return { error: 'meeting-busy', status: 409 }
+    }
     const built = service.buildJob(payload)
     if (built.error) return built
+    const lease = runtime.meetingWork.acquire(built.job.dir, 'retranslate')
+    if (!lease) return { error: 'meeting-busy', status: 409 }
+    built.job.lease = lease
     retranslateJob = built.job
     // A manual pass supersedes automatic backfill for this live meeting.
     if (retranslateJob.dir === state.dir) {
@@ -444,10 +469,13 @@ export function createTranslate(runtime) {
   }
 
   /** Apply one batch of model output; a line only leaves the queue once all its languages landed. */
-  service.applyResults = entries => {
+  service.applyResults = payload => {
     const { state } = runtime
     const job = retranslateJob
-    if (!job || !job.active) return { applied: 0, done: 0 }
+    const entries = Array.isArray(payload?.items) ? payload.items : []
+    if (!job || !job.active || !payload?.jobId || payload.jobId !== job.jobId) {
+      return { applied: 0, done: 0, stale: true }
+    }
     const applied = []
     for (const entry of Array.isArray(entries) ? entries : []) {
       const item = job?.items.get(entry?.id)
@@ -489,9 +517,10 @@ export function createTranslate(runtime) {
   }
 
   /** Lines the host gave up on: they leave the queue and stay visible as failures. */
-  service.reportFailures = entries => {
+  service.reportFailures = payload => {
     const job = retranslateJob
-    if (!job || !job.active) return 0
+    const entries = Array.isArray(payload?.failed) ? payload.failed : []
+    if (!job || !job.active || !payload?.jobId || payload.jobId !== job.jobId) return 0
     let count = 0
     for (const entry of Array.isArray(entries) ? entries : []) {
       const item = job?.items.get(entry?.id)
@@ -512,11 +541,12 @@ export function createTranslate(runtime) {
     return count
   }
 
-  service.finish = () => {
+  service.finish = jobId => {
     const job = retranslateJob
-    if (!job || !job.active) return false
+    if (!job || !job.active || !jobId || jobId !== job.jobId) return false
     job.active = false
     job.finishedAt = Date.now()
+    runtime.meetingWork.release(job.lease)
     job.rev += 1
     runtime.broadcast({ type: 'retranslate', rev: job.rev })
     console.log(
@@ -526,13 +556,14 @@ export function createTranslate(runtime) {
     return true
   }
 
-  service.cancel = reason => {
+  service.cancel = (reason, jobId) => {
     const job = retranslateJob
-    if (!job || !job.active) return false
+    if (!job || !job.active || (jobId && jobId !== job.jobId)) return false
     job.active = false
     job.canceled = true
     job.error = reason
     job.finishedAt = Date.now()
+    runtime.meetingWork.release(job.lease)
     job.rev += 1
     runtime.broadcast({ type: 'retranslate', rev: job.rev })
     console.log(`[engine] retranslation of ${job.meetingId} canceled: ${reason}`)

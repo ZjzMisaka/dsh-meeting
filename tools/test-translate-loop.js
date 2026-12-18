@@ -310,6 +310,7 @@ const ctx = {
     if (typeof dispose === 'function') this.disposers.push(dispose)
   },
   tools: { register() {} },
+  webServer: { tapIndex: () => () => {} },
   llm: {
     listProviders: () => [{ id: 'fake' }, { id: 'think' }],
     listModels: async provider =>

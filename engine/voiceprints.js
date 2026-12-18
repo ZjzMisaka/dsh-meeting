@@ -164,12 +164,17 @@ export function createVoiceprints(runtime) {
   service.learnFromSpeaker = async ({ dir, source, speaker, name }) => {
     if (!canLearn()) throw new Error('voiceprints-unavailable')
     if (manualActive) throw new Error('voiceprints-busy')
+    if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) {
+      throw new Error('voiceprints-busy')
+    }
     const cleanName = normalizeProfileName(name)
     if (!cleanName) throw new Error('name-missing')
     const track = source == null ? null : normalizeSource(source)
     if (source != null && track == null) throw new Error('bad-source')
     const number = Number(speaker)
     if (!Number.isInteger(number) || number <= 0) throw new Error('bad-speaker')
+    const lease = runtime.meetingWork.acquire(dir, 'voiceprints')
+    if (!lease) throw new Error('voiceprints-busy')
     manualActive = true
     try {
       const captions = readMeetingCaptions(dir)
@@ -195,6 +200,7 @@ export function createVoiceprints(runtime) {
       return { ok: true, profile: { id: profile.id, name: profile.name }, seconds: Number(seconds.toFixed(1)) }
     } finally {
       manualActive = false
+      runtime.meetingWork.release(lease)
     }
   }
 
@@ -202,6 +208,9 @@ export function createVoiceprints(runtime) {
   service.matchMeeting = async ({ dir }) => {
     if (!canLearn()) throw new Error('voiceprints-unavailable')
     if (manualActive) throw new Error('voiceprints-busy')
+    if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) {
+      throw new Error('voiceprints-busy')
+    }
     const captions = readMeetingCaptions(dir)
     const keys = new Map()
     for (const caption of captions) {
@@ -213,6 +222,8 @@ export function createVoiceprints(runtime) {
     if (keys.size === 0) throw new Error('no-speakers')
     const document = readDocument()
     if (document.profiles.length === 0) return { ok: true, total: keys.size, matched: 0, matches: [], profiles: 0 }
+    const lease = runtime.meetingWork.acquire(dir, 'voiceprints')
+    if (!lease) throw new Error('voiceprints-busy')
     manualActive = true
     try {
       const groups = [...keys.values()].map(group => ({
@@ -264,6 +275,7 @@ export function createVoiceprints(runtime) {
       }
     } finally {
       manualActive = false
+      runtime.meetingWork.release(lease)
     }
   }
 

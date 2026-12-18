@@ -2,6 +2,7 @@
   // lib/contracts.js
   var ENGINE_HOST = '127.0.0.1'
   var DEFAULT_ENGINE_PORT = 41871
+  var MEETING_AUTH_GLOBAL = '__DSH_MEETING_AUTH_TOKEN__'
   var TRACK_IDS = Object.freeze(['mic', 'remote'])
   var TRACK_FILES = Object.freeze({ mic: 'mic.wav', remote: 'remote.wav' })
   var TRACKS_FILE = 'tracks.json'
@@ -57,12 +58,20 @@
   })
 
   // src/client/api.js
-  function createEngineApi({ port = DEFAULT_ENGINE_PORT, fetchImpl } = {}) {
+  function createEngineApi({
+    port = DEFAULT_ENGINE_PORT,
+    token = globalThis[MEETING_AUTH_GLOBAL] ?? '',
+    fetchImpl,
+  } = {}) {
     const baseUrl = `http://${ENGINE_HOST}:${port}`
     const request = fetchImpl ?? ((...args) => globalThis.fetch(...args))
+    const authorization = token ? { authorization: `Bearer ${token}` } : {}
     const getJson = async path => {
       try {
-        const response = await request(`${baseUrl}${path}`, { cache: 'no-store' })
+        const response = await request(`${baseUrl}${path}`, {
+          cache: 'no-store',
+          headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        })
         if (!response.ok) return null
         return await response.json()
       } catch {
@@ -73,7 +82,7 @@
       try {
         const response = await request(`${baseUrl}${path}`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { ...authorization, 'content-type': 'application/json' },
           body: JSON.stringify(body === void 0 ? {} : body),
         })
         if (!response.ok) return null
@@ -86,7 +95,7 @@
       try {
         const response = await request(`${baseUrl}${path}`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { ...authorization, 'content-type': 'application/json' },
           body: JSON.stringify(body === void 0 ? {} : body),
         })
         const payload = await response.json().catch(() => ({}))
@@ -97,7 +106,10 @@
     }
     const postControl = async path => {
       try {
-        const response = await request(`${baseUrl}${path}`, { method: 'POST' })
+        const response = await request(`${baseUrl}${path}`, {
+          method: 'POST',
+          headers: { ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        })
         const payload = await response.json().catch(() => ({}))
         return { ok: response.ok, status: response.status, data: payload }
       } catch (error) {
@@ -1470,6 +1482,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
       const PORT = DEFAULT_ENGINE_PORT
       const HTTP_ORIGIN = `http://${ENGINE_HOST}:${PORT}`
       const WS_ORIGIN = `ws://${ENGINE_HOST}:${PORT}`
+      const AUTH_TOKEN = globalThis[MEETING_AUTH_GLOBAL] ?? ''
+      const wsToken = () => (AUTH_TOKEN ? `${AUTH_TOKEN}` : '')
+      const authHeaders = (headers = {}) => ({
+        ...(AUTH_TOKEN ? { authorization: `Bearer ${AUTH_TOKEN}` } : {}),
+        ...headers,
+      })
       const NS = 'meeting'
       const buttonStyle = {
         height: 28,
@@ -1598,6 +1616,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         try {
           const response = await fetch(`${HTTP_ORIGIN}/state`, {
             cache: 'no-store',
+            headers: authHeaders(),
             // A hung request must not latch `inFlight` forever and stop the poll.
             signal: AbortSignal.timeout(4e3),
           })
@@ -1625,7 +1644,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const id = String(value.dir).split(/[\\/]/).pop()
             try {
               const detail = await (
-                await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+                await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+                  cache: 'no-store',
+                  headers: authHeaders(),
+                })
               ).json()
               if (Array.isArray(detail.captions)) {
                 engineStore.fullDir = value.dir
@@ -1663,7 +1685,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         if (!SocketImpl) return
         let socket
         try {
-          socket = new SocketImpl(`${WS_ORIGIN}/ingest`)
+          socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(wsToken())}`)
         } catch {
           engineStore.reconnectTimer = setTimeout(engineConnect, 2e3)
           return
@@ -1859,7 +1881,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           const connect = () => {
             if (disposed) return
             const trackQuery = tracked ? `?tracks=${channels === 2 ? 'mic,remote' : 'mic'}` : ''
-            const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}`)
+            const separator = trackQuery ? '&' : '?'
+            const ws = new WebSocket(
+              `${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(wsToken())}`,
+            )
             socket = ws
             ws.onopen = () => flush()
             ws.onerror = () => {
@@ -3760,7 +3785,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const retryRemoteAudio = () => {
           void fetch(`${HTTP_ORIGIN}/system-audio/retry`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: authHeaders({ 'content-type': 'application/json' }),
             body: '{}',
           }).catch(() => {})
         }
@@ -4073,7 +4098,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           try {
             const response = await fetch(`${HTTP_ORIGIN}/settings`, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: authHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify(patch),
             })
             setSettings(await response.json())
@@ -4099,6 +4124,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             try {
               const response = await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
                 cache: 'no-store',
+                headers: authHeaders(),
               })
               if (!response.ok) return null
               const value = await response.json()
@@ -4203,7 +4229,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           try {
             const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: authHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify(viewing ? { id: viewing.id } : {}),
             })
             if (response.status === 409) {
@@ -4380,7 +4406,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           try {
             const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: authHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify(viewing ? { id: viewing.id } : {}),
             })
             if (!response.ok) {
@@ -4541,7 +4567,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           return () => clearTimeout(id)
         }, [refinePendingAt, refinePendingId, t, pushNotice])
         const retryTranslations = () => {
-          void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST' })
+          void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST', headers: authHeaders() })
             .then(() => engineRefreshSoon())
             .catch(() => {})
         }
@@ -4570,7 +4596,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           engineRefreshSoon()
         }
         const cancelRetranslate = () => {
-          void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, { method: 'POST' })
+          const jobId = state.retranslate?.jobId
+          void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, {
+            method: 'POST',
+            headers: authHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify(jobId ? { jobId } : {}),
+          })
             .then(() => engineRefreshSoon())
             .catch(() => {})
         }
@@ -4670,7 +4701,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             stopPlayback()
             const url =
               `${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}/clip?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}` +
-              (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '')
+              (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '') +
+              `&token=${encodeURIComponent(AUTH_TOKEN)}`
             const audio = new Audio(url)
             audioRef.current = audio
             audio.onended = () => {
@@ -4779,7 +4811,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           try {
             const response = await fetch(`${HTTP_ORIGIN}/models/download`, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: authHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify({ [part]: true }),
             })
             if (!response.ok) setDownloadNote(`HTTP ${response.status}`)

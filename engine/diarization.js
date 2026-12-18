@@ -17,6 +17,7 @@ import {
   meetingAudioFile,
   meetingTrackIds,
   readMeetingCaptions,
+  withLiveCaptions,
   writeFinalTranscript,
 } from './meeting-files.js'
 
@@ -138,8 +139,9 @@ export function createDiarization(runtime) {
     progress = null
   }
 
-  /** The live meeting's captions come from memory; a saved one is re-read. */
-  service.captionsFor = dir => (dir === runtime.state.dir ? runtime.state.captions : readMeetingCaptions(dir))
+  /** The complete caption stream, keeping live objects authoritative for the retained tail. */
+  service.captionsFor = dir =>
+    dir === runtime.state.dir ? withLiveCaptions(dir, runtime.state.captions) : readMeetingCaptions(dir)
 
   /**
    * Write one meeting's speaker report and tell the page about it.
@@ -384,7 +386,6 @@ export function createDiarization(runtime) {
     service.saveReport(dir, { groups, tracks })
     // A saved meeting's notice is still scoped by diarizeDir in the page. The
     // report above only updates live state when the target is the live one.
-    if (dir !== state.dir) state.speakerTracks = tracks
     const rejected = sources.filter(source => tracks[source]?.quality?.rejected)
     console.log(
       `[engine] diarized ${sources.join('+')}: ${groups.length} speakers across ${captions.length} captions` +
@@ -412,12 +413,16 @@ export function createDiarization(runtime) {
     } else if (!existsSync(meetingAudioFile(dir))) {
       return { error: 'no-audio' }
     }
+    const lease = runtime.meetingWork.acquire(dir, 'diarize')
+    if (!lease) return { error: 'meeting-busy' }
     const started = Date.now()
     active = true
     activeDir = dir
     runRevision += 1
-    state.speakerQuality = null
-    state.speakerTracks = null
+    if (dir === state.dir) {
+      state.speakerQuality = null
+      state.speakerTracks = null
+    }
     progress = { done: 0, total: captions.length }
     runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress })
     try {
@@ -487,6 +492,7 @@ export function createDiarization(runtime) {
     } finally {
       active = false
       progress = null
+      runtime.meetingWork.release(lease)
       runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: false })
     }
   }

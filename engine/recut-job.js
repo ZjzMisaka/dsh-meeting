@@ -117,6 +117,8 @@ export function createRecut(runtime) {
       settings: runtime.settings,
       runtimeLanguage: runtime.language,
     })
+    const lease = runtime.meetingWork.acquire(dir, 'recut')
+    if (!lease) throw new Error('meeting-busy')
 
     active = true
     progress = { phase: 'recut-segmenting', percent: 0 }
@@ -201,6 +203,7 @@ export function createRecut(runtime) {
     } finally {
       active = false
       progress = null
+      runtime.meetingWork.release(lease)
       runtime.broadcast({ type: 'status', status: state.status, dir: state.dir, recutting: false, progress: null })
     }
   }

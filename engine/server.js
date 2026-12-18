@@ -19,7 +19,7 @@ import { segmentationAvailable } from './lib/recut.js'
 import { loadOrt, ortInstalled } from './lib/ort-runtime.js'
 import { pcm16ToFloat } from './capture.js'
 import { parseTrackQuery } from './lib/tracks.js'
-import { allowedOrigin, corsHeadersFor, flattenRoutes, matchPattern, sendJson } from './http.js'
+import { allowedOrigin, bearerToken, corsHeadersFor, flattenRoutes, matchPattern, sameToken, sendJson } from './http.js'
 import { createRuntime } from './runtime.js'
 import { killStaleSidecars } from './sidecars.js'
 import { statusRoutes } from './routes/status.js'
@@ -42,9 +42,14 @@ const { WebSocketServer, WebSocket } = loadPackage('ws')
 const PORT = Number(args.port ?? DEFAULT_ENGINE_PORT)
 const MODELS = args.models
 const ROOT = args.root ?? join(process.cwd(), 'meetings')
+const TOKEN = args.token ?? process.env.DSH_MEETING_TOKEN ?? ''
 
 if (!MODELS) {
   console.error('meeting-engine: --models is required')
+  process.exit(2)
+}
+if (!TOKEN) {
+  console.error('meeting-engine: --token or DSH_MEETING_TOKEN is required')
   process.exit(2)
 }
 
@@ -96,7 +101,7 @@ const runtime = createRuntime({
   root: ROOT,
   dataRoot: DATA_ROOT,
   cacheRoot: CACHE_ROOT,
-  token: args.token ?? '',
+  token: TOKEN,
   overlayPath: args.overlay ?? '',
   systemAudioPath: args['system-audio'] ?? '',
   language: args.language ?? 'auto',
@@ -136,12 +141,22 @@ const routeTable = flattenRoutes([
 function handleRequest(req, res) {
   const url = new URL(req.url ?? '/', `http://${ENGINE_HOST}:${PORT}`)
   if (req.method === 'OPTIONS') {
+    if (req.headers.origin && !allowedOrigin(req)) return sendJson(req, res, 403, { error: 'bad-origin' })
     res.writeHead(204, {
       ...corsHeadersFor(req),
-      'access-control-allow-headers': 'content-type',
+      'access-control-allow-headers': 'content-type, authorization',
       'access-control-allow-methods': 'GET,POST,OPTIONS',
     })
     return res.end()
+  }
+  if (req.headers.origin && !allowedOrigin(req)) return sendJson(req, res, 403, { error: 'bad-origin' })
+  // `/health` is the sidecar watchdog's liveness probe. The system-audio helper
+  // reports through its own per-launch token in the body, not the engine token.
+  // Every other route, including reads, needs the per-launch bearer capability.
+  const publicRoute = url.pathname === '/health' || url.pathname === '/system-audio/status'
+  if (!publicRoute) {
+    const supplied = bearerToken(req) || url.searchParams.get('token') || ''
+    if (!sameToken(TOKEN, supplied)) return sendJson(req, res, 401, { error: 'unauthorized' })
   }
   for (const route of routeTable) {
     if (route.method !== '*' && route.method !== req.method) continue
@@ -177,11 +192,14 @@ const wss = new WebSocketServer({
   // A browser always sends Origin; the native overlay does not. Refusing only a
   // present, foreign Origin at the handshake keeps the overlay working while a
   // web page cannot open this socket — WebSocket upgrades are not subject to CORS.
-  verifyClient: ({ req }) => !req.headers.origin || Boolean(allowedOrigin(req)),
+  verifyClient: ({ req }) => {
+    if (req.headers.origin && !allowedOrigin(req)) return false
+    const url = new URL(req.url ?? '/', `http://${ENGINE_HOST}:${PORT}`)
+    return sameToken(runtime.token, url.searchParams.get('token') || '')
+  },
 })
 wss.on('connection', (socket, req) => {
   const url = new URL(req.url ?? '/', `http://${ENGINE_HOST}:${PORT}`)
-  if (runtime.token && url.searchParams.get('token') !== runtime.token) return socket.close(1008, 'bad token')
   const trackInfo = parseTrackQuery(url.searchParams.has('tracks') ? url.searchParams.get('tracks') : null)
   if (!trackInfo.ok) return socket.close(1008, 'bad tracks')
   runtime.sockets.add(socket)
@@ -301,7 +319,9 @@ function shutdown() {
  *                           [default: the parent of --models]
  *   --cache <dir>           downloaded ONNX Runtime lives here [default: --data]
  *   --port <n>              loopback port                        [default 41871]
- *   --token <value>         shared secret for /start, /stop, /ingest
+ *   --token <value>         per-launch capability for every HTTP route except
+ *                           /health and the helper-token /system-audio/status,
+ *                           plus /ingest (the environment variable is accepted)
  *   --overlay <exe>         caption overlay sidecar to launch
  *   --system-audio <exe>    remote-meeting audio sidecar to launch
  *   --language <code>       ASR language hint                    [default auto]

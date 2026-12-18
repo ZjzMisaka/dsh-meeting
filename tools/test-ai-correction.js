@@ -135,15 +135,16 @@ try {
     lang: 'zh',
     text: '悬界芯片',
     rawText: '悬界芯片',
-    missing: ['en'],
+    missing: [],
+    refresh: ['en'],
     correct: true,
     aiRev: 0,
     context: ['旧字幕'],
   })
   assert.deepEqual(
-    queue.captions[0].missing,
+    queue.captions[0].refresh,
     ['en'],
-    'a pending revision retranslates even languages that already have a raw-based translation',
+    'a pending revision refreshes translations that already exist without turning them into missing work',
   )
 
   const signature = queue.aiSignature

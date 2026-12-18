@@ -17,6 +17,7 @@ import { textDigest, transcriptDigest } from '../lib/minutes-verify.js'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = 41999
 const BASE = `http://127.0.0.1:${PORT}`
+const TEST_TOKEN = 'smoke-capability-token'
 const sandbox = mkdtempSync(join(tmpdir(), 'dsh-meeting-smoke-'))
 
 let failed = 0
@@ -28,7 +29,17 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const child = spawn(
   process.execPath,
-  [join(ROOT, 'engine', 'server.js'), '--models', sandbox, '--root', sandbox, '--port', String(PORT), '--token', ''],
+  [
+    join(ROOT, 'engine', 'server.js'),
+    '--models',
+    sandbox,
+    '--root',
+    sandbox,
+    '--port',
+    String(PORT),
+    '--token',
+    TEST_TOKEN,
+  ],
   { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
 )
 
@@ -51,8 +62,10 @@ const waitForListen = async () => {
   return false
 }
 
-const request = async (path, init) => {
-  const response = await fetch(`${BASE}${path}`, init)
+const request = async (path, { anonymous = false, ...init } = {}) => {
+  const headers = new Headers(init.headers)
+  if (!anonymous) headers.set('authorization', `Bearer ${TEST_TOKEN}`)
+  const response = await fetch(`${BASE}${path}`, { ...init, headers })
   return { status: response.status, headers: response.headers, body: await response.text() }
 }
 
@@ -64,6 +77,10 @@ try {
 
   const health = await request('/health')
   check('GET /health answers 200', health.status === 200, `status=${health.status}`)
+  const anonymousState = await request('/state', { anonymous: true })
+  check('GET /state refuses a request without the capability', anonymousState.status === 401)
+  const anonymousStop = await request('/stop', { anonymous: true })
+  check('GET /stop refuses a request without the capability', anonymousStop.status === 401)
 
   const state = await request('/state')
   check('GET /state answers 200', state.status === 200, `status=${state.status}`)
@@ -176,7 +193,10 @@ try {
   const applied = await request('/translate/retranslate/results', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ items: [{ id: 's0001', lang: 'zh', text: '译文' }] }),
+    body: JSON.stringify({
+      jobId: retranslateState.jobId,
+      items: [{ id: 's0001', lang: 'zh', text: '译文' }],
+    }),
   })
   check('re-cut translation results are accepted', applied.status === 200, `status=${applied.status}`)
   check(
@@ -188,7 +208,7 @@ try {
   await request('/translate/retranslate/cancel', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify({ jobId: retranslateState.jobId }),
   })
 
   // Refinement names its meeting the same way diarization and retranslation do.
@@ -278,9 +298,9 @@ try {
 
   // The ingest socket is not covered by CORS, so it must refuse a foreign Origin
   // itself while still accepting a native client, which sends no Origin at all.
-  const probeSocket = options =>
+  const probeSocket = (options, query = `?token=${TEST_TOKEN}`) =>
     new Promise(resolve => {
-      const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`, options)
+      const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest${query}`, options)
       const timer = setTimeout(() => {
         socket.terminate()
         resolve('timeout')
@@ -303,11 +323,13 @@ try {
   )
   check("ingest socket accepts the app's own scheme", (await probeSocket({ origin: 'dsh-app://dsh' })) === 'open')
   check('ingest socket accepts a client that sends no origin', (await probeSocket({})) === 'open')
+  check('ingest socket refuses a missing capability', (await probeSocket({}, '')) === 'rejected')
+  check('ingest socket refuses a wrong capability', (await probeSocket({}, '?token=wrong')) === 'rejected')
 
   // A manual minutes request must become busy immediately and tell open pages
   // over the ingest socket, without waiting for the host poll or /state poll.
   const minuteEvents = []
-  const minuteSocket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`)
+  const minuteSocket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest?token=${TEST_TOKEN}`)
   minuteSocket.on('message', data => {
     try {
       const message = JSON.parse(String(data))

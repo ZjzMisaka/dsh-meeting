@@ -43,6 +43,7 @@ import { createDownloadService } from './download-state.js'
 import { createRecut } from './recut-job.js'
 import { createSidecars } from './sidecars.js'
 import { createVoiceprints } from './voiceprints.js'
+import { createMeetingWork } from './meeting-work.js'
 
 /**
  * Build one engine runtime.
@@ -161,6 +162,7 @@ export function createRuntime(options) {
   // The capability probes `/state` reports, cached so a poll is not six stats.
   runtime.capabilities = createCapabilities(runtime.models, runtime.cacheRoot)
   runtime.download = createDownloadService()
+  runtime.meetingWork = createMeetingWork()
 
   runtime.minutes = createMinutesService()
   runtime.refinement = createRefinementService()

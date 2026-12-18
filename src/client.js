@@ -13,7 +13,7 @@
 // /state snapshot every 5 s plus a WebSocket push on /ingest that only triggers
 // an early refresh, so the page never depends on the socket being up. Every
 // other call goes out over fetch; the engine owns all meeting files on disk.
-import { DEFAULT_ENGINE_PORT, ENGINE_HOST } from '../lib/contracts.js'
+import { DEFAULT_ENGINE_PORT, ENGINE_HOST, MEETING_AUTH_GLOBAL } from '../lib/contracts.js'
 import { createEngineApi } from './client/api.js'
 import { LANGS, LANG_TAGS, NAME_LIST_ID, displayText, domKey, fmtTime, stripAnchors } from './client/format.js'
 import { DICT, tr } from './client/i18n.js'
@@ -39,6 +39,12 @@ window.__ModuleLoader__.load({
     const PORT = DEFAULT_ENGINE_PORT
     const HTTP_ORIGIN = `http://${ENGINE_HOST}:${PORT}`
     const WS_ORIGIN = `ws://${ENGINE_HOST}:${PORT}`
+    const AUTH_TOKEN = globalThis[MEETING_AUTH_GLOBAL] ?? ''
+    const wsToken = () => (AUTH_TOKEN ? `${AUTH_TOKEN}` : '')
+    const authHeaders = (headers = {}) => ({
+      ...(AUTH_TOKEN ? { authorization: `Bearer ${AUTH_TOKEN}` } : {}),
+      ...headers,
+    })
     const NS = 'meeting'
 
     // ── styles and shared helpers ──
@@ -210,6 +216,7 @@ window.__ModuleLoader__.load({
       try {
         const response = await fetch(`${HTTP_ORIGIN}/state`, {
           cache: 'no-store',
+          headers: authHeaders(),
           // A hung request must not latch `inFlight` forever and stop the poll.
           signal: AbortSignal.timeout(4000),
         })
@@ -245,7 +252,10 @@ window.__ModuleLoader__.load({
           const id = String(value.dir).split(/[\\/]/).pop()
           try {
             const detail = await (
-              await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, { cache: 'no-store' })
+              await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
+                cache: 'no-store',
+                headers: authHeaders(),
+              })
             ).json()
             if (Array.isArray(detail.captions)) {
               engineStore.fullDir = value.dir
@@ -288,7 +298,7 @@ window.__ModuleLoader__.load({
       if (!SocketImpl) return
       let socket
       try {
-        socket = new SocketImpl(`${WS_ORIGIN}/ingest`)
+        socket = new SocketImpl(`${WS_ORIGIN}/ingest?token=${encodeURIComponent(wsToken())}`)
       } catch {
         engineStore.reconnectTimer = setTimeout(engineConnect, 2000)
         return
@@ -536,7 +546,8 @@ window.__ModuleLoader__.load({
         const connect = () => {
           if (disposed) return
           const trackQuery = tracked ? `?tracks=${channels === 2 ? 'mic,remote' : 'mic'}` : ''
-          const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}`)
+          const separator = trackQuery ? '&' : '?'
+          const ws = new WebSocket(`${WS_ORIGIN}/ingest${trackQuery}${separator}token=${encodeURIComponent(wsToken())}`)
           socket = ws
           ws.onopen = () => flush()
           ws.onerror = () => {
@@ -2560,7 +2571,7 @@ window.__ModuleLoader__.load({
       const retryRemoteAudio = () => {
         void fetch(`${HTTP_ORIGIN}/system-audio/retry`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: authHeaders({ 'content-type': 'application/json' }),
           body: '{}',
         }).catch(() => {})
       }
@@ -2891,7 +2902,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${HTTP_ORIGIN}/settings`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: authHeaders({ 'content-type': 'application/json' }),
             body: JSON.stringify(patch),
           })
           setSettings(await response.json())
@@ -2926,6 +2937,7 @@ window.__ModuleLoader__.load({
           try {
             const response = await fetch(`${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}`, {
               cache: 'no-store',
+              headers: authHeaders(),
             })
             if (!response.ok) return null
             const value = await response.json()
@@ -3067,7 +3079,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: authHeaders({ 'content-type': 'application/json' }),
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           // A job is already running for this meeting: follow it rather than fail.
@@ -3279,7 +3291,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${HTTP_ORIGIN}/diarize`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: authHeaders({ 'content-type': 'application/json' }),
             body: JSON.stringify(viewing ? { id: viewing.id } : {}),
           })
           if (!response.ok) {
@@ -3471,7 +3483,7 @@ window.__ModuleLoader__.load({
 
       /** Clears the failure list and retries the captions it lists. */
       const retryTranslations = () => {
-        void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST' })
+        void fetch(`${HTTP_ORIGIN}/translate/retry`, { method: 'POST', headers: authHeaders() })
           .then(() => engineRefreshSoon())
           .catch(() => {})
       }
@@ -3509,7 +3521,12 @@ window.__ModuleLoader__.load({
       }
 
       const cancelRetranslate = () => {
-        void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, { method: 'POST' })
+        const jobId = state.retranslate?.jobId
+        void fetch(`${HTTP_ORIGIN}/translate/retranslate/cancel`, {
+          method: 'POST',
+          headers: authHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify(jobId ? { jobId } : {}),
+        })
           .then(() => engineRefreshSoon())
           .catch(() => {})
       }
@@ -3634,7 +3651,8 @@ window.__ModuleLoader__.load({
           const url =
             `${HTTP_ORIGIN}/meetings/${encodeURIComponent(id)}/clip` +
             `?t0=${encodeURIComponent(caption.t0)}&t1=${encodeURIComponent(caption.t1)}` +
-            (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '')
+            (sourceOfCaption(caption) ? `&source=${encodeURIComponent(sourceOfCaption(caption))}` : '') +
+            `&token=${encodeURIComponent(AUTH_TOKEN)}`
           const audio = new Audio(url)
           audioRef.current = audio
           audio.onended = () => {
@@ -3757,7 +3775,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${HTTP_ORIGIN}/models/download`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: authHeaders({ 'content-type': 'application/json' }),
             body: JSON.stringify({ [part]: true }),
           })
           if (!response.ok) setDownloadNote(`HTTP ${response.status}`)

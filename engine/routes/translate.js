@@ -16,27 +16,48 @@ export const translateRoutes = [
       readJsonBody(req, res, payload => {
         const { state } = ctx
         const items = Array.isArray(payload.items) ? payload.items : []
+        if (payload.dir !== state.dir) {
+          return sendJson(req, res, 200, { applied: 0, ids: [], stale: true })
+        }
         const byId = new Map(state.captions.map(caption => [caption.id, caption]))
         const touched = new Set()
         const ids = new Set()
+        const accepted = []
         let applied = 0
+        let stale = false
         for (const item of items) {
           const caption = byId.get(item.id)
           const text = typeof item.text === 'string' ? item.text.trim() : ''
-          if (!caption || !text) continue
+          if (!caption || !text) {
+            stale = true
+            continue
+          }
           const lang = String(item.lang ?? item.target ?? '')
-          if (!lang) continue
+          if (!lang) {
+            stale = true
+            continue
+          }
+          const currentText = caption.ai?.text || caption.text
+          if (
+            item.baseText !== currentText ||
+            Number(item.aiRevision ?? 0) !== Number(caption.aiRevision ?? 0) ||
+            caption.translations?.[lang]
+          ) {
+            stale = true
+            continue
+          }
           caption.translations = { ...(caption.translations ?? {}), [lang]: text }
           touched.add(caption)
           ids.add(caption.id)
           applied++
+          accepted.push({ id: caption.id, lang, text })
         }
         if (applied > 0) {
           ctx.translate.recordLiveTranslation(touched)
         }
         if (state.dir && applied > 0) ctx.translate.saveLive()
-        ctx.broadcast({ type: 'translations', items })
-        sendJson(req, res, 200, { applied, ids: [...ids] })
+        if (accepted.length > 0) ctx.broadcast({ type: 'translations', items: accepted })
+        sendJson(req, res, 200, { applied, ids: [...ids], stale })
       })
     },
   },
@@ -85,7 +106,7 @@ export const translateRoutes = [
     pattern: '/translate/retranslate/results',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        const applied = ctx.translate.applyResults(payload.items)
+        const applied = ctx.translate.applyResults(payload)
         return sendJson(req, res, 200, { ...applied, ...ctx.translate.retranslateView() })
       })
     },
@@ -95,7 +116,7 @@ export const translateRoutes = [
     pattern: '/translate/retranslate/progress',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
-        const failed = ctx.translate.reportFailures(payload.failed)
+        const failed = ctx.translate.reportFailures(payload)
         return sendJson(req, res, 200, { failed, ...ctx.translate.retranslateView() })
       })
     },
@@ -104,16 +125,26 @@ export const translateRoutes = [
     method: 'POST',
     pattern: '/translate/retranslate/finish',
     handler: (ctx, req, res) =>
-      sendJson(req, res, 200, { finished: ctx.translate.finish(), ...ctx.translate.retranslateView() }),
+      readJsonBody(req, res, payload =>
+        sendJson(req, res, 200, {
+          finished: ctx.translate.finish(payload.jobId),
+          ...ctx.translate.retranslateView(),
+        }),
+      ),
   },
   {
     method: 'POST',
     pattern: '/translate/retranslate/cancel',
     handler: (ctx, req, res) =>
-      sendJson(req, res, 200, {
-        canceled: ctx.translate.cancel('canceled by the page'),
-        ...ctx.translate.retranslateView(),
-      }),
+      readJsonBody(req, res, payload =>
+        sendJson(req, res, 200, {
+          canceled: ctx.translate.cancel(
+            typeof payload.reason === 'string' && payload.reason ? payload.reason : 'canceled by the page',
+            payload.jobId,
+          ),
+          ...ctx.translate.retranslateView(),
+        }),
+      ),
   },
   {
     method: 'POST',

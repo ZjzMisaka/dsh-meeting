@@ -4,11 +4,12 @@
  * diff. Nothing here sends a request: the host owns the model call.
  */
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MEETING_FILES } from '../../lib/contracts.js'
 import { diffText, normalizeRevisedText } from '../../lib/ai-correction.js'
 import { normalizeContext } from '../settings-store.js'
+import { writeFileAtomic } from './atomic-file.js'
 
 export { diffText, normalizeRevisedText }
 
@@ -73,5 +74,5 @@ export function saveAiCorrections(dir, captions) {
       at: caption.ai.at ?? 0,
     }
   }
-  writeFileSync(join(dir, MEETING_FILES.aiCorrections), JSON.stringify({ version: 1, corrections }, null, 2))
+  writeFileAtomic(join(dir, MEETING_FILES.aiCorrections), JSON.stringify({ version: 1, corrections }, null, 2))
 }

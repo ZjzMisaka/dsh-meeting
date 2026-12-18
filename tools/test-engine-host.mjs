@@ -54,6 +54,7 @@ const engine = createEngineProcess({
   port: PORT,
   writeLog: line => engineLog.push(line),
 })
+const auth = { authorization: `Bearer ${engine.token}` }
 
 try {
   engine.start()
@@ -69,7 +70,7 @@ try {
 
   const patched = await fetch(`${BASE}/settings`, {
     method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
+    headers: { ...auth, 'content-type': 'application/json' },
     body: JSON.stringify({ expectedSpeakers: 4 }),
   })
   check('PATCH /settings answers 200', patched.status === 200, `status=${patched.status}`)
@@ -90,7 +91,7 @@ try {
   const restarted = await waitForHealth()
   check('the engine restarts on the same port', restarted)
   if (restarted) {
-    const state = await (await fetch(`${BASE}/state`)).json()
+    const state = await (await fetch(`${BASE}/state`, { headers: auth })).json()
     check(
       'the patched setting survived the restart',
       state.expectedSpeakers === 4,

@@ -21,10 +21,10 @@ const QUEUE_LIMIT = 64
 const QUEUE_NEWEST = 8
 
 /**
- * @param {{port: number, client: *, llm: *, lifecycle: {disposed: boolean},
+ * @param {{port: number, token?: string, client: *, llm: *, lifecycle: {disposed: boolean},
  *          log: (message: string) => void, logThrottled: (key: string, message: string) => void}} options
  */
-export function createTranslateLoop({ port, client, llm, lifecycle, log, logThrottled }) {
+export function createTranslateLoop({ port, token = '', client, llm, lifecycle, log, logThrottled }) {
   let lastDir = null
   let lastStatus = null
   let lastTargets = ''
@@ -32,7 +32,9 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
   let translateBusy = false
   let translateBatchBusy = false
   let lastAiSignature = ''
-  const inFlight = new Set()
+  const inFlight = new Map()
+  /** Bumped on a meeting change; late completions from an older tick are ignored. */
+  let queueGeneration = 0
   /** Attempts per caption, cleared when a new phase or a new target set starts. */
   const retries = new Map()
   /** Captions this half stopped retrying; reported to the engine for the page. */
@@ -128,8 +130,12 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     return results.length > 0 ? results : null
   }
 
-  const postTranslations = async items => {
-    const response = await client.request('/translations', { method: 'POST', body: { items }, timeoutMs: 15000 })
+  const postTranslations = async (items, dir) => {
+    const response = await client.request('/translations', {
+      method: 'POST',
+      body: { dir, items },
+      timeoutMs: 15000,
+    })
     if (!response.ok) throw new Error(`engine rejected translations (${response.status})`)
     // A body-less reply is not a failure of this call: `applied` stays 0 below and
     // the caption is reported as "the engine did not store it".
@@ -140,7 +146,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       : applied >= items.length
         ? new Set(items.map(item => item.id))
         : new Set()
-    return { applied, ids }
+    return { applied, ids, stale: value.stale === true }
   }
 
   const reportProgress = (delay = 150) => {
@@ -200,10 +206,11 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     log(`AI correction retry budget reset (${why})`)
   }
 
-  const correctOne = async (item, queue, targets) => {
+  const correctOne = async (item, queue, targets, generation) => {
     const signature = queue.aiSignature ?? ''
     try {
       const result = await reviseSubtitle(item, targets, queue)
+      if (generation !== queueGeneration) return false
       if (!result) {
         if (signature === lastAiSignature) noteCorrectionFailure(item, 'no revised subtitle in the reply')
         return false
@@ -222,6 +229,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
           },
         ],
       })
+      if (generation !== queueGeneration) return false
       if (signature !== lastAiSignature) return false
       if (!Array.isArray(stored.ids) || !stored.ids.includes(item.id)) {
         noteCorrectionFailure(item, 'the engine did not store it')
@@ -238,22 +246,41 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       )
       return true
     } catch (error) {
-      if (signature === lastAiSignature) noteCorrectionFailure(item, error.message)
+      if (generation === queueGeneration && signature === lastAiSignature) {
+        noteCorrectionFailure(item, error.message)
+      }
       log(`AI correction failed for ${item.id}: ${error.message}`)
       return false
     }
   }
 
-  const translateOne = async (item, preferred, effort = 'off') => {
+  const translateOne = async (item, queue, generation) => {
     try {
-      const translated = await translateTargets(item.text, item.missing, preferred, item.id, effort, item.context ?? [])
+      const translated = await translateTargets(
+        item.text,
+        item.missing,
+        queue.translateModel,
+        item.id,
+        queue.translateEffort ?? 'off',
+        item.context ?? [],
+      )
+      if (generation !== queueGeneration) return false
       if (!translated) {
         noteFailure(item, 'no translation in the reply')
         return false
       }
       const stored = await postTranslations(
-        Object.entries(translated).map(([lang, text]) => ({ id: item.id, lang, text })),
+        Object.entries(translated).map(([lang, text]) => ({
+          id: item.id,
+          lang,
+          text,
+          baseText: item.text,
+          aiRevision: Number(item.aiRev ?? 0),
+        })),
+        queue.dir,
       )
+      if (generation !== queueGeneration) return false
+      if (stored.stale && stored.applied === 0) return false
       if (stored.applied === 0) {
         noteFailure(item, 'the engine did not store it')
         return false
@@ -263,7 +290,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       return true
     } catch (error) {
       log(`translation failed for ${item.id}: ${error.message}`)
-      noteFailure(item, error.message)
+      if (generation === queueGeneration) noteFailure(item, error.message)
       return false
     }
   }
@@ -327,6 +354,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       const aiSignature = typeof queue.aiSignature === 'string' ? queue.aiSignature : ''
       const correctionEnabled = queue.aiCorrect === true
       if (queue.dir !== lastDir) {
+        queueGeneration += 1
         lastDir = queue.dir ?? null
         lastStatus = queue.status ?? null
         lastTargets = signature
@@ -346,6 +374,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
         )
         reportProgress()
       }
+      const generation = queueGeneration
       if (retry !== lastRetry) {
         lastRetry = retry
         resetAttempts('manual retry')
@@ -391,18 +420,20 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
 
       if (phase === 'recording') {
         const dispatch = item => {
-          inFlight.add(item.id)
-          const translationTargets = Array.isArray(item.missing)
-            ? item.missing.filter(lang => !(failed.get(item.id)?.langs ?? []).includes(lang))
+          const token = { id: item.id, generation }
+          inFlight.set(item.id, token)
+          const correctionDue = item.correct === true && !correctionFailed.has(item.id)
+          const requested = correctionDue ? (item.refresh ?? item.missing) : item.missing
+          const translationTargets = Array.isArray(requested)
+            ? requested.filter(lang => !(failed.get(item.id)?.langs ?? []).includes(lang))
             : []
-          const revision =
-            item.correct === true && !correctionFailed.has(item.id)
-              ? correctOne(item, queue, translationTargets)
-              : translateOne(item, queue.translateModel, queue.translateEffort)
-          const correctionToken = item.correct === true && !correctionFailed.has(item.id) ? { id: item.id } : null
+          const revision = correctionDue
+            ? correctOne(item, queue, translationTargets, generation)
+            : translateOne(item, queue, generation)
+          const correctionToken = correctionDue ? { id: item.id, generation } : null
           if (correctionToken) correcting.add(correctionToken)
           void revision.finally(() => {
-            inFlight.delete(item.id)
+            if (inFlight.get(item.id) === token) inFlight.delete(item.id)
             if (correctionToken) correcting.delete(correctionToken)
             scheduleTick(0)
           })
@@ -440,41 +471,64 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
       if (group.length === 0) return
       if (group.length === 1) {
         const item = group[0]
-        inFlight.add(item.id)
-        void translateOne(item, queue.translateModel, queue.translateEffort).finally(() => {
-          inFlight.delete(item.id)
+        const token = { id: item.id, generation }
+        inFlight.set(item.id, token)
+        void translateOne(item, queue, generation).finally(() => {
+          if (inFlight.get(item.id) === token) inFlight.delete(item.id)
           scheduleTick(0)
         })
         return
       }
       translateBatchBusy = true
-      for (const item of group) inFlight.add(item.id)
+      const tokens = group.map(item => ({ id: item.id, generation }))
+      for (const token of tokens) inFlight.set(token.id, token)
       void (async () => {
         try {
           const results = await translateBatch(group, queue.translateModel, queue.translateEffort)
+          if (generation !== queueGeneration) return
           if (!results) {
-            for (const item of group) await translateOne(item, queue.translateModel, queue.translateEffort)
+            for (const item of group) {
+              if (generation !== queueGeneration) break
+              await translateOne(item, queue, generation)
+            }
             return
           }
-          const items = results.flatMap(result =>
-            Object.entries(result.values).map(([lang, text]) => ({ id: result.id, lang, text })),
-          )
-          const stored = await postTranslations(items)
           const byId = new Map(group.map(item => [item.id, item]))
+          const items = results.flatMap(result =>
+            Object.entries(result.values).map(([lang, text]) => {
+              const item = byId.get(result.id)
+              return {
+                id: result.id,
+                lang,
+                text,
+                baseText: item?.text,
+                aiRevision: Number(item?.aiRev ?? 0),
+              }
+            }),
+          )
+          const stored = await postTranslations(items, queue.dir)
+          if (generation !== queueGeneration) return
           const kept = results.filter(result => stored.ids.has(result.id))
-          if (kept.length === 0) throw new Error('the engine stored none of the batch')
+          if (kept.length === 0) {
+            if (stored.stale) return
+            throw new Error('the engine stored none of the batch')
+          }
           for (const result of kept) noteSuccess(result.id)
           for (const result of results) {
             const item = byId.get(result.id)
-            if (!item || stored.ids.has(result.id)) continue
+            if (!item || stored.ids.has(result.id) || stored.stale) continue
             noteFailure(item, 'the engine did not store it')
           }
           log(`translated ${kept.map(result => result.id).join(',')} (backfill)`)
         } catch (error) {
           log(`translation batch failed: ${error.message}`)
-          for (const item of group) if (!failed.has(item.id)) noteFailure(item, error.message)
+          if (generation === queueGeneration) {
+            for (const item of group) if (!failed.has(item.id)) noteFailure(item, error.message)
+          }
         } finally {
-          for (const item of group) inFlight.delete(item.id)
+          for (const token of tokens) {
+            if (inFlight.get(token.id) === token) inFlight.delete(token.id)
+          }
           translateBatchBusy = false
           scheduleTick(0)
         }
@@ -495,7 +549,7 @@ export function createTranslateLoop({ port, client, llm, lifecycle, log, logThro
     if (!SocketImpl) return
     let socket
     try {
-      socket = new SocketImpl(`ws://${ENGINE_HOST}:${port}/ingest`)
+      socket = new SocketImpl(`ws://${ENGINE_HOST}:${port}/ingest${token ? `?token=${encodeURIComponent(token)}` : ''}`)
     } catch {
       // Best-effort: the 2s poll still translates, so a failed handshake only costs
       // latency. Retry once the engine is up.

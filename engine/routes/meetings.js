@@ -125,6 +125,9 @@ export const meetingRoutes = [
         // delete mid-write would make the job fail against a removed tree.
         if (ctx.diarization.isActive()) return sendJson(req, res, 409, { error: 'stop the speaker separation first' })
         if (ctx.refinement.isActive()) return sendJson(req, res, 409, { error: 'stop the refinement first' })
+        if (ids.some(id => ctx.meetingWork.isBusy(ctx.store.meetingDir(id)))) {
+          return sendJson(req, res, 409, { error: 'meeting-busy' })
+        }
         const deleted = []
         const failed = []
         for (const id of ids) {
