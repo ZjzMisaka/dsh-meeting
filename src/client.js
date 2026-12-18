@@ -302,6 +302,7 @@ window.__ModuleLoader__.load({
               message.type === 'status' ||
               message.type === 'translations' ||
               message.type === 'ai' ||
+              message.type === 'minutes' ||
               message.type === 'speakers' ||
               message.type === 'diarization' ||
               message.type === 'retranslate')
@@ -1550,6 +1551,7 @@ window.__ModuleLoader__.load({
       retranslateActive,
       targets,
       hasMinutes,
+      minutesBusy,
       onDiarize,
       onAskDeleteDiarization,
       onRefine,
@@ -1661,11 +1663,12 @@ window.__ModuleLoader__.load({
           }),
         )
       } else if (tab === 'minutes') {
+        const generatingMinutes = minutesBusy === true || state.minutesGenerating === true
         buttons.push(
-          actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
+          actionButton(generatingMinutes ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
             key: 'generate',
-            disabled: !!state.minutesGenerating,
-            reason: state.minutesGenerating ? t('reasonGenerating') : undefined,
+            disabled: generatingMinutes,
+            reason: generatingMinutes ? t('reasonGenerating') : undefined,
           }),
         )
         buttons.push(actionButton(t('refresh'), onRefreshMinutes, { key: 'refresh' }))
@@ -2945,6 +2948,8 @@ window.__ModuleLoader__.load({
        * already on screen, `seen` whether the engine has reported generating.
        */
       const [pending, setPending] = React.useState(null)
+      /** Synchronous guard for the gap before React renders the disabled button. */
+      const requestLock = React.useRef(false)
       const pendingAt = pending ? pending.at : null
 
       const loadMinutes = React.useCallback(async () => {
@@ -2962,9 +2967,16 @@ window.__ModuleLoader__.load({
       }, [viewing, loadMeeting, loadMinutes])
 
       const requestMinutes = React.useCallback(async () => {
-        clearNotice('minutesHint')
+        if (requestLock.current) return
         const before = viewing ? viewing.minutes : minutes
         const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
+        const at = Date.now()
+        // Local pending drives the button immediately. The engine will announce
+        // the durable generating state over WebSocket, but the page must not look
+        // clickable during even a localhost round trip or the host's polling tick.
+        requestLock.current = true
+        clearNotice('minutesHint')
+        setPending({ at, before, seen: false })
         try {
           const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
             method: 'POST',
@@ -2973,7 +2985,7 @@ window.__ModuleLoader__.load({
           })
           // A job is already running for this meeting: follow it rather than fail.
           if (response.status === 409) {
-            setPending({ at: Date.now(), before, seen: true })
+            setPending({ at, before, seen: true })
             return
           }
           if (!response.ok) {
@@ -2981,12 +2993,17 @@ window.__ModuleLoader__.load({
             try {
               detail = (await response.json()).error || ''
             } catch {}
+            setPending(null)
             pushNotice(eventNotice('minutesHint', detail || 'HTTP ' + response.status, 'error', { meetingId }))
             return
           }
-          setPending({ at: Date.now(), before, seen: false })
+          // The accepted request keeps `pending` until the engine reports the
+          // matching generating/done state; 409 follows an already running job.
         } catch (error) {
+          setPending(null)
           pushNotice(eventNotice('minutesHint', String((error && error.message) || error), 'error', { meetingId }))
+        } finally {
+          requestLock.current = false
         }
       }, [viewing, minutes, state.dir, pushNotice, clearNotice])
 
@@ -3066,7 +3083,15 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id)
       }, [tab, loadMinutes])
 
-      return { minutes, audit, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
+      return {
+        minutes,
+        audit,
+        loadMinutes,
+        requestMinutes,
+        refreshMinutes,
+        copyMinutes,
+        busy: Boolean(pending) || state.minutesGenerating === true,
+      }
     }
 
     /** Speaker names, the speaker menu, and every way of rewriting a speaker. */
@@ -4085,6 +4110,7 @@ window.__ModuleLoader__.load({
               retranslateActive,
               targets: config.targets,
               hasMinutes,
+              minutesBusy: minutes.busy,
               onDiarize: speakers.diarizeNow,
               onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
               onRefine: jobs.refineNow,

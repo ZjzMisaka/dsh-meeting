@@ -19,10 +19,14 @@ export function createMinutesService() {
     generating = value === true
     return generating
   }
-  /** Register a manual/automatic request for a meeting directory. */
+  /**
+   * Register a manual request for a meeting directory. It is queued for the
+   * host immediately, so the UI must stop offering a second click at once.
+   */
   service.request = dir => {
     request += 1
     requestDir = dir
+    generating = true
     error = null
     return request
   }
@@ -31,7 +35,11 @@ export function createMinutesService() {
    * clears only that directory's error and consumes only the matching request.
    */
   service.recordGenerated = ({ dir = null, currentDir = null, error: message = null } = {}) => {
-    if (!dir || dir === requestDir) requestDir = null
+    const consumes = !dir || dir === requestDir
+    if (consumes) {
+      requestDir = null
+      generating = false
+    }
     if (typeof message === 'string' && message) {
       error = { dir: dir ?? currentDir, message: message.slice(0, 300), at: Date.now() }
     } else if (!dir || error?.dir === dir) {
@@ -42,7 +50,10 @@ export function createMinutesService() {
   service.forgetMeeting = dir => {
     if (typeof dir !== 'string' || !dir) return
     const under = path => typeof path === 'string' && (path === dir || path.startsWith(dir + sep))
-    if (under(requestDir)) requestDir = null
+    if (under(requestDir)) {
+      requestDir = null
+      generating = false
+    }
     if (under(error?.dir)) error = null
   }
 

@@ -18,6 +18,7 @@ const reCut = `${dir}${sep}recut`
 assert.equal(service.request(dir), 1)
 assert.equal(service.view().request, 1)
 assert.equal(service.view().requestDir, dir)
+assert.equal(service.view().generating, true, 'accepting a request immediately marks it busy')
 assert.equal(service.view().error, null)
 assert.equal(service.request(reCut), 2)
 assert.equal(service.view().request, 2)
@@ -29,6 +30,7 @@ assert.equal(service.view().requestDir, reCut)
 // The answer for the named target consumes it.
 service.recordGenerated({ dir: reCut, currentDir: dir })
 assert.equal(service.view().requestDir, null)
+assert.equal(service.view().generating, false, 'the answered request ends the busy state')
 
 const before = Date.now()
 service.recordGenerated({ dir: reCut, currentDir: dir, error: 'x'.repeat(500) })

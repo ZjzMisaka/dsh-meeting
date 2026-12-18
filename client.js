@@ -1572,6 +1572,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 message.type === 'status' ||
                 message.type === 'translations' ||
                 message.type === 'ai' ||
+                message.type === 'minutes' ||
                 message.type === 'speakers' ||
                 message.type === 'diarization' ||
                 message.type === 'retranslate')
@@ -2683,6 +2684,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         retranslateActive,
         targets,
         hasMinutes,
+        minutesBusy,
         onDiarize,
         onAskDeleteDiarization,
         onRefine,
@@ -2788,11 +2790,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             }),
           )
         } else if (tab === 'minutes') {
+          const generatingMinutes = minutesBusy === true || state.minutesGenerating === true
           buttons.push(
-            actionButton(state.minutesGenerating ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
+            actionButton(generatingMinutes ? t('minutesGenerating') : t('generateMinutes'), onRequestMinutes, {
               key: 'generate',
-              disabled: !!state.minutesGenerating,
-              reason: state.minutesGenerating ? t('reasonGenerating') : void 0,
+              disabled: generatingMinutes,
+              reason: generatingMinutes ? t('reasonGenerating') : void 0,
             }),
           )
           buttons.push(actionButton(t('refresh'), onRefreshMinutes, { key: 'refresh' }))
@@ -3984,6 +3987,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const pushNotice = notices.push
         const clearNotice = notices.clear
         const [pending, setPending] = React.useState(null)
+        const requestLock = React.useRef(false)
         const pendingAt = pending ? pending.at : null
         const loadMinutes = React.useCallback(async () => {
           const value = await getJson('/minutes')
@@ -3997,9 +4001,13 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           else void loadMinutes()
         }, [viewing, loadMeeting, loadMinutes])
         const requestMinutes = React.useCallback(async () => {
-          clearNotice('minutesHint')
+          if (requestLock.current) return
           const before = viewing ? viewing.minutes : minutes
           const meetingId = viewing ? viewing.id : meetingKeyOf(state.dir)
+          const at = Date.now()
+          requestLock.current = true
+          clearNotice('minutesHint')
+          setPending({ at, before, seen: false })
           try {
             const response = await fetch(`${HTTP_ORIGIN}/minutes/generate`, {
               method: 'POST',
@@ -4007,7 +4015,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               body: JSON.stringify(viewing ? { id: viewing.id } : {}),
             })
             if (response.status === 409) {
-              setPending({ at: Date.now(), before, seen: true })
+              setPending({ at, before, seen: true })
               return
             }
             if (!response.ok) {
@@ -4015,12 +4023,15 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               try {
                 detail = (await response.json()).error || ''
               } catch {}
+              setPending(null)
               pushNotice(eventNotice('minutesHint', detail || 'HTTP ' + response.status, 'error', { meetingId }))
               return
             }
-            setPending({ at: Date.now(), before, seen: false })
           } catch (error) {
+            setPending(null)
             pushNotice(eventNotice('minutesHint', String((error && error.message) || error), 'error', { meetingId }))
+          } finally {
+            requestLock.current = false
           }
         }, [viewing, minutes, state.dir, pushNotice, clearNotice])
         const copyMinutes = () => {
@@ -4089,7 +4100,15 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           }, 3e3)
           return () => clearInterval(id)
         }, [tab, loadMinutes])
-        return { minutes, audit, loadMinutes, requestMinutes, refreshMinutes, copyMinutes }
+        return {
+          minutes,
+          audit,
+          loadMinutes,
+          requestMinutes,
+          refreshMinutes,
+          copyMinutes,
+          busy: Boolean(pending) || state.minutesGenerating === true,
+        }
       }
       function useSpeakers(t, viewing, loadMeeting, notices, state) {
         const [nameBook, setNameBook] = React.useState([])
@@ -4944,6 +4963,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 retranslateActive,
                 targets: config.targets,
                 hasMinutes,
+                minutesBusy: minutes.busy,
                 onDiarize: speakers.diarizeNow,
                 onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
                 onRefine: jobs.refineNow,

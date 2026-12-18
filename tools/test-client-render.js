@@ -374,6 +374,11 @@ try {
   const minutesRequest = fetchBodies.find(call => call.path === '/minutes/generate')
   assert.ok(minutesRequest, 'the minutes button posts a request')
   assert.equal(JSON.parse(minutesRequest.body).id, recutId, 'the minutes request names the re-cut')
+  tree = render()
+  const pendingMinutesButton = buttons(tree).find(item => textOf(item).trim() === 'minutesGenerating')
+  assert.ok(pendingMinutesButton, 'the clicked minutes button switches label before the engine poll catches up')
+  assert.equal(pendingMinutesButton.props['aria-disabled'], 'true', 'local pending disables it immediately')
+  assert.equal(pendingMinutesButton.props.onClick, undefined)
 
   click(tree, 'openOriginal')
   tree = render()

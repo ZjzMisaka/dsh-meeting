@@ -304,6 +304,56 @@ try {
   check("ingest socket accepts the app's own scheme", (await probeSocket({ origin: 'dsh-app://dsh' })) === 'open')
   check('ingest socket accepts a client that sends no origin', (await probeSocket({})) === 'open')
 
+  // A manual minutes request must become busy immediately and tell open pages
+  // over the ingest socket, without waiting for the host poll or /state poll.
+  const minuteEvents = []
+  const minuteSocket = new WebSocket(`ws://127.0.0.1:${PORT}/ingest`)
+  minuteSocket.on('message', data => {
+    try {
+      const message = JSON.parse(String(data))
+      if (message.type === 'minutes') minuteEvents.push(message)
+    } catch {}
+  })
+  await new Promise((resolve, reject) => {
+    minuteSocket.once('open', resolve)
+    minuteSocket.once('error', reject)
+  })
+  const minutesHeaders = { 'content-type': 'application/json' }
+  const requestedMinutes = await request('/minutes/generate', {
+    method: 'POST',
+    headers: minutesHeaders,
+    body: JSON.stringify({ id: recutOnlyId }),
+  })
+  check('POST /minutes/generate is accepted', requestedMinutes.status === 202, `status=${requestedMinutes.status}`)
+  const busyState = JSON.parse((await request('/state')).body)
+  check(
+    'a minutes request is generating immediately, before the host picks it up',
+    busyState.minutesGenerating === true,
+  )
+  await sleep(100)
+  check(
+    'a minutes request broadcasts its busy state to open pages',
+    minuteEvents.some(event => event.generating === true && event.requestDir),
+  )
+  const duplicateMinutes = await request('/minutes/generate', {
+    method: 'POST',
+    headers: minutesHeaders,
+    body: JSON.stringify({ id: recutOnlyId }),
+  })
+  check('a second minutes request is refused while the first is pending', duplicateMinutes.status === 409)
+  await request('/minutes/generating', {
+    method: 'POST',
+    headers: minutesHeaders,
+    body: JSON.stringify({ generating: false }),
+  })
+  await request('/minutes/generated', { method: 'POST', headers: minutesHeaders, body: '{}' })
+  await sleep(100)
+  check(
+    'finishing minutes clears the busy state for the next click',
+    JSON.parse((await request('/state')).body).minutesGenerating === false,
+  )
+  minuteSocket.close()
+
   // ——— /state reuses a capability probe for a moment ———
   // The models directory can change under a running engine, but /state is polled
   // constantly and must not stat it on every request. A whisper install appears,

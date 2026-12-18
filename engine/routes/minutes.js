@@ -47,6 +47,7 @@ export const minuteRoutes = [
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {
         const generating = ctx.minutes.setGenerating(payload.generating === true)
+        ctx.broadcast({ type: 'minutes', ...ctx.minutes.view() })
         return sendJson(req, res, 200, { generating })
       })
     },
@@ -65,6 +66,7 @@ export const minuteRoutes = [
         // the log so a minutes file landing in the wrong directory is diagnosable.
         console.log(`[engine] minutes request: ${id ?? 'current meeting'} -> ${dir}`)
         ctx.minutes.request(dir)
+        ctx.broadcast({ type: 'minutes', ...ctx.minutes.view() })
         return sendJson(req, res, 202, { requested: true, dir })
       })
     },
@@ -79,6 +81,7 @@ export const minuteRoutes = [
           error: payload.error ?? null,
           currentDir: ctx.state.dir,
         })
+        ctx.broadcast({ type: 'minutes', ...ctx.minutes.view() })
         return sendJson(req, res, 200, { ok: true })
       })
     },

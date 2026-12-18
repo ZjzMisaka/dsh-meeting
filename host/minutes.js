@@ -352,8 +352,6 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
         if (!written) failure = 'the model returned nothing'
       } catch (error) {
         failure = String(error && error.message ? error.message : error)
-      } finally {
-        await client.api('/minutes/generating', { generating: false })
       }
       if (written) {
         record.done = true
@@ -368,8 +366,13 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
           `auto minutes failed for ${dir} (attempt ${record.attempts}), retry in ${Math.round((record.retryAt - Date.now()) / 1000)}s`,
         )
       }
-      // The page uses the failure message to stop waiting instead of spinning.
-      if (manual) await client.api('/minutes/generated', { dir, ...(failure ? { error: failure } : {}) })
+      // Report an error before clearing the busy state so the waiting page sees
+      // the failure in the same refresh instead of briefly seeing "done" first.
+      try {
+        if (manual) await client.api('/minutes/generated', { dir, ...(failure ? { error: failure } : {}) })
+      } finally {
+        await client.api('/minutes/generating', { generating: false })
+      }
     } catch (error) {
       logThrottled('minutes-tick', `minutes tick failed: ${error.message}`)
     } finally {
