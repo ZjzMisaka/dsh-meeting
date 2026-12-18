@@ -52,6 +52,7 @@ Test locations/roles:
 | `tools/test-diarize-models.mjs` | all model files plus shared ONNX Runtime required; pinned SHA-256 check |
 | `tools/test-diarize-worker.mjs` | 116 s repeated audio through the real worker; progress, event-loop responsiveness and two-speaker parity |
 | `tools/test-diarize.js` | manual model rehearsal for the accuracy-first pipeline (prints turns and aligned caption labels) |
+| `tools/test-restore-speaker-names.js` | restart restore order: final speaker/track fields merged before saved source-local names are applied |
 | `tools/benchmark-diarization.js` | manual longer-run benchmark; reports RTF and sampled peak RSS |
 | `tools/test-*.mjs` / `tools/test-*.js` | domain, engine, host and protocol checks |
 

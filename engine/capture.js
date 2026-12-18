@@ -529,7 +529,6 @@ export function createCapture(runtime) {
       state.speakerQuality = report?.quality ?? null
       state.speakerTracks = report?.tracks ?? null
       state.tracks = meetingTrackIds(dir)
-      runtime.diarization.applyNames(dir, captions)
       const finals = new Map(readJsonl(join(dir, MEETING_FILES.finalTranscript)).map(item => [item.id, item]))
       const speakers = new Set()
       for (const caption of captions) {
@@ -543,6 +542,10 @@ export function createCapture(runtime) {
         if (final.refined) caption.refined = final.refined
         if (final.speakerConfidence != null) caption.speakerConfidence = final.speakerConfidence
       }
+      // The raw transcript has no speaker fields; they come from the final
+      // transcript merged above. Apply names only now, or every lookup sees a
+      // null key and the restored meeting loses its saved labels on restart.
+      runtime.diarization.applyNames(dir, captions)
       state.speakerCount = speakers.size
       runtime.translate.applyTo(dir, captions)
       console.log(`[engine] restored ${name} (${captions.length} captions)`)
