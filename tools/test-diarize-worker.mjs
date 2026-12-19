@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { createDiarization } from '../engine/diarization.js'
 import { ortInstalled } from '../engine/lib/ort-runtime.js'
 import { readWav, WavWriter } from '../engine/lib/wav.js'
 
@@ -65,6 +66,8 @@ try {
   let maxLagMs = 0
   let lastTick = performance.now()
   let sawDoneProgress = false
+  const stages = new Set()
+  const clusteringProgress = []
   timer = setInterval(() => {
     const now = performance.now()
     maxLagMs = Math.max(maxLagMs, now - lastTick - 50)
@@ -80,6 +83,8 @@ try {
     worker.on('message', message => {
       if (message?.type === 'progress') {
         if (message.done === 1000 && message.total === 1000) sawDoneProgress = true
+        stages.add(message.stage)
+        if (message.stage === 'clustering') clusteringProgress.push(message.done)
         return
       }
       if (message?.type === 'done') {
@@ -106,6 +111,13 @@ try {
 
   assert(ticks > 0, `the engine event loop kept running (${ticks} ticks)`)
   assert.ok(sawDoneProgress, 'the worker reported final progress')
+  for (const stage of ['segmentation', 'embedding', 'clustering', 'reconstruction', 'done']) {
+    assert.ok(stages.has(stage), `the worker reported the ${stage} stage`)
+  }
+  assert.ok(
+    clusteringProgress.some(done => done > 940 && done < 970),
+    'AHC reports progress before the clustering range ends',
+  )
   assert.ok(result.metrics.audioDurationSec >= totalSeconds - 0.2, 'the longer track was processed end to end')
   assert.ok(result.metrics.processingMs > 0)
   assert.equal(result.quality.units, captions.length)
@@ -117,6 +129,35 @@ try {
       `RTF ${result.metrics.rtf}, ${result.quality.speakers} speakers, ` +
       `${ticks} responsive ticks (worst lag ${Math.round(maxLagMs)}ms)`,
   )
+
+  // A worker that stops reporting progress must not leave the Promise pending.
+  const guards = createDiarization({
+    root: ROOT,
+    models,
+    cacheRoot,
+    state: { status: 'idle', dir: null, captions: [] },
+    settings: {},
+    broadcast() {},
+  })
+  const savedIdle = process.env.DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS
+  try {
+    process.env.DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS = '5'
+    await assert.rejects(
+      guards.runWorker(sandbox, captions, { wavPath, requestedSpeakers: 0 }),
+      /diarization-timeout/,
+      'an idle worker times out',
+    )
+  } finally {
+    if (savedIdle === undefined) delete process.env.DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS
+    else process.env.DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS = savedIdle
+  }
+
+  const cancelled = guards.runWorker(sandbox, captions, { wavPath, requestedSpeakers: 0 }, () => {
+    assert.equal(guards.cancel(), true, 'the running worker can be cancelled')
+  })
+  await assert.rejects(cancelled, /diarization-cancelled/, 'cancelling rejects the worker pass')
+  assert.equal(guards.cancel(), false, 'cancelling again is a no-op')
+  console.log('diarization worker guards: idle timeout and cancellation reject cleanly')
 } finally {
   clearInterval(timer)
   clearTimeout(timeout)

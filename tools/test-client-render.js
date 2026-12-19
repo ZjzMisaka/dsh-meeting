@@ -665,6 +665,32 @@ try {
   await settle()
   tree = render()
 
+  // A long clustering pass names its stage and offers an immediate cancel.
+  engineState.diarizing = true
+  engineState.diarizeDir = engineState.dir
+  engineState.diarizeProgress = { done: 947, total: 1000, stage: 'clustering' }
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('diarizingStage'), 'the progress notice names the active stage')
+  const cancelDiarize = buttons(tree).find(item => item.props?.key === 'cancelDiarize')
+  assert.ok(cancelDiarize, 'the progress notice offers cancel')
+  const beforeCancel = fetchCalls.filter(call => call === 'POST /diarize/cancel').length
+  cancelDiarize.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await settle()
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /diarize/cancel').length,
+    beforeCancel + 1,
+    'the cancel action posts the cancel request',
+  )
+  engineState.diarizing = false
+  engineState.diarizeDir = null
+  engineState.diarizeProgress = null
+  tree = render()
+  await settle()
+  tree = render()
+
   // The overlay tab switches the window off without touching the meeting pipeline.
   click(tree, 'tabOverlay')
   tree = render()

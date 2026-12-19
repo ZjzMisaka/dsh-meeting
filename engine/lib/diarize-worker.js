@@ -15,7 +15,7 @@ async function main() {
       wavPath,
       captions,
       requestedSpeakers,
-      onProgress: (done, total) => parentPort.postMessage({ type: 'progress', done, total }),
+      onProgress: (done, total, stage) => parentPort.postMessage({ type: 'progress', done, total, stage }),
     })
     parentPort.postMessage({ type: 'done', ...result })
   } catch (error) {

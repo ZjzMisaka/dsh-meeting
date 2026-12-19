@@ -41,6 +41,7 @@ const TESTS = [
   { name: 'filter', file: 'test-filter.js' },
   { name: 'recut-lang', file: 'test-recut-lang.js' },
   { name: 'recut-segments', file: 'test-recut-segments.js' },
+  { name: 'fast-ahc', file: 'test-fast-ahc.mjs' },
   {
     name: 'recut-worker',
     file: 'test-recut-worker.mjs',

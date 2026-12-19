@@ -125,6 +125,13 @@ export function createDiarization(runtime) {
   let activeDir = null
   let runRevision = 0
   let progress = null
+  let cancelActiveWorker = null
+
+  /** An idle worker is treated as failed; live progress resets this timer. */
+  const workerIdleTimeout = () => {
+    const override = Number(process.env.DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS)
+    return Number.isFinite(override) && override > 0 ? override : 5 * 60 * 1000
+  }
 
   /** Whether a separation pass is currently running. */
   service.isActive = () => active
@@ -137,6 +144,13 @@ export function createDiarization(runtime) {
   service.resetJob = () => {
     active = false
     progress = null
+  }
+
+  /** Stop the active worker pass, if one is running. */
+  service.cancel = () => {
+    if (!cancelActiveWorker) return false
+    cancelActiveWorker()
+    return true
   }
 
   /** The complete caption stream, keeping live objects authoritative for the retained tail. */
@@ -227,25 +241,48 @@ export function createDiarization(runtime) {
           hostModules: hostModulesDir(),
         },
       })
-      const cleanup = () => worker.terminate()
+      let settled = false
+      let timer = null
+      const cleanup = () => {
+        if (timer) clearTimeout(timer)
+        timer = null
+        if (cancelActiveWorker === cancel) cancelActiveWorker = null
+        void worker.terminate()
+      }
+      const finish = (error, value) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        if (error) reject(error)
+        else resolve(value)
+      }
+      const arm = () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => finish(new Error('diarization-timeout')), workerIdleTimeout())
+      }
+      const cancel = () => finish(new Error('diarization-cancelled'))
+      cancelActiveWorker = cancel
+      arm()
       worker.on('message', message => {
+        if (settled) return
         if (message.type === 'progress') {
-          onProgress(message.done, message.total)
+          arm()
+          onProgress(message.done, message.total, message.stage)
           return
         }
         if (message.type === 'done') {
-          cleanup()
-          resolve(message)
+          finish(null, message)
           return
         }
         if (message.type === 'error') {
-          cleanup()
-          reject(new Error(message.message))
+          finish(new Error(message.message))
         }
       })
       worker.on('error', error => {
-        cleanup()
-        reject(error)
+        finish(error)
+      })
+      worker.on('exit', code => {
+        if (!settled) finish(new Error(`diarization-worker-exited:${code}`))
       })
     })
   }
@@ -299,7 +336,7 @@ export function createDiarization(runtime) {
           groups,
         }
         completedCaptions += own.length
-        progress = { done: Math.min(totalCaptions, completedCaptions), total: totalCaptions, source }
+        progress = { done: Math.min(totalCaptions, completedCaptions), total: totalCaptions, source, stage: 'done' }
         runtime.broadcast({
           type: 'status',
           status: state.status,
@@ -314,12 +351,13 @@ export function createDiarization(runtime) {
         dir,
         own,
         { wavPath, requestedSpeakers: expected > 1 ? expected : 0 },
-        (done, total) => {
+        (done, total, stage) => {
           const fraction = total > 0 ? Math.min(1, done / total) : 0
           progress = {
             done: Math.min(totalCaptions, completedCaptions + Math.round(fraction * own.length)),
             total: totalCaptions,
             source,
+            stage,
           }
           runtime.broadcast({
             type: 'status',
@@ -423,7 +461,7 @@ export function createDiarization(runtime) {
       state.speakerQuality = null
       state.speakerTracks = null
     }
-    progress = { done: 0, total: captions.length }
+    progress = { done: 0, total: captions.length, stage: 'segmentation' }
     runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress })
     try {
       if (sources.length > 0) return await service.startTracked(dir, captions, sources)
@@ -454,10 +492,23 @@ export function createDiarization(runtime) {
         service.saveResult(dir, captions, quality, groups)
         return { ok: true, quality, groups }
       }
-      const result = await service.runWorker(dir, captions, {
-        wavPath: meetingAudioFile(dir),
-        requestedSpeakers: legacyExpected,
-      })
+      const result = await service.runWorker(
+        dir,
+        captions,
+        {
+          wavPath: meetingAudioFile(dir),
+          requestedSpeakers: legacyExpected,
+        },
+        (done, total, stage) => {
+          const fraction = total > 0 ? Math.min(1, done / total) : 0
+          progress = {
+            done: Math.min(captions.length, Math.round(fraction * captions.length)),
+            total: captions.length,
+            stage,
+          }
+          runtime.broadcast({ type: 'status', status: state.status, dir, diarizing: true, progress })
+        },
+      )
       if (result.quality.lowConfidence) {
         state.speakerQuality = { ...result.quality, rejected: true }
         console.log(`[engine] diarization rejected: ${JSON.stringify(result.quality)}`)
@@ -485,6 +536,17 @@ export function createDiarization(runtime) {
       )
       return { ok: true, quality: result.quality, groups: result.groups }
     } catch (error) {
+      if (error?.message === 'diarization-cancelled') {
+        console.log('[engine] diarization cancelled')
+        runtime.broadcast({ type: 'diarization', dir, cancelled: true })
+        return { error: 'cancelled' }
+      }
+      if (error?.message === 'diarization-timeout') {
+        console.error('[engine] diarization stopped: no worker progress before the idle timeout')
+        state.speakerQuality = { failed: true, timedOut: true }
+        runtime.broadcast({ type: 'diarization', dir, failed: true, timedOut: true })
+        return { error: 'timeout' }
+      }
       console.error('[engine] diarization failed:', error.message)
       state.speakerQuality = { failed: true }
       runtime.broadcast({ type: 'diarization', dir, failed: true })

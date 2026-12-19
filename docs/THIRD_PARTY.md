@@ -18,7 +18,9 @@ downloaded separately and remain under their own licenses.
   `plda-params-vbx.json`.
 - **diarization-js 0.1.0** — JavaScript implementation of the pipeline, by
   Brieuc Lambert, Apache License 2.0. The installed npm package includes its
-  `LICENSE` and `NOTICE`.
+  `LICENSE` and `NOTICE`. `engine/lib/diarization-pipeline.js` is an adapted
+  copy of its `dist/pipeline.js` (Apache-2.0) that uses the project's optimized
+  AHC implementation and reports clustering progress.
 - **Microsoft ONNX Runtime** — distributed as the `onnxruntime-node` and
   `onnxruntime-common` npm packages, MIT License. The plugin downloads the
   runtime into its cache on first use instead of bundling it.

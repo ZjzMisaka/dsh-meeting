@@ -55,7 +55,8 @@ Test locations/roles:
 | `tools/test-voiceprints-model.mjs` | real-model enroll, swapped-id meeting rematch and live matching |
 | `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |
 | `tools/test-diarize-models.mjs` | all model files plus shared ONNX Runtime required; pinned SHA-256 check |
-| `tools/test-diarize-worker.mjs` | 116 s repeated audio through the real worker; progress, event-loop responsiveness and two-speaker parity |
+| `tools/test-fast-ahc.mjs` | optimized centroid-linkage AHC matches the original labels on seeded inputs and reports progress |
+| `tools/test-diarize-worker.mjs` | 116 s repeated audio through the real worker; staged progress, event-loop responsiveness, two-speaker parity, idle timeout and cancellation |
 | `tools/test-diarize.js` | manual model rehearsal for the accuracy-first pipeline (prints turns and aligned caption labels) |
 | `tools/test-restore-speaker-names.js` | restart restore order: final speaker/track fields merged before saved source-local names are applied |
 | `tools/benchmark-diarization.js` | manual longer-run benchmark; reports RTF and sampled peak RSS |

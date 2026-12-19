@@ -74,6 +74,14 @@ export const recordingRoutes = [
   },
   {
     method: 'POST',
+    pattern: '/diarize/cancel',
+    handler: (ctx, req, res) => {
+      const stopped = ctx.diarization.cancel()
+      return sendJson(req, res, 200, { ok: true, stopped })
+    },
+  },
+  {
+    method: 'POST',
     pattern: '/diarize/delete',
     handler: (ctx, req, res) => {
       readJsonBody(req, res, payload => {

@@ -10,7 +10,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DiarizationPipeline } from 'diarization-js'
+import { DiarizationPipeline } from './diarization-pipeline.js'
 import { PRECISE_DIARIZATION_FILES } from './diarize-model.js'
 import { loadOrt } from './ort-runtime.js'
 import { readWav } from './wav.js'
@@ -162,7 +162,7 @@ export function alignCaptionsToDiarization(captions, segments) {
  *
  * @param {{models: string, cacheRoot: string, wavPath: string,
  *          captions: Array<{id:string,t0:number,t1:number}>,
- *          requestedSpeakers?: number, onProgress?: (done: number, total: number) => void}} options
+ *          requestedSpeakers?: number, onProgress?: (done: number, total: number, stage?: string) => void}} options
  */
 export async function runPreciseDiarization({
   models,
@@ -199,16 +199,16 @@ export async function runPreciseDiarization({
     const value = Math.min(999, Math.max(0, Math.round((range[0] + (range[1] - range[0]) * fraction) * 1000)))
     if (value <= lastProgress) return
     lastProgress = value
-    onProgress(value, 1000)
+    onProgress(value, 1000, progress.step)
   }
-  onProgress(0, 1000)
+  onProgress(0, 1000, 'segmentation')
   const { result, metrics } = await pipeline.run(samples, sampleRate, { onProgress: report })
   const aligned = alignCaptionsToDiarization(captions, result.segments)
   if (requestedSpeakers > 1) {
     aligned.quality.requestedSpeakers = requestedSpeakers
     aligned.quality.speakerCountMatches = aligned.quality.speakers === requestedSpeakers
   }
-  onProgress(1000, 1000)
+  onProgress(1000, 1000, 'done')
 
   return {
     ...aligned,

@@ -278,6 +278,13 @@
       diarizeDelete: '删除区分',
       diarizeDeleteConfirm: '确认删除区分结果？',
       diarizingProgress: '区分中 {n}%',
+      diarizingStage: '区分中 {n}% · {stage}',
+      diarizeStageSegmentation: '分析录音',
+      diarizeStageEmbedding: '提取声纹',
+      diarizeStageClustering: '聚类说话人',
+      diarizeStageReconstruction: '整理发言片段',
+      diarizeStageDone: '完成',
+      diarizeCancelled: '已取消说话人区分',
       diarizeRejected: '区分可信度低，已忽略结果。请检查录音后重试，或手动指定发言人。',
       diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。请检查录音后重试，或手动指定发言人。',
       diarizeDetailHint: '{track}已归属 {assigned}/{units} 句，{unknown} 句待确定，{mixed} 句跨越多个说话人。',
@@ -550,6 +557,13 @@
       diarizeDelete: 'Delete speakers',
       diarizeDeleteConfirm: 'Delete the speaker labels?',
       diarizingProgress: 'Separating {n}%',
+      diarizingStage: 'Separating {n}% · {stage}',
+      diarizeStageSegmentation: 'analysing audio',
+      diarizeStageEmbedding: 'extracting voiceprints',
+      diarizeStageClustering: 'clustering speakers',
+      diarizeStageReconstruction: 'building turns',
+      diarizeStageDone: 'finishing',
+      diarizeCancelled: 'Speaker separation cancelled',
       diarizeRejected:
         'The split was not trustworthy, so nothing was stored. Check the recording and try again, or assign speakers manually.',
       diarizeRejectedTrack:
@@ -830,6 +844,13 @@
       diarizeDelete: '話者を削除',
       diarizeDeleteConfirm: '話者の区別を削除しますか？',
       diarizingProgress: '分離中 {n}%',
+      diarizingStage: '分離中 {n}% · {stage}',
+      diarizeStageSegmentation: '音声を分析中',
+      diarizeStageEmbedding: '声紋を抽出中',
+      diarizeStageClustering: '話者をクラスタリング中',
+      diarizeStageReconstruction: '発言区間を整理中',
+      diarizeStageDone: '完了',
+      diarizeCancelled: '話者の区別をキャンセルしました',
       diarizeRejected:
         '分離の信頼度が低いため保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
       diarizeRejectedTrack:
@@ -5008,16 +5029,39 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const refineId = meetingKeyOf(state.refineDir)
         const retranslateId = retranslate ? retranslate.meetingId || meetingKeyOf(retranslate.dir) : null
         if (state.diarizing) {
+          const progress = state.diarizeProgress
           const percent =
-            state.diarizeProgress && state.diarizeProgress.total > 0
-              ? Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100))
-              : null
+            progress && progress.total > 0 ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : null
+          const stageKeys = {
+            segmentation: 'diarizeStageSegmentation',
+            embedding: 'diarizeStageEmbedding',
+            clustering: 'diarizeStageClustering',
+            reconstruction: 'diarizeStageReconstruction',
+            done: 'diarizeStageDone',
+          }
+          const stageKey = stageKeys[progress?.stage]
+          const progressText =
+            percent === null
+              ? t('diarizing')
+              : stageKey
+                ? t('diarizingStage', { n: percent, stage: t(stageKey) })
+                : t('diarizingProgress', { n: percent })
           entries.push({
             key: 'diarizing',
             tone: 'progress',
-            text:
-              (percent === null ? t('diarizing') : t('diarizingProgress', { n: percent })) +
-              (diarizeId && diarizeId !== onScreenId ? ` · ${diarizeId}` : ''),
+            text: progressText + (diarizeId && diarizeId !== onScreenId ? ` · ${diarizeId}` : ''),
+            actions: [
+              {
+                key: 'cancelDiarize',
+                label: t('cancel'),
+                onClick: async () => {
+                  const result = await postJson('/diarize/cancel', {})
+                  if (result.ok && result.data.stopped) {
+                    noticeBoard.push(eventNotice('speakerNotice', t('diarizeCancelled'), 'info'))
+                  }
+                },
+              },
+            ],
           })
         }
         if (

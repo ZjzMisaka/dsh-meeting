@@ -4001,16 +4001,39 @@ window.__ModuleLoader__.load({
       const refineId = meetingKeyOf(state.refineDir)
       const retranslateId = retranslate ? retranslate.meetingId || meetingKeyOf(retranslate.dir) : null
       if (state.diarizing) {
+        const progress = state.diarizeProgress
         const percent =
-          state.diarizeProgress && state.diarizeProgress.total > 0
-            ? Math.min(99, Math.round((state.diarizeProgress.done / state.diarizeProgress.total) * 100))
-            : null
+          progress && progress.total > 0 ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : null
+        const stageKeys = {
+          segmentation: 'diarizeStageSegmentation',
+          embedding: 'diarizeStageEmbedding',
+          clustering: 'diarizeStageClustering',
+          reconstruction: 'diarizeStageReconstruction',
+          done: 'diarizeStageDone',
+        }
+        const stageKey = stageKeys[progress?.stage]
+        const progressText =
+          percent === null
+            ? t('diarizing')
+            : stageKey
+              ? t('diarizingStage', { n: percent, stage: t(stageKey) })
+              : t('diarizingProgress', { n: percent })
         entries.push({
           key: 'diarizing',
           tone: 'progress',
-          text:
-            (percent === null ? t('diarizing') : t('diarizingProgress', { n: percent })) +
-            (diarizeId && diarizeId !== onScreenId ? ` · ${diarizeId}` : ''),
+          text: progressText + (diarizeId && diarizeId !== onScreenId ? ` · ${diarizeId}` : ''),
+          actions: [
+            {
+              key: 'cancelDiarize',
+              label: t('cancel'),
+              onClick: async () => {
+                const result = await postJson('/diarize/cancel', {})
+                if (result.ok && result.data.stopped) {
+                  noticeBoard.push(eventNotice('speakerNotice', t('diarizeCancelled'), 'info'))
+                }
+              },
+            },
+          ],
         })
       }
       if (
