@@ -96,6 +96,8 @@ export class DiarizationPipeline {
     const tFbk0 = performance.now()
     const numEmbeddings = seg.numChunks * seg.numLocalSpeakers
     const requests = []
+    onProgress?.({ step: 'features', current: 0, total: seg.numChunks, fraction: 0 })
+    const featureProgressEvery = Math.max(1, Math.floor(seg.numChunks / 100))
     const segFrameDur = cfg.windowSec / seg.numFrames
     const fbankFrameDur = 0.01
     const fbankPerSegFrame = segFrameDur / fbankFrameDur
@@ -154,6 +156,14 @@ export class DiarizationPipeline {
           writeIdx++
         }
         requests.push({ id: c * seg.numLocalSpeakers + lk, fbank: filtered, numFrames: nActive })
+      }
+      if ((c + 1) % featureProgressEvery === 0 || c + 1 === seg.numChunks) {
+        onProgress?.({
+          step: 'features',
+          current: c + 1,
+          total: seg.numChunks,
+          fraction: seg.numChunks > 0 ? (c + 1) / seg.numChunks : 1,
+        })
       }
     }
     const tFbk1 = performance.now()

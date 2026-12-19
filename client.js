@@ -280,11 +280,14 @@
       diarizingProgress: '区分中 {n}%',
       diarizingStage: '区分中 {n}% · {stage}',
       diarizeStageSegmentation: '分析录音',
+      diarizeStageFeatures: '准备声纹特征',
       diarizeStageEmbedding: '提取声纹',
       diarizeStageClustering: '聚类说话人',
       diarizeStageReconstruction: '整理发言片段',
       diarizeStageDone: '完成',
       diarizeCancelled: '已取消说话人区分',
+      diarizeTimedOut:
+        '区分说话人已超时停止：长时间没有收到进度。请重试；若录音很长，可调大 DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS。',
       diarizeRejected: '区分可信度低，已忽略结果。请检查录音后重试，或手动指定发言人。',
       diarizeRejectedTrack: '{track}轨的区分可信度低，已忽略该轨结果。请检查录音后重试，或手动指定发言人。',
       diarizeDetailHint: '{track}已归属 {assigned}/{units} 句，{unknown} 句待确定，{mixed} 句跨越多个说话人。',
@@ -559,11 +562,14 @@
       diarizingProgress: 'Separating {n}%',
       diarizingStage: 'Separating {n}% · {stage}',
       diarizeStageSegmentation: 'analysing audio',
+      diarizeStageFeatures: 'preparing voice features',
       diarizeStageEmbedding: 'extracting voiceprints',
       diarizeStageClustering: 'clustering speakers',
       diarizeStageReconstruction: 'building turns',
       diarizeStageDone: 'finishing',
       diarizeCancelled: 'Speaker separation cancelled',
+      diarizeTimedOut:
+        'Speaker separation stopped after making no progress for too long. Retry, or increase DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS for very long recordings.',
       diarizeRejected:
         'The split was not trustworthy, so nothing was stored. Check the recording and try again, or assign speakers manually.',
       diarizeRejectedTrack:
@@ -846,11 +852,14 @@
       diarizingProgress: '分離中 {n}%',
       diarizingStage: '分離中 {n}% · {stage}',
       diarizeStageSegmentation: '音声を分析中',
+      diarizeStageFeatures: '声紋特徴を準備中',
       diarizeStageEmbedding: '声紋を抽出中',
       diarizeStageClustering: '話者をクラスタリング中',
       diarizeStageReconstruction: '発言区間を整理中',
       diarizeStageDone: '完了',
       diarizeCancelled: '話者の区別をキャンセルしました',
+      diarizeTimedOut:
+        '話者の区別は長時間進捗がなかったため停止しました。再試行するか、非常に長い録音では DSH_MEETING_DIARIZE_IDLE_TIMEOUT_MS を増やしてください。',
       diarizeRejected:
         '分離の信頼度が低いため保存しませんでした。録音を確認して再試行するか、手動で話者を指定してください。',
       diarizeRejectedTrack:
@@ -5034,6 +5043,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             progress && progress.total > 0 ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : null
           const stageKeys = {
             segmentation: 'diarizeStageSegmentation',
+            features: 'diarizeStageFeatures',
             embedding: 'diarizeStageEmbedding',
             clustering: 'diarizeStageClustering',
             reconstruction: 'diarizeStageReconstruction',
@@ -5075,6 +5085,19 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             tone: 'warning',
             text: t('diarizeRejected'),
             signature: `rejected:${state.diarizeRev ?? 0}:${diarizeId || ''}:${JSON.stringify(state.speakerQuality)}`,
+          })
+        }
+        if (
+          !state.diarizing &&
+          state.speakerQuality &&
+          state.speakerQuality.timedOut &&
+          (!diarizeId || diarizeId === onScreenId)
+        ) {
+          entries.push({
+            key: 'diarizeTimeout',
+            tone: 'warning',
+            text: t('diarizeTimedOut'),
+            signature: `timeout:${state.diarizeRev ?? 0}:${diarizeId || ''}`,
           })
         }
         if (!state.diarizing && state.speakerTracks && (!diarizeId || diarizeId === onScreenId)) {

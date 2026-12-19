@@ -690,6 +690,15 @@ try {
   tree = render()
   await settle()
   tree = render()
+  engineState.speakerQuality = { failed: true, timedOut: true }
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('diarizeTimedOut'), 'an idle-timeout stop is explained in the page')
+  engineState.speakerQuality = null
+  tree = render()
+  await settle()
+  tree = render()
 
   // The overlay tab switches the window off without touching the meeting pipeline.
   click(tree, 'tabOverlay')

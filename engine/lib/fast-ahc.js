@@ -44,6 +44,9 @@ export function centroidLinkageCluster(data, threshold, onProgress) {
     next[i] = -1
   }
 
+  const initProgressEvery = Math.max(1, Math.floor(n / 32))
+  const reportInit = () => onProgress?.({ current: 0, total: n - 1, fraction: 0 })
+  reportInit()
   for (let i = 0; i < n; i++) {
     const ai = i * d
     for (let j = i + 1; j < n; j++) {
@@ -55,6 +58,7 @@ export function centroidLinkageCluster(data, threshold, onProgress) {
       }
       dist[pidx(i, j)] = s
     }
+    if ((i + 1) % initProgressEvery === 0) reportInit()
   }
 
   const heapD = []
@@ -191,7 +195,10 @@ export function centroidLinkageCluster(data, threshold, onProgress) {
     return { bestJ, bestD, count }
   }
 
-  for (let i = 0; i < n; i++) rebuildWitness(i)
+  for (let i = 0; i < n; i++) {
+    rebuildWitness(i)
+    if ((i + 1) % initProgressEvery === 0) reportInit()
+  }
   for (let i = 0; i < n; i++) push(nearestDist[i], i, nearest[i], versions[i])
 
   const threshold2 = threshold * threshold

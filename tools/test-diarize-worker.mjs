@@ -111,7 +111,7 @@ try {
 
   assert(ticks > 0, `the engine event loop kept running (${ticks} ticks)`)
   assert.ok(sawDoneProgress, 'the worker reported final progress')
-  for (const stage of ['segmentation', 'embedding', 'clustering', 'reconstruction', 'done']) {
+  for (const stage of ['segmentation', 'features', 'embedding', 'clustering', 'reconstruction', 'done']) {
     assert.ok(stages.has(stage), `the worker reported the ${stage} stage`)
   }
   assert.ok(

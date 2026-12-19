@@ -4006,6 +4006,7 @@ window.__ModuleLoader__.load({
           progress && progress.total > 0 ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : null
         const stageKeys = {
           segmentation: 'diarizeStageSegmentation',
+          features: 'diarizeStageFeatures',
           embedding: 'diarizeStageEmbedding',
           clustering: 'diarizeStageClustering',
           reconstruction: 'diarizeStageReconstruction',
@@ -4047,6 +4048,19 @@ window.__ModuleLoader__.load({
           tone: 'warning',
           text: t('diarizeRejected'),
           signature: `rejected:${state.diarizeRev ?? 0}:${diarizeId || ''}:${JSON.stringify(state.speakerQuality)}`,
+        })
+      }
+      if (
+        !state.diarizing &&
+        state.speakerQuality &&
+        state.speakerQuality.timedOut &&
+        (!diarizeId || diarizeId === onScreenId)
+      ) {
+        entries.push({
+          key: 'diarizeTimeout',
+          tone: 'warning',
+          text: t('diarizeTimedOut'),
+          signature: `timeout:${state.diarizeRev ?? 0}:${diarizeId || ''}`,
         })
       }
       if (!state.diarizing && state.speakerTracks && (!diarizeId || diarizeId === onScreenId)) {

@@ -187,7 +187,8 @@ export async function runPreciseDiarization({
   // Report one monotone 0..1000 scale instead of the library's per-step
   // fractions. The service stretches that fraction over this track's captions.
   const ranges = {
-    segmentation: [0, 0.18],
+    segmentation: [0, 0.14],
+    features: [0.14, 0.18],
     embedding: [0.18, 0.94],
     clustering: [0.94, 0.97],
     reconstruction: [0.97, 0.995],
@@ -197,9 +198,10 @@ export async function runPreciseDiarization({
     const range = ranges[progress.step] ?? [0, 1]
     const fraction = Math.max(0, Math.min(1, Number(progress.fraction) || 0))
     const value = Math.min(999, Math.max(0, Math.round((range[0] + (range[1] - range[0]) * fraction) * 1000)))
-    if (value <= lastProgress) return
-    lastProgress = value
-    onProgress(value, 1000, progress.step)
+    if (value > lastProgress) lastProgress = value
+    // Repeated values are still heartbeats: a long preprocessing or clustering
+    // step can make no visible percentage movement while doing useful work.
+    onProgress(lastProgress, 1000, progress.step)
   }
   onProgress(0, 1000, 'segmentation')
   const { result, metrics } = await pipeline.run(samples, sampleRate, { onProgress: report })
