@@ -72,6 +72,7 @@ const TESTS = [
   { name: 'overlay-setting', file: 'test-overlay-setting.mjs' },
   { name: 'data-paths', file: 'test-data-paths.mjs' },
   { name: 'system-audio-state', file: 'test-system-audio-state.mjs' },
+  { name: 'stale-sidecars', file: 'test-stale-sidecars.mjs' },
   { name: 'ort-runtime', file: 'test-ort-runtime.mjs' },
   { name: 'macos-platform', file: 'test-macos-platform.mjs' },
   { name: 'pack-modes', file: 'test-pack-modes.mjs' },

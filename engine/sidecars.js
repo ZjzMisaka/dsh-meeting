@@ -14,6 +14,31 @@ import { join } from 'node:path'
 /** Where the macOS helper records its pid so the engine can stop it directly. */
 const darwinPidFile = port => join(tmpdir(), `dsh-meeting-system-audio-${port}.pid`)
 
+/** A helper executable as `ps` prints it: the bundle path or its inner binary. */
+const SIDECAR_NAME =
+  /(?:^|\/)(?:MeetingOverlay|SystemAudio)(?:\.app\/Contents\/MacOS\/(?:MeetingOverlay|SystemAudio))?(?=\s|$)/
+const ownsPortPattern = port => new RegExp(`--(?:port|engine-port) ${port}(?![0-9])`)
+
+/**
+ * Whether a `ps` line names a helper left behind for this engine's port.
+ *
+ * The engine's own command line names both helper paths in its `--overlay` and
+ * `--system-audio` arguments together with `--port`, so it matches the two
+ * patterns as well. It is excluded by pid, the one thing it cannot fake: until
+ * that exclusion, the sweep SIGTERM'd the engine itself on start-up, before it
+ * had installed a handler, which is an exit with no code and no output at all.
+ *
+ * @param {string} command the `ps` command column
+ * @param {number} port this engine's port
+ * @param {number} [pid] the pid the line describes
+ * @param {number} [ownPid] the engine's pid
+ * @returns {boolean}
+ */
+export function isStaleSidecarCommand(command, port, pid = 0, ownPid = 0) {
+  if (pid && pid === ownPid) return false
+  return SIDECAR_NAME.test(command) && ownsPortPattern(port).test(command)
+}
+
 /** Stop the helper launched through LaunchServices. Its watchdog also exits on its own. */
 function stopDarwinHelper(pidFile) {
   if (!pidFile) return
@@ -47,14 +72,11 @@ export function killStaleSidecars(port) {
         timeout: 10000,
       })
       if (table.error || !table.stdout) return
-      const ours =
-        /(?:^|\/)(?:MeetingOverlay|SystemAudio)(?:\.app\/Contents\/MacOS\/(?:MeetingOverlay|SystemAudio))?(?=\s|$)/
-      const ownsPort = new RegExp(`--(?:port|engine-port) ${port}(?![0-9])`)
       for (const line of table.stdout.split('\n')) {
         const match = line.trim().match(/^(\d+)\s+(.+)$/)
         if (!match) continue
         const [, pid, command] = match
-        if (!ours.test(command) || !ownsPort.test(command)) continue
+        if (!isStaleSidecarCommand(command, port, Number(pid), process.pid)) continue
         try {
           process.kill(Number(pid), 'SIGTERM')
         } catch {}
