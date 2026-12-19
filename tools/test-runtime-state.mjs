@@ -58,6 +58,7 @@ state.speakerCount = 3
 state.speakerQuality = { accepted: true }
 state.speakerTracks = { mic: 2 }
 state.diarizationRev = 4
+state.speakerNamesRev = 3
 state.translateRetry = 2
 state.translationRev = 7
 state.remoteMeeting = undefined
@@ -131,6 +132,7 @@ assert.deepEqual(Object.keys(view), [
   'speakerQuality',
   'speakerTracks',
   'diarizationRev',
+  'speakerNamesRev',
   'recutting',
   'recutProgress',
   'refining',
@@ -189,6 +191,8 @@ assert.equal(view.translateRetry, 4)
 assert.equal(view.diarizing, true)
 assert.equal(view.diarizeDir, state.dir)
 assert.equal(view.diarizeRev, 2)
+assert.equal(view.diarizationRev, 4)
+assert.equal(view.speakerNamesRev, 3)
 assert.deepEqual(view.diarizeProgress, { done: 1, total: 2 })
 assert.equal(view.recutting, true)
 assert.deepEqual(view.recutProgress, { phase: 'recut-segmenting', percent: 50 })

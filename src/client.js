@@ -22,6 +22,7 @@ import { createTextView } from './client/text-view.js'
 import { CAPTURE_WORKLET_SOURCE } from './client/capture-worklet.js'
 import { noticeExpired, noticeSignature, noticeTtl } from './client/notice-policy.js'
 import { createResampler } from './client/resampler.js'
+import { fullCaptionsStale } from './client/caption-cache.js'
 import {
   captionSpeakerLabel,
   hasVoiceprintFor,
@@ -225,14 +226,9 @@ window.__ModuleLoader__.load({
         // the last good snapshot instead of blanking the page.
         if (!response.ok) return
         const value = await response.json()
-        // Speaker labels live in the saved transcript, so a new revision invalidates the cache.
-        if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
-          engineStore.fullDir = null
-          engineStore.fullCaptions = []
-        }
-        // Refinement rewrites the saved transcript's refined text; the cached full
-        // copy would otherwise keep serving the pre-refine lines on a long meeting.
-        if ((engineStore.state.refineRev ?? 0) !== (value.refineRev ?? 0)) {
+        // Speaker labels/names and refinement text each rewrite the saved
+        // transcript; any revision change invalidates the cached full copy.
+        if (fullCaptionsStale(engineStore.state, value)) {
           engineStore.fullDir = null
           engineStore.fullCaptions = []
         }

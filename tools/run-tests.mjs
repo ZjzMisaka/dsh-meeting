@@ -81,6 +81,7 @@ const TESTS = [
   { name: 'tracks-unit', file: 'test-tracks-unit.mjs' },
   { name: 'tracked-speakers', file: 'test-tracked-speakers.mjs' },
   { name: 'restore-speaker-names', file: 'test-restore-speaker-names.js' },
+  { name: 'speaker-names-rev', file: 'test-speaker-names-rev.mjs' },
   {
     name: 'tracked-meeting',
     file: 'test-tracked-meeting.mjs',

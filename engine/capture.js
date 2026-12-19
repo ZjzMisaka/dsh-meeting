@@ -117,6 +117,7 @@ export function createCapture(runtime) {
     state.speakerTracks = null
     state.clientStats = null
     state.diarizationRev = 0
+    state.speakerNamesRev = 0
     runtime.voiceprints?.resetLive()
     runtime.refinement.resetForNewMeeting()
     // A new recording closes the previous meeting's automatic backfill window and

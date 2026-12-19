@@ -46,6 +46,7 @@ export const speakerRoutes = [
         if (payload.source != null && source == null) return sendJson(req, res, 400, { error: 'bad-speaker' })
         const key = speakerKey(source, speaker)
         const names = ctx.diarization.loadNames(dir)
+        const previousName = names[key] ?? ''
         if (name) names[key] = name
         else delete names[key]
         ctx.diarization.saveNames(dir, names)
@@ -56,6 +57,7 @@ export const speakerRoutes = [
             if (name) caption.speakerName = name
             else delete caption.speakerName
           }
+          if (previousName !== name) state.speakerNamesRev = (state.speakerNamesRev ?? 0) + 1
         }
         ctx.broadcast({ type: 'speakers', names })
         return sendJson(req, res, 200, { names })

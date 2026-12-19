@@ -35,6 +35,7 @@ export function buildStateView({
     speakerQuality: state.speakerQuality,
     speakerTracks: state.speakerTracks ?? null,
     diarizationRev: state.diarizationRev ?? 0,
+    speakerNamesRev: state.speakerNamesRev ?? 0,
     recutting: recut.active,
     recutProgress: recut.progress ?? null,
     refining: refinement.active,

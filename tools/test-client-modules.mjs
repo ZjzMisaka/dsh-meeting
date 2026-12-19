@@ -1,6 +1,7 @@
 /** Browser-free contracts for the source modules that feed the client bundle. */
 import assert from 'node:assert/strict'
 import { createEngineApi } from '../src/client/api.js'
+import { fullCaptionsStale } from '../src/client/caption-cache.js'
 import { LANGS, LANG_TAGS, displayText, domKey, fmtTime, stripAnchors } from '../src/client/format.js'
 import { DICT, tr } from '../src/client/i18n.js'
 import { initialClientSettings } from '../src/client/initial-settings.js'
@@ -106,6 +107,23 @@ assert.equal(
   'a microphone template does not claim a remote speaker is saved',
 )
 assert.equal(hasVoiceprintFor([{ name: 'Alice', templates: [] }], 'Alice', 'mic'), false)
+
+assert.equal(
+  fullCaptionsStale(
+    { diarizationRev: 1, refineRev: 2, speakerNamesRev: 3 },
+    { diarizationRev: 1, refineRev: 2, speakerNamesRev: 3 },
+  ),
+  false,
+  'unchanged revisions keep the full-caption cache',
+)
+assert.equal(
+  fullCaptionsStale(
+    { diarizationRev: 1, refineRev: 2, speakerNamesRev: 3 },
+    { diarizationRev: 1, refineRev: 2, speakerNamesRev: 4 },
+  ),
+  true,
+  'renaming a speaker invalidates the full-caption cache',
+)
 
 // —— Pure transcript/minutes rendering ——
 {

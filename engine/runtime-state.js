@@ -25,6 +25,7 @@ export function createSpeakerResultState() {
     speakerQuality: null,
     speakerTracks: null,
     diarizationRev: 0,
+    speakerNamesRev: 0,
   }
 }
 

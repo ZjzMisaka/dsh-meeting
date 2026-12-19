@@ -1484,6 +1484,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
     }
   }
 
+  // src/client/caption-cache.js
+  var fullCaptionsStale = (previous, next) =>
+    ['diarizationRev', 'refineRev', 'speakerNamesRev'].some(key => (previous?.[key] ?? 0) !== (next?.[key] ?? 0))
+
   // src/client/speakers.js
   var sourceOfCaption = caption =>
     caption && (caption.source === 'mic' || caption.source === 'remote') ? caption.source : null
@@ -1679,11 +1683,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           })
           if (!response.ok) return
           const value = await response.json()
-          if ((engineStore.state.diarizationRev ?? 0) !== (value.diarizationRev ?? 0)) {
-            engineStore.fullDir = null
-            engineStore.fullCaptions = []
-          }
-          if ((engineStore.state.refineRev ?? 0) !== (value.refineRev ?? 0)) {
+          if (fullCaptionsStale(engineStore.state, value)) {
             engineStore.fullDir = null
             engineStore.fullCaptions = []
           }
