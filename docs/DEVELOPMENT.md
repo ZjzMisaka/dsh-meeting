@@ -51,8 +51,9 @@ Test locations/roles:
 | `tools/test-minutes-*.js` | minutes structure, verification, linking and writes |
 | `tools/test-ai-carry.js` | AI correction token edits projected across re-cut ids, splits, merges and file round-trip |
 | `tools/test-ai-loop.js`, `tools/test-ai-giveup.js`, `tools/test-translation-binding.js` | AI correction lifecycle, stopping after a failed correction budget, and meeting/text/ticket binding for late translation results |
-| `tools/test-voiceprints.js` | voiceprint normalization, enrollment merge, source isolation, margin/threshold and public-vector rules |
-| `tools/test-voiceprints-model.mjs` | real-model enroll, swapped-id meeting rematch and live matching |
+| `tools/test-voiceprints.js` | v1→v2 migration, multi-template enroll/merge/replace/cap, profile merge, meeting-origin cleanup, conservative matching and public-vector rules |
+| `tools/test-voiceprints-service.js` | service file lifecycle: migration write-back, sample files and cleanup, rename, meeting cleanup and clear |
+| `tools/test-voiceprints-model.mjs` | real-model enroll, template update, audition samples, swapped-id meeting rematch and live matching |
 | `tools/test-diarize-align.js` | frame-to-caption majority, tie, coverage, confidence and renumbering rules |
 | `tools/test-diarize-models.mjs` | all model files plus shared ONNX Runtime required; pinned SHA-256 check |
 | `tools/test-fast-ahc.mjs` | optimized centroid-linkage AHC matches the original labels on seeded inputs and reports progress |

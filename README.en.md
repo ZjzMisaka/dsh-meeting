@@ -16,7 +16,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Translation | Per-caption translation into selected languages, with model, reasoning level and context settings |
 | Retranslation | Re-translates a whole meeting with a chosen model and reasoning level |
 | Speaker separation | Runs pyannote community-1 over each track's full recording, then aligns frame-level turns to captions; labels, renames and merges stay within a track |
-| Local voiceprints | Voiceprints are enrolled only by pressing “Remember this voice”; optional live matching compares known voices asynchronously and prefixes matched overlay captions with a `[Name]` tag, and a separate “Match voiceprints” button becomes available after speaker separation; templates stay on this computer |
+| Local voiceprints | Enrolled only by pressing “Remember this voice”; a profile can keep several templates per track (close ones merge, five fill a track and one can then be replaced); Settings → Voiceprints auditions, renames, merges and deletes templates or profiles; optional live matching and a separate “Match voiceprints” action after speaker separation; templates and audition clips stay on this computer |
 | Replay and search | Plays one caption's audio on demand; keyword search moves between matches |
 | Refinement | Optional Whisper final pass, detected per language span and applied independently to each track |
 | Re-cut | Re-segments and re-transcribes the whole recording into the original's `recut/` directory while keeping the original; translations, minutes, speakers and refinement are separate, while live AI correction edits are carried to matching re-cut captions by text alignment |
@@ -88,7 +88,7 @@ Meetings, settings, speaker names, model cache and logs use separate directories
 ## Notes
 
 - Minutes are an aid derived from the transcript. A verification record says citations match that transcript snapshot, not that the claim is independently true; check important decisions, owners and due dates against the source.
-- "Microphone speaker" and "Remote-end speaker" are voice clusters on capture tracks, not participant identities from the meeting platform. Loudspeakers, echo, notifications and music can enter a track; headphones are recommended. Voiceprints are optional, stored locally in the plugin data directory, and never uploaded.
+- "Microphone speaker" and "Remote-end speaker" are voice clusters on capture tracks, not participant identities from the meeting platform. Loudspeakers, echo, notifications and music can enter a track; headphones are recommended. Voiceprints and audition clips are optional, stored locally in the plugin data directory, and never uploaded. Deleting a meeting keeps them by default; the confirmation also offers to delete related voiceprints. Removing a name from the name book no longer deletes voiceprints.
 - A re-cut is a fresh recognition pass, so its text can differ from the live transcript. Re-cutting replaces the current re-cut, and deleting the original deletes its re-cut too.
 - Whisper can produce unrelated text on silence or low-quality audio. Some anomalous results are filtered, but spot checks are still recommended.
 - Tell the people in the room that the meeting is being recorded.

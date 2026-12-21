@@ -1,24 +1,24 @@
 /**
- * Voiceprint service: local profiles, enrollment, offline rematching and the
- * best-effort live matcher. The model is the same WeSpeaker ResNet34 already
- * used by community-1 diarization; no extra model download is required.
+ * Voiceprint service: local profiles, explicit multi-template enrollment,
+ * management, offline rematching and the best-effort live matcher. The model is
+ * the same WeSpeaker ResNet34 already used by community-1 diarization; no extra
+ * model download is required.
  *
+ * Each template keeps a short audition sample copied into the voiceprint data
+ * directory, so auditioning does not depend on the meeting recording surviving.
  * A persistent worker is started lazily. Live captions are copied into a small
  * newest-first queue and only looked up after they are saved and broadcast, so
  * matching never delays recognition or persistence. Unknown or weak samples are
  * left untouched rather than guessed.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import {
   VOICEPRINTS_FILE,
-  VOICEPRINTS_VERSION,
-  VOICEPRINT_MODEL,
   emptyVoiceprints,
-  enrollProfile,
   publicProfiles,
-  removeProfileByName,
   centroid,
   matchVoiceprint,
   MIN_ENROLL_SECONDS,
@@ -26,7 +26,16 @@ import {
   MAX_CLIPS,
   MAX_CLIP_SECONDS,
   normalizeProfileName,
+  migrateVoiceprints,
+  voiceprintsNeedRewrite,
+  enrollTemplate,
+  renameProfile,
+  removeTemplate,
+  removeProfile,
+  mergeProfiles,
+  removeTemplatesForMeetings,
 } from './lib/voiceprints.js'
+import { readWavClip } from './lib/wav.js'
 import { normalizeSource } from './lib/tracks.js'
 import { meetingAudioFile, readMeetingCaptions } from './meeting-files.js'
 import { diarizationAvailable } from './lib/diarize-model.js'
@@ -34,15 +43,11 @@ import { diarizationAvailable } from './lib/diarize-model.js'
 const MAX_LIVE_QUEUE = 8
 const MAX_ENROLL_SECONDS = 30
 
-function cleanDocument(value) {
-  if (!value || value.version !== VOICEPRINTS_VERSION || value.model !== VOICEPRINT_MODEL) return emptyVoiceprints()
-  if (!Array.isArray(value.profiles)) return emptyVoiceprints()
-  return value
-}
-
 export function createVoiceprints(runtime) {
   const service = {}
-  const storePath = join(runtime.dataRoot ?? runtime.models ?? '.', VOICEPRINTS_FILE)
+  const dataRoot = runtime.dataRoot ?? runtime.models ?? '.'
+  const storePath = join(dataRoot, VOICEPRINTS_FILE)
+  const samplesDir = join(dataRoot, 'voiceprints-samples')
   let worker = null
   let nextId = 0
   const pending = new Map()
@@ -53,11 +58,22 @@ export function createVoiceprints(runtime) {
   let liveEpoch = 0
 
   function readDocument() {
+    let raw
     try {
-      return cleanDocument(JSON.parse(readFileSync(storePath, 'utf8')))
+      raw = JSON.parse(readFileSync(storePath, 'utf8'))
     } catch {
       return emptyVoiceprints()
     }
+    const document = migrateVoiceprints(raw)
+    if (!document) return emptyVoiceprints()
+    if (voiceprintsNeedRewrite(raw)) {
+      try {
+        writeDocument(document)
+      } catch (error) {
+        console.error('[voiceprints] could not write the migrated store:', error.message)
+      }
+    }
+    return document
   }
 
   function writeDocument(document) {
@@ -65,6 +81,49 @@ export function createVoiceprints(runtime) {
     const temp = `${storePath}.tmp`
     writeFileSync(temp, JSON.stringify(document, null, 2), { mode: 0o600 })
     renameSync(temp, storePath)
+  }
+
+  function samplePath(file) {
+    return join(samplesDir, basename(String(file)))
+  }
+
+  function removeSample(file) {
+    if (typeof file !== 'string' || !file || basename(file) !== file) return
+    try {
+      unlinkSync(samplePath(file))
+    } catch {}
+  }
+
+  /** Delete files nobody references any more (old samples after updates, merges, removals). */
+  function sweepSamples(document) {
+    let names
+    try {
+      names = readdirSync(samplesDir)
+    } catch {
+      return
+    }
+    const referenced = new Set()
+    for (const profile of document.profiles ?? []) {
+      for (const template of profile.templates ?? []) {
+        if (template.sample?.file) referenced.add(template.sample.file)
+      }
+    }
+    for (const name of names) {
+      if (referenced.has(name)) continue
+      try {
+        unlinkSync(join(samplesDir, name))
+      } catch {}
+    }
+  }
+
+  function sampleFiles(document) {
+    const files = new Map()
+    for (const profile of document.profiles ?? []) {
+      for (const template of profile.templates ?? []) {
+        if (template.sample?.file) files.set(template.id, template.sample.file)
+      }
+    }
+    return files
   }
 
   function ensureWorker() {
@@ -128,24 +187,95 @@ export function createVoiceprints(runtime) {
     return clips
   }
 
-  /** Public list for the settings page; vectors never cross the HTTP boundary. */
-  service.list = () => publicProfiles(readDocument())
-
-  service.removeByName = name => {
+  function publicList() {
     const document = readDocument()
-    if (removeProfileByName(document, name) > 0) writeDocument(document)
+    const files = sampleFiles(document)
+    return publicProfiles(document).map(profile => ({
+      ...profile,
+      templates: profile.templates.map(template => {
+        const file = files.get(template.id)
+        return {
+          ...template,
+          hasSample: Boolean(file) && existsSync(samplePath(file)),
+        }
+      }),
+    }))
+  }
+
+  /** Public list for the settings page; vectors never cross the HTTP boundary. */
+  service.list = () => publicList()
+
+  service.rename = (id, name) => {
+    const document = readDocument()
+    const result = renameProfile(document, { id: String(id ?? ''), name })
+    if (!result.ok) throw new Error(result.error)
+    writeDocument(document)
+    return result.profile
   }
 
   service.remove = id => {
     const document = readDocument()
-    const before = document.profiles.length
-    document.profiles = document.profiles.filter(profile => profile.id !== id)
-    if (document.profiles.length !== before) writeDocument(document)
-    return document.profiles.length !== before
+    const removed = removeProfile(document, id) > 0
+    if (removed) {
+      writeDocument(document)
+      sweepSamples(document)
+    }
+    return removed
+  }
+
+  service.removeTemplate = (profileId, templateId) => {
+    const document = readDocument()
+    const result = removeTemplate(document, {
+      profileId: String(profileId ?? ''),
+      templateId: String(templateId ?? ''),
+    })
+    if (!result.ok) throw new Error(result.error)
+    writeDocument(document)
+    sweepSamples(document)
+    return result
+  }
+
+  service.mergeProfiles = ({ fromId, intoId, name = null }) => {
+    const document = readDocument()
+    const result = mergeProfiles(document, {
+      fromId: String(fromId ?? ''),
+      intoId: String(intoId ?? ''),
+      name,
+    })
+    if (!result.ok) throw new Error(result.error)
+    writeDocument(document)
+    sweepSamples(document)
+    return { profileId: result.profile.id, mergedTemplates: result.mergedTemplates }
   }
 
   service.clear = () => {
-    writeDocument(emptyVoiceprints())
+    const empty = emptyVoiceprints()
+    writeDocument(empty)
+    sweepSamples(empty)
+  }
+
+  service.removeForMeetings = meetingIds => {
+    const document = readDocument()
+    const removed = removeTemplatesForMeetings(document, meetingIds)
+    if (removed > 0) {
+      writeDocument(document)
+      sweepSamples(document)
+    }
+    return removed
+  }
+
+  /** Absolute path of one template's audition sample, or null. */
+  service.sampleFile = templateId => {
+    const document = readDocument()
+    for (const profile of document.profiles ?? []) {
+      for (const template of profile.templates ?? []) {
+        if (template.id !== templateId || !template.sample?.file) continue
+        if (basename(template.sample.file) !== template.sample.file) return null
+        const file = samplePath(template.sample.file)
+        return existsSync(file) ? file : null
+      }
+    }
+    return null
   }
 
   function canLearn() {
@@ -157,18 +287,28 @@ export function createVoiceprints(runtime) {
   }
 
   /**
-   * Add one speaker's current-meeting centroid under its accepted display name.
-   * Used by the explicit "remember this voice" action and after an automatic
-   * rename when the voiceprint setting is on.
+   * Add one speaker's current-meeting centroid to an explicit target profile.
+   * Similar same-source templates are updated in place; an unlike sample adds a
+   * template until the per-source limit, where the caller must name a template
+   * to replace. A short representative clip is copied to the voiceprint data
+   * directory for audition, so it outlives the source meeting.
    */
-  service.learnFromSpeaker = async ({ dir, source, speaker, name }) => {
+  service.learnFromSpeaker = async ({
+    dir,
+    source,
+    speaker,
+    name,
+    profileId = null,
+    newProfile = false,
+    replaceTemplateId = null,
+  }) => {
     if (!canLearn()) throw new Error('voiceprints-unavailable')
     if (manualActive) throw new Error('voiceprints-busy')
     if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) {
       throw new Error('voiceprints-busy')
     }
     const cleanName = normalizeProfileName(name)
-    if (!cleanName) throw new Error('name-missing')
+    if (!profileId && !cleanName) throw new Error('name-missing')
     const track = source == null ? null : normalizeSource(source)
     if (source != null && track == null) throw new Error('bad-source')
     const number = Number(speaker)
@@ -176,29 +316,88 @@ export function createVoiceprints(runtime) {
     const lease = runtime.meetingWork.acquire(dir, 'voiceprints')
     if (!lease) throw new Error('voiceprints-busy')
     manualActive = true
+    let createdSample = null
+    let committed = false
     try {
       const captions = readMeetingCaptions(dir)
       const clips = usableClips(captions, dir, track, number)
       if (clips.length === 0) throw new Error('not-enough-speech')
       const vectors = await embedClips(clips)
-      const entries = clips
-        .map((clip, index) => ({ vector: vectors[index], seconds: clip.duration }))
-        .filter(entry => entry.vector && entry.vector.length === 256)
+      const entries = []
+      for (let index = 0; index < clips.length; index++) {
+        const vector = vectors[index]
+        if (vector && vector.length === 256)
+          entries.push({ vector, seconds: clips[index].duration, clip: clips[index] })
+      }
       const seconds = entries.reduce((sum, entry) => sum + entry.seconds, 0)
       if (seconds < MIN_ENROLL_SECONDS) throw new Error('not-enough-speech')
       const vector = centroid(entries)
+      const now = Date.now()
+      const meetingId = dir.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+
+      // One clean excerpt, cut exactly at the caption bounds (no playback pad).
+      let sample = null
+      const representative = [...entries].sort((left, right) => right.seconds - left.seconds)[0]?.clip
+      if (representative) {
+        try {
+          const wav = readWavClip(representative.path, representative.t0, representative.t1)
+          const file = `${randomUUID()}.wav`
+          mkdirSync(samplesDir, { recursive: true })
+          writeFileSync(join(samplesDir, file), wav.buffer, { mode: 0o600 })
+          createdSample = file
+          sample = {
+            file,
+            meetingId,
+            source: track ?? 'legacy',
+            t0: representative.t0,
+            t1: representative.t1,
+            seconds: Number(wav.seconds.toFixed(1)),
+            at: now,
+          }
+        } catch (error) {
+          console.error('[voiceprints] could not store the audition sample:', error.message)
+        }
+      }
+
       const document = readDocument()
-      const profile = enrollProfile(document, {
+      const result = enrollTemplate(document, {
+        profileId: profileId ? String(profileId) : null,
         name: cleanName,
+        newProfile: newProfile === true,
         source: track,
         vector,
         seconds,
-        meetingId: dir.split(/[\\/]/).filter(Boolean).slice(-2).join('/'),
+        meetingId,
+        at: now,
+        replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
+        sample,
       })
+      if (!result.ok) {
+        if (result.error === 'template-limit' || result.error === 'ambiguous-profile') {
+          const error = new Error(result.error)
+          error.details =
+            result.error === 'template-limit'
+              ? { profileId: result.profileId, source: result.source }
+              : { candidates: result.profiles }
+          throw error
+        }
+        throw new Error(result.error)
+      }
       writeDocument(document)
-      runtime.broadcast({ type: 'voiceprints', kind: 'enrolled', name: profile.name })
-      return { ok: true, profile: { id: profile.id, name: profile.name }, seconds: Number(seconds.toFixed(1)) }
+      committed = true
+      sweepSamples(document)
+      runtime.broadcast({ type: 'voiceprints', kind: 'enrolled', name: result.profile.name })
+      return {
+        ok: true,
+        action: result.action,
+        change: result.action === 'merged' ? 'updated' : result.action,
+        profile: { id: result.profile.id, name: result.profile.name },
+        templateId: result.template.id,
+        seconds: Number(seconds.toFixed(1)),
+        templateCount: result.profile.templates.length,
+      }
     } finally {
+      if (createdSample && !committed) removeSample(createdSample)
       manualActive = false
       runtime.meetingWork.release(lease)
     }

@@ -3,7 +3,16 @@
  * meeting's numeric ids, rematch to the right names, then match one live clip.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,7 +70,11 @@ const runtime = {
   cacheRoot,
   settings: { voiceprintMatching: true },
   state,
+  refinement: { isActive: () => false },
+  recut: { isActive: () => false },
+  meetingWork: { acquire: () => ({}), release: () => {} },
   diarization: {
+    isActive: () => false,
     loadNames: () => names,
     saveNames: (_dir, next) => {
       names = next
@@ -83,6 +96,15 @@ try {
   assert.equal(alice.ok, true)
   assert.equal(bob.ok, true)
   assert.equal(service.list().length, 2)
+  const aliceAgain = await service.learnFromSpeaker({ dir, source: 'mic', speaker: 1, name: 'Alice' })
+  assert.equal(aliceAgain.ok, true)
+  assert.equal(aliceAgain.change, 'updated', 'a near-identical enrollment updates the existing template')
+  assert.equal(service.list().find(profile => profile.name === 'Alice').templates.length, 1)
+  assert.equal(
+    service.list().every(profile => profile.templates.every(template => template.hasSample)),
+    true,
+  )
+  assert.equal(readdirSync(join(dataRoot, 'voiceprints-samples')).length, 2, 'only the current audition samples remain')
   const stored = JSON.parse(readFileSync(join(dataRoot, 'voiceprints.json'), 'utf8'))
   assert.equal(
     stored.profiles.every(profile => profile.templates[0].vector.length === 256),

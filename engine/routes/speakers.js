@@ -24,8 +24,6 @@ export const speakerRoutes = [
           .toLowerCase()
         const names = ctx.names.load().filter(name => name.toLowerCase() !== target)
         ctx.names.save(names)
-        ctx.voiceprints.removeByName(payload.name)
-        ctx.broadcast({ type: 'voiceprints', kind: 'removed' })
         return sendJson(req, res, 200, { names })
       })
     },

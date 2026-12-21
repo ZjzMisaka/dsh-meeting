@@ -96,6 +96,7 @@ const TESTS = [
   { name: 'ai-correction', file: 'test-ai-correction.js' },
   { name: 'ai-carry', file: 'test-ai-carry.js' },
   { name: 'voiceprints', file: 'test-voiceprints.js' },
+  { name: 'voiceprints-service', file: 'test-voiceprints-service.js' },
   {
     name: 'voiceprints-model',
     file: 'test-voiceprints-model.mjs',

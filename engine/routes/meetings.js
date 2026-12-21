@@ -156,7 +156,15 @@ export const meetingRoutes = [
           }
         }
         console.log(`[engine] deleted ${deleted.length} meetings, ${failed.length} failed`)
-        return sendJson(req, res, 200, { deleted, failed })
+        // Voiceprints live on their own and survive meeting deletion by default.
+        // Only an explicit request removes templates whose origins include a
+        // meeting that was actually deleted.
+        let voiceprintsRemoved = 0
+        if (payload.deleteVoiceprints === true && deleted.length > 0) {
+          voiceprintsRemoved = ctx.voiceprints.removeForMeetings(deleted)
+          if (voiceprintsRemoved > 0) ctx.broadcast({ type: 'voiceprints', kind: 'removed' })
+        }
+        return sendJson(req, res, 200, { deleted, failed, voiceprintsRemoved })
       })
     },
   },

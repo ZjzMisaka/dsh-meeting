@@ -2573,6 +2573,7 @@ window.__ModuleLoader__.load({
       onMergeSpeaker,
       onRememberVoice,
       voiceprintProfiles,
+      voiceprintLibrary,
       modelInstalled,
     }) {
       return h(
@@ -2622,7 +2623,15 @@ window.__ModuleLoader__.load({
           ),
           h(
             'div',
-            { style: { display: 'flex', gap: 2, padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,.1)' } },
+            {
+              style: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 2,
+                padding: '0 16px',
+                borderBottom: '1px solid rgba(255,255,255,.1)',
+              },
+            },
             settingsTabButton({
               id: 'models',
               label: t('tabModels'),
@@ -2660,6 +2669,12 @@ window.__ModuleLoader__.load({
               onSelect: onSelectTab,
             }),
             settingsTabButton({
+              id: 'voiceprints',
+              label: t('tabVoiceprints'),
+              active: settingsTab === 'voiceprints',
+              onSelect: onSelectTab,
+            }),
+            settingsTabButton({
               id: 'overlay',
               label: t('tabOverlay'),
               active: settingsTab === 'overlay',
@@ -2679,6 +2694,7 @@ window.__ModuleLoader__.load({
               : null,
             settingsTab === 'ai' ? h(SettingsAi, { t, settings, state, onPatch }) : null,
             settingsTab === 'overlay' ? h(SettingsOverlay, { t, settings, onPatch }) : null,
+            settingsTab === 'voiceprints' ? h(SettingsVoiceprints, { t, settings, onPatch, voiceprintLibrary }) : null,
             settingsTab === 'speakers'
               ? h(SettingsSpeakers, {
                   t,
@@ -3226,6 +3242,114 @@ window.__ModuleLoader__.load({
     }
 
     /** The speakers tab: expected count, per-speaker merge, and the name book. */
+    const voiceprintBoxStyle = {
+      border: '1px solid rgba(127,127,127,.3)',
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 10,
+      fontSize: 12,
+    }
+    const formatVoiceprintDate = value => {
+      const time = Number(value)
+      if (!Number.isFinite(time) || time <= 0) return ''
+      try {
+        return new Date(time).toLocaleDateString()
+      } catch {
+        return ''
+      }
+    }
+    const voiceprintSourceLabel = (t, source) =>
+      source === 'remote' ? t('sourceRemote') : source === 'mic' ? t('sourceMic') : t('voiceprintSourceLegacy')
+    const voiceprintTemplateMetaText = (t, template) =>
+      t('voiceprintTemplateMeta', {
+        source: voiceprintSourceLabel(t, template.source),
+        seconds: Number(template.seconds ?? 0).toFixed(1),
+        at: formatVoiceprintDate(template.updatedAt ?? template.createdAt),
+      })
+    const voiceprintOriginsText = (t, template) => {
+      const ids = [...new Set((template.origins ?? []).map(origin => origin.meetingId).filter(Boolean))]
+      return ids.length ? t('voiceprintTemplateOrigins', { ids: ids.join(', ') }) : ''
+    }
+    const sameVoiceprintName = (left, right) =>
+      String(left ?? '')
+        .trim()
+        .toLocaleLowerCase() ===
+      String(right ?? '')
+        .trim()
+        .toLocaleLowerCase()
+
+    /** Play one saved template sample at a time; stopping is local to the caller. */
+    function useTemplatePlayer() {
+      const [playingTemplateId, setPlayingTemplateId] = React.useState(null)
+      const audioRef = React.useRef(null)
+      const stopTemplate = React.useCallback(() => {
+        const audio = audioRef.current
+        audioRef.current = null
+        setPlayingTemplateId(null)
+        if (!audio) return
+        try {
+          audio.pause?.()
+        } catch {}
+        try {
+          audio.removeAttribute?.('src')
+          audio.load?.()
+        } catch {}
+      }, [])
+      React.useEffect(
+        () => () => {
+          const audio = audioRef.current
+          audioRef.current = null
+          if (!audio) return
+          try {
+            audio.pause?.()
+          } catch {}
+        },
+        [],
+      )
+      const playTemplate = React.useCallback(
+        async templateId => {
+          if (playingTemplateId === templateId) {
+            stopTemplate()
+            return
+          }
+          stopTemplate()
+          if (typeof Audio === 'undefined') return
+          try {
+            const token = await getEngineToken()
+            const url =
+              `${HTTP_ORIGIN}/voiceprints/sample?id=${encodeURIComponent(templateId)}` +
+              `&token=${encodeURIComponent(token)}`
+            const audio = new Audio(url)
+            audioRef.current = audio
+            audio.onended = () => {
+              if (audioRef.current === audio) {
+                audioRef.current = null
+                setPlayingTemplateId(null)
+              }
+            }
+            audio.onerror = () => {
+              if (audioRef.current === audio) {
+                audioRef.current = null
+                setPlayingTemplateId(null)
+              }
+            }
+            setPlayingTemplateId(templateId)
+            const started = audio.play()
+            if (started && typeof started.catch === 'function') {
+              started.catch(() => {
+                if (audioRef.current === audio) {
+                  audioRef.current = null
+                  setPlayingTemplateId(null)
+                }
+              })
+            }
+          } catch {}
+        },
+        [playingTemplateId, stopTemplate],
+      )
+      return { playingTemplateId, playTemplate, stopTemplate }
+    }
+
     function SettingsSpeakers({
       t,
       settings,
@@ -3241,41 +3365,76 @@ window.__ModuleLoader__.load({
     }) {
       const [voiceprintNotice, setVoiceprintNotice] = React.useState(null)
       const voiceprintTimer = React.useRef(null)
+      const [enrollChoice, setEnrollChoice] = React.useState(null)
+      const [chosenProfileId, setChosenProfileId] = React.useState('')
+      const [replaceChoice, setReplaceChoice] = React.useState(null)
+      const player = useTemplatePlayer()
       React.useEffect(
         () => () => {
           if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
         },
         [],
       )
-      const rememberVoice = async speaker => {
+      const flashVoiceprint = (text, tone = '#86efac', ttl = 4000) => {
+        if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+        setVoiceprintNotice({ text, tone })
+        voiceprintTimer.current = setTimeout(() => setVoiceprintNotice(null), ttl)
+      }
+      const enrollVoice = async (speaker, name, options = {}) => {
+        if (!onRememberVoice) return false
+        if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+        setVoiceprintNotice(null)
+        const result = await onRememberVoice(speaker, name, options)
+        const data = result?.data ?? {}
+        if (result?.ok) {
+          setEnrollChoice(null)
+          setReplaceChoice(null)
+          const change = data.change
+          const key =
+            change === 'updated'
+              ? 'voiceprintRememberUpdated'
+              : change === 'replaced'
+                ? 'voiceprintRememberReplaced'
+                : 'voiceprintRememberAdded'
+          flashVoiceprint(t(key, { name }))
+          return true
+        }
+        if (data.error === 'template-limit') {
+          const profiles = Array.isArray(data.profiles) ? data.profiles : voiceprintProfiles
+          const profile = (profiles ?? []).find(item => item.id === data.profileId)
+          const candidates = profile
+            ? (profile.templates ?? []).filter(template => template.source === (data.source || 'legacy'))
+            : []
+          setEnrollChoice(null)
+          setReplaceChoice({ speaker, name, profileId: data.profileId, source: data.source, templates: candidates })
+          return false
+        }
+        if (data.error === 'ambiguous-profile') {
+          setReplaceChoice(null)
+          setEnrollChoice({ speaker, name })
+          if (Array.isArray(data.candidates) && data.candidates[0]) setChosenProfileId(data.candidates[0].id)
+          return false
+        }
+        flashVoiceprint(t('voiceprintRememberFailed', { name }), '#fbbf24')
+        return false
+      }
+      const rememberVoice = speaker => {
         const name = lookupSpeakerName(speaker)
         if (!name || !onRememberVoice) return
-        if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
-        const ok = await onRememberVoice(speaker, name)
-        setVoiceprintNotice({
-          text: t(ok ? 'voiceprintRemembered' : 'voiceprintRememberFailed', { name }),
-          tone: ok ? '#86efac' : '#fbbf24',
-        })
-        voiceprintTimer.current = setTimeout(() => setVoiceprintNotice(null), 4000)
+        const matches = (voiceprintProfiles ?? []).filter(item => sameVoiceprintName(item.name, name))
+        if (matches.length === 1) {
+          setEnrollChoice(null)
+          setReplaceChoice(null)
+          void enrollVoice(speaker, name, { profileId: matches[0].id })
+          return
+        }
+        setReplaceChoice(null)
+        setEnrollChoice({ speaker, name })
+        setChosenProfileId(matches[0]?.id ?? '')
       }
       return h(
         React.Fragment,
         null,
-        h(
-          'label',
-          { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
-          h('input', {
-            type: 'checkbox',
-            checked: settings.voiceprintMatching === true,
-            onChange: event => void onPatch({ voiceprintMatching: event.target.checked }),
-          }),
-          h('span', null, t('voiceprintMatchingLabel')),
-        ),
-        h(
-          'div',
-          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
-          t('voiceprintMatchingHint'),
-        ),
         voiceprintNotice
           ? h(
               'div',
@@ -3286,6 +3445,98 @@ window.__ModuleLoader__.load({
               },
               voiceprintNotice.text,
             )
+          : null,
+        enrollChoice
+          ? h('div', { style: voiceprintBoxStyle }, [
+              h(
+                'div',
+                { key: 'title', style: { fontSize: 12, marginBottom: 6 } },
+                t('voiceprintChooseTitle', { name: enrollChoice.name }),
+              ),
+              voiceprintProfiles.length > 0
+                ? h(
+                    'div',
+                    { key: 'existing', style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 } },
+                    [
+                      h(
+                        'select',
+                        {
+                          value: chosenProfileId,
+                          onChange: event => setChosenProfileId(event.target.value),
+                          style: { ...selectStyle, flex: 1 },
+                        },
+                        [
+                          h('option', { key: 'none', value: '', style: optionStyle }, '—'),
+                          ...voiceprintProfiles.map(profile =>
+                            h(
+                              'option',
+                              { key: profile.id, value: profile.id, style: optionStyle },
+                              t('voiceprintProfileOption', { name: profile.name, n: (profile.templates ?? []).length }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      actionButton(
+                        t('voiceprintChooseExisting'),
+                        () => void enrollVoice(enrollChoice.speaker, enrollChoice.name, { profileId: chosenProfileId }),
+                        { key: 'chooseExisting', size: 'small', disabled: !chosenProfileId },
+                      ),
+                    ],
+                  )
+                : null,
+              h('div', { key: 'actions', style: { display: 'flex', gap: 6 } }, [
+                actionButton(
+                  t('voiceprintChooseNew'),
+                  () => void enrollVoice(enrollChoice.speaker, enrollChoice.name, { newProfile: true }),
+                  { key: 'chooseNew', size: 'small' },
+                ),
+                actionButton(t('cancel'), () => setEnrollChoice(null), { key: 'cancelEnroll', size: 'small' }),
+              ]),
+            ])
+          : null,
+        replaceChoice
+          ? h('div', { style: voiceprintBoxStyle }, [
+              h(
+                'div',
+                { key: 'title', style: { fontSize: 12, marginBottom: 6 } },
+                t('voiceprintTemplateLimit', { name: replaceChoice.name, n: replaceChoice.templates.length }),
+              ),
+              ...replaceChoice.templates.map(template =>
+                h(
+                  'div',
+                  {
+                    key: template.id,
+                    style: { display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0', fontSize: 11.5 },
+                  },
+                  [
+                    h('span', { key: 'meta', style: { flex: 1 } }, voiceprintTemplateMetaText(t, template)),
+                    template.hasSample
+                      ? actionButton(
+                          player.playingTemplateId === template.id
+                            ? t('voiceprintStopSample')
+                            : t('voiceprintPlaySample'),
+                          () => void player.playTemplate(template.id),
+                          { key: 'playTemplate', size: 'small' },
+                        )
+                      : h(
+                          'span',
+                          { key: 'noSample', title: t('voiceprintNoSampleHint'), style: { color: '#9aa4b2' } },
+                          t('voiceprintNoSample'),
+                        ),
+                    actionButton(
+                      t('voiceprintReplace'),
+                      () =>
+                        void enrollVoice(replaceChoice.speaker, replaceChoice.name, {
+                          profileId: replaceChoice.profileId,
+                          replaceTemplateId: template.id,
+                        }),
+                      { key: 'replaceTemplate', size: 'small' },
+                    ),
+                  ],
+                ),
+              ),
+              actionButton(t('cancel'), () => setReplaceChoice(null), { key: 'cancelReplace', size: 'small' }),
+            ])
           : null,
         h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
         h(
@@ -3429,6 +3680,327 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** The global voiceprint library: list, rename, merge, delete, audition. */
+    function SettingsVoiceprints({ t, settings, onPatch, voiceprintLibrary }) {
+      const profiles = voiceprintLibrary.voiceprintProfiles ?? []
+      const setProfiles = voiceprintLibrary.setVoiceprintProfiles
+      const [notice, setNotice] = React.useState(null)
+      const [editingId, setEditingId] = React.useState(null)
+      const [editName, setEditName] = React.useState('')
+      const [confirming, setConfirming] = React.useState(null)
+      const [mergeFromId, setMergeFromId] = React.useState(null)
+      const [mergeIntoId, setMergeIntoId] = React.useState('')
+      const [mergeName, setMergeName] = React.useState('')
+      const player = useTemplatePlayer()
+
+      const applyResult = result => {
+        if (result?.data && Array.isArray(result.data.profiles)) setProfiles(result.data.profiles)
+        if (result?.ok) {
+          setNotice(null)
+          return true
+        }
+        setNotice(t('voiceprintManageFailed'))
+        return false
+      }
+      const post = async (path, body) => applyResult(await postJson(path, body))
+      const startRename = profile => {
+        setNotice(null)
+        setConfirming(null)
+        setEditingId(profile.id)
+        setEditName(profile.name)
+      }
+      const commitRename = async () => {
+        const name = editName.trim()
+        if (!editingId || !name) return
+        if (await post('/voiceprints/rename', { id: editingId, name })) setEditingId(null)
+      }
+      const removeProfile = async id => {
+        player.stopTemplate()
+        if (await post('/voiceprints/remove', { id })) {
+          setConfirming(null)
+          if (editingId === id) setEditingId(null)
+          if (mergeFromId === id) setMergeFromId(null)
+        }
+      }
+      const removeTemplate = async (profileId, templateId) => {
+        player.stopTemplate()
+        if (await post('/voiceprints/remove-template', { profileId, templateId })) setConfirming(null)
+      }
+      const clearAll = async () => {
+        if (await post('/voiceprints/clear', {})) {
+          setConfirming(null)
+          setEditingId(null)
+          setMergeFromId(null)
+          player.stopTemplate()
+        }
+      }
+      const beginMerge = profile => {
+        const target = profiles.find(item => item.id !== profile.id)
+        setNotice(null)
+        setEditingId(null)
+        setConfirming(null)
+        setMergeFromId(profile.id)
+        setMergeIntoId(target?.id ?? '')
+        setMergeName(target?.name ?? '')
+      }
+      const confirmMerge = async () => {
+        if (!mergeFromId || !mergeIntoId) return
+        const name = mergeName.trim()
+        if (!name) return
+        player.stopTemplate()
+        if (await post('/voiceprints/merge', { fromId: mergeFromId, intoId: mergeIntoId, name })) {
+          setMergeFromId(null)
+          setMergeIntoId('')
+          setMergeName('')
+        }
+      }
+      const templateRow = (profile, template) =>
+        h(
+          React.Fragment,
+          { key: template.id },
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 6,
+                padding: '3px 0 3px 12px',
+                fontSize: 11.5,
+              },
+            },
+            h('span', { style: { flex: '1 1 200px' } }, voiceprintTemplateMetaText(t, template)),
+            voiceprintOriginsText(t, template)
+              ? h('span', { style: { color: '#9aa4b2' } }, voiceprintOriginsText(t, template))
+              : null,
+            template.hasSample
+              ? actionButton(
+                  player.playingTemplateId === template.id ? t('voiceprintStopSample') : t('voiceprintPlaySample'),
+                  () => void player.playTemplate(template.id),
+                  { key: `play-${template.id}`, size: 'small' },
+                )
+              : h(
+                  'span',
+                  { title: t('voiceprintNoSampleHint'), style: { color: '#9aa4b2', fontSize: 11 } },
+                  t('voiceprintNoSample'),
+                ),
+            actionButton(
+              t('voiceprintDeleteTemplate'),
+              () => setConfirming({ kind: 'template', profileId: profile.id, templateId: template.id }),
+              { key: `delete-template-${template.id}`, size: 'small' },
+            ),
+          ),
+          confirming?.kind === 'template' && confirming.templateId === template.id
+            ? h(
+                'div',
+                { style: { ...voiceprintBoxStyle, marginLeft: 12 } },
+                h('div', { style: { marginBottom: 6 } }, t('voiceprintConfirmDeleteTemplate')),
+                actionButton(t('confirm'), () => void removeTemplate(profile.id, template.id), {
+                  key: `confirm-delete-template-${template.id}`,
+                  size: 'small',
+                }),
+                ' ',
+                actionButton(t('cancel'), () => setConfirming(null), {
+                  key: `cancel-delete-template-${template.id}`,
+                  size: 'small',
+                }),
+              )
+            : null,
+        )
+      const mergePanel = profile =>
+        mergeFromId === profile.id
+          ? h('div', { style: voiceprintBoxStyle }, [
+              h(
+                'div',
+                { key: 'title', style: { fontSize: 12, marginBottom: 6 } },
+                t('voiceprintMergeFrom', { name: profile.name }),
+              ),
+              h('div', { key: 'target', style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 } }, [
+                h('span', { key: 'label', style: { fontSize: 11, color: '#9aa4b2' } }, t('voiceprintMergeTarget')),
+                h(
+                  'select',
+                  {
+                    key: 'select',
+                    value: mergeIntoId,
+                    onChange: event => {
+                      const id = event.target.value
+                      setMergeIntoId(id)
+                      const target = profiles.find(item => item.id === id)
+                      if (target) setMergeName(target.name)
+                    },
+                    style: { ...selectStyle, flex: 1 },
+                  },
+                  profiles
+                    .filter(item => item.id !== profile.id)
+                    .map(item => h('option', { key: item.id, value: item.id, style: optionStyle }, item.name)),
+                ),
+              ]),
+              h('div', { key: 'name', style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 } }, [
+                h('span', { key: 'label', style: { fontSize: 11, color: '#9aa4b2' } }, t('voiceprintMergeNameLabel')),
+                h('input', {
+                  key: 'input',
+                  value: mergeName,
+                  onChange: event => setMergeName(event.target.value),
+                  style: { ...selectStyle, flex: 1, padding: '0 6px' },
+                }),
+              ]),
+              h(
+                'div',
+                { key: 'hint', style: { fontSize: 11, color: '#9aa4b2', marginBottom: 6 } },
+                t('voiceprintMergeHint'),
+              ),
+              h('div', { key: 'actions', style: { display: 'flex', gap: 6 } }, [
+                actionButton(t('voiceprintMergeConfirm'), () => void confirmMerge(), {
+                  key: 'confirmMerge',
+                  size: 'small',
+                  disabled: !mergeIntoId || !mergeName.trim(),
+                }),
+                actionButton(t('cancel'), () => setMergeFromId(null), { key: 'cancelMerge', size: 'small' }),
+              ]),
+            ])
+          : null
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '14px 0 4px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.voiceprintMatching === true,
+            onChange: event => void onPatch({ voiceprintMatching: event.target.checked }),
+          }),
+          h('span', null, t('voiceprintMatchingLabel')),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+          t('voiceprintMatchingHint'),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', lineHeight: 1.5, marginBottom: 10 } },
+          t('voiceprintTabHint'),
+        ),
+        notice
+          ? h(
+              'div',
+              { role: 'status', 'aria-live': 'polite', style: { fontSize: 12, color: '#fbbf24', marginBottom: 10 } },
+              notice,
+            )
+          : null,
+        profiles.length === 0
+          ? h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '12px 0' } }, t('voiceprintEmpty'))
+          : null,
+        profiles.map(profile =>
+          h(
+            'div',
+            {
+              key: profile.id,
+              style: { borderBottom: '1px solid rgba(127,127,127,.18)', padding: '8px 0' },
+            },
+            editingId === profile.id
+              ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, [
+                  h('input', {
+                    key: 'name',
+                    value: editName,
+                    onChange: event => setEditName(event.target.value),
+                    style: { ...selectStyle, flex: 1, padding: '0 6px' },
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') void commitRename()
+                      if (event.key === 'Escape') setEditingId(null)
+                    },
+                  }),
+                  actionButton(t('voiceprintSave'), () => void commitRename(), { key: 'saveRename', size: 'small' }),
+                  actionButton(t('cancel'), () => setEditingId(null), { key: 'cancelRename', size: 'small' }),
+                ])
+              : h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 } },
+                  h('strong', { style: { fontSize: 13 } }, profile.name),
+                  h(
+                    'span',
+                    { style: { fontSize: 11, color: '#9aa4b2' } },
+                    t('voiceprintProfileMeta', {
+                      n: (profile.templates ?? []).length,
+                      at: formatVoiceprintDate(profile.updatedAt),
+                    }),
+                  ),
+                  h('span', { style: { flex: 1 } }),
+                  actionButton(t('voiceprintRename'), () => startRename(profile), {
+                    key: `rename-${profile.id}`,
+                    size: 'small',
+                  }),
+                  profiles.length > 1
+                    ? actionButton(t('voiceprintMerge'), () => beginMerge(profile), {
+                        key: `merge-${profile.id}`,
+                        size: 'small',
+                      })
+                    : null,
+                  actionButton(
+                    t('voiceprintDeleteProfile'),
+                    () =>
+                      setConfirming({
+                        kind: 'profile',
+                        profileId: profile.id,
+                        name: profile.name,
+                        n: (profile.templates ?? []).length,
+                      }),
+                    { key: `delete-profile-${profile.id}`, size: 'small' },
+                  ),
+                ),
+            confirming?.kind === 'profile' && confirming.profileId === profile.id
+              ? h(
+                  'div',
+                  { style: voiceprintBoxStyle },
+                  h(
+                    'div',
+                    { style: { marginBottom: 6 } },
+                    t('voiceprintConfirmDeleteProfile', { name: profile.name, n: (profile.templates ?? []).length }),
+                  ),
+                  actionButton(t('confirm'), () => void removeProfile(profile.id), {
+                    key: `confirm-delete-profile-${profile.id}`,
+                    size: 'small',
+                  }),
+                  ' ',
+                  actionButton(t('cancel'), () => setConfirming(null), {
+                    key: `cancel-delete-profile-${profile.id}`,
+                    size: 'small',
+                  }),
+                )
+              : null,
+            mergePanel(profile),
+            ...(profile.templates ?? []).map(template => templateRow(profile, template)),
+          ),
+        ),
+        profiles.length > 0
+          ? h('div', { style: { marginTop: 12 } }, [
+              actionButton(t('voiceprintClear'), () => setConfirming({ kind: 'clear' }), {
+                key: 'clearVoiceprints',
+                size: 'small',
+              }),
+              confirming?.kind === 'clear'
+                ? h(
+                    'div',
+                    { key: 'confirmClearBox', style: voiceprintBoxStyle },
+                    h('div', { style: { marginBottom: 6 } }, t('voiceprintConfirmClear')),
+                    actionButton(t('confirm'), () => void clearAll(), {
+                      key: 'confirmClearVoiceprints',
+                      size: 'small',
+                    }),
+                    ' ',
+                    actionButton(t('cancel'), () => setConfirming(null), {
+                      key: 'cancelClearVoiceprints',
+                      size: 'small',
+                    }),
+                  )
+                : null,
+            ])
+          : null,
+      )
+    }
+
     // ── hooks ──
     // Every hook below is called unconditionally, in a fixed order: the offline
     // render test drives one render pass with a React stub that indexes hooks by
@@ -3496,8 +4068,38 @@ window.__ModuleLoader__.load({
       return { settings, targets, patchSettings, toggleTarget }
     }
 
+    /** The cross-meeting voiceprint library, shared by settings and meeting deletion. */
+    function useVoiceprintLibrary() {
+      const [voiceprintProfiles, setVoiceprintProfiles] = React.useState([])
+      const loadVoiceprints = React.useCallback(async () => {
+        const value = await getJson('/voiceprints')
+        if (value) setVoiceprintProfiles(Array.isArray(value.profiles) ? value.profiles : [])
+      }, [])
+      React.useEffect(() => {
+        void loadVoiceprints()
+      }, [loadVoiceprints])
+      return { voiceprintProfiles, setVoiceprintProfiles, loadVoiceprints }
+    }
+
+    /** Saved-meeting ids that contributed templates, including an original's re-cut. */
+    function relatedVoiceprintCount(profiles, selectedIds) {
+      const ids = (selectedIds ?? []).filter(Boolean)
+      if (ids.length === 0) return 0
+      let count = 0
+      for (const profile of profiles ?? []) {
+        for (const template of profile.templates ?? []) {
+          const hit = (template.origins ?? []).some(origin => {
+            const meetingId = origin?.meetingId
+            return typeof meetingId === 'string' && ids.some(id => meetingId === id || meetingId.startsWith(`${id}/`))
+          })
+          if (hit) count += 1
+        }
+      }
+      return count
+    }
+
     /** The saved-meeting book: the list, the one on screen, its selection, loaders. */
-    function useMeetingBook(t, tab, setTab, notices) {
+    function useMeetingBook(t, tab, setTab, notices, voiceprints) {
       const [history, setHistory] = React.useState(null)
       const [viewing, setViewing] = React.useState(null)
       const [selected, setSelected] = React.useState({})
@@ -3541,10 +4143,13 @@ window.__ModuleLoader__.load({
         [setTab],
       )
 
-      const deleteSelected = async () => {
+      const deleteSelected = async removeVoiceprints => {
         const ids = Object.keys(selected).filter(id => selected[id])
         if (ids.length === 0) return
-        const result = await postJson('/meetings/delete', { ids })
+        const result = await postJson(
+          '/meetings/delete',
+          removeVoiceprints ? { ids, deleteVoiceprints: true } : { ids },
+        )
         if (!result.ok) {
           const code = String((result.data && result.data.error) || '')
           const reason = /^stop the /.test(code) ? t('reasonBusy') : code || t('reasonBusy')
@@ -3559,6 +4164,7 @@ window.__ModuleLoader__.load({
         const deleted = new Set(result.data.deleted || ids)
         if (viewing && (deleted.has(viewing.id) || (viewing.recutOf && deleted.has(viewing.recutOf)))) setViewing(null)
         void loadHistory()
+        void voiceprints?.loadVoiceprints()
       }
 
       /** Select every listed meeting, or clear the selection when all are picked. */
@@ -3774,12 +4380,13 @@ window.__ModuleLoader__.load({
     }
 
     /** Speaker names, the speaker menu, and every way of rewriting a speaker. */
-    function useSpeakers(t, viewing, loadMeeting, notices, state) {
+    function useSpeakers(t, viewing, loadMeeting, notices, state, voiceprints) {
       const [nameBook, setNameBook] = React.useState([])
       const [speakerMenu, setSpeakerMenu] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
       const [confirmDiarizeDelete, setConfirmDiarizeDelete] = React.useState(false)
-      const [voiceprintProfiles, setVoiceprintProfiles] = React.useState([])
+      const voiceprintProfiles = voiceprints.voiceprintProfiles
+      const setVoiceprintProfiles = voiceprints.setVoiceprintProfiles
       const pushNotice = notices.push
       const clearNotice = notices.clear
 
@@ -3788,36 +4395,32 @@ window.__ModuleLoader__.load({
         if (value) setNameBook(value.names ?? [])
       }, [])
 
-      const loadVoiceprints = React.useCallback(async () => {
-        const value = await getJson('/voiceprints')
-        if (value) setVoiceprintProfiles(Array.isArray(value.profiles) ? value.profiles : [])
-      }, [])
-
       // The name book feeds the rename datalist; it is fetched once per page.
       React.useEffect(() => {
         void loadRegistry()
-        void loadVoiceprints()
-      }, [loadRegistry, loadVoiceprints])
+      }, [loadRegistry])
 
       const removeName = async name => {
         const value = await postAction('/speakers/registry/remove', { name })
         if (value) {
           setNameBook(value.names ?? [])
           pushNotice(eventNotice('voiceprintNotice', t('voiceprintRemoved', { name }), 'info'))
-          void loadVoiceprints()
         }
       }
 
-      const rememberVoiceprint = async (speakerRef, name) => {
+      const rememberVoiceprint = async (speakerRef, name, options = {}) => {
         const parsed = parseSpeakerRef(speakerRef)
         const result = await postJson('/voiceprints/learn', {
           ...(viewing ? { id: viewing.id } : {}),
           speaker: parsed.speaker,
           source: parsed.source,
           name,
+          ...(options.profileId ? { profileId: options.profileId } : {}),
+          ...(options.newProfile ? { newProfile: true } : {}),
+          ...(options.replaceTemplateId ? { replaceTemplateId: options.replaceTemplateId } : {}),
         })
-        if (result.ok) await loadVoiceprints()
-        return result.ok
+        if (result.data && Array.isArray(result.data.profiles)) setVoiceprintProfiles(result.data.profiles)
+        return result
       }
 
       /**
@@ -4376,10 +4979,11 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('transcript')
       const microphones = useMicRecoveryUi()
       const noticeBoard = useNoticeBoard()
-      const book = useMeetingBook(t, tab, setTab, noticeBoard)
+      const voiceprints = useVoiceprintLibrary()
+      const book = useMeetingBook(t, tab, setTab, noticeBoard, voiceprints)
       const config = useSettings()
       const captions = book.viewing ? book.viewing.captions : state.captions || []
-      const speakers = useSpeakers(t, book.viewing, book.loadMeeting, noticeBoard, state)
+      const speakers = useSpeakers(t, book.viewing, book.loadMeeting, noticeBoard, state, voiceprints)
       const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting, noticeBoard)
       const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets, state, noticeBoard)
       const view = useTranscriptView(t, tab, state, book.viewing, captions, setTab)
@@ -4796,16 +5400,35 @@ window.__ModuleLoader__.load({
       }
       const pickedCount = Object.keys(book.selected).filter(id => book.selected[id]).length
       if (book.confirming && pickedCount > 0) {
-        entries.push({
-          key: 'confirmDeleteMeetings',
-          tone: 'confirm',
-          text: t('deleteConfirm', { n: pickedCount }),
-          actions: [
-            { label: t('confirm'), onClick: () => void book.deleteSelected() },
-            { label: t('cancel'), onClick: () => book.setConfirming(false) },
-          ],
-          signature: `confirm-delete:${pickedCount}`,
-        })
+        const pickedIds = Object.keys(book.selected).filter(id => book.selected[id])
+        const linked = relatedVoiceprintCount(voiceprints.voiceprintProfiles, pickedIds)
+        entries.push(
+          linked > 0
+            ? {
+                key: 'confirmDeleteMeetings',
+                tone: 'confirm',
+                text: t('deleteConfirmVoiceprints', { n: pickedCount, v: linked }),
+                actions: [
+                  { label: t('deleteMeetingsKeepVoiceprints'), onClick: () => void book.deleteSelected(false) },
+                  {
+                    label: t('deleteMeetingsAndVoiceprints', { v: linked }),
+                    onClick: () => void book.deleteSelected(true),
+                  },
+                  { label: t('cancel'), onClick: () => book.setConfirming(false) },
+                ],
+                signature: `confirm-delete:${pickedCount}:${linked}`,
+              }
+            : {
+                key: 'confirmDeleteMeetings',
+                tone: 'confirm',
+                text: t('deleteConfirm', { n: pickedCount }),
+                actions: [
+                  { label: t('confirm'), onClick: () => void book.deleteSelected(false) },
+                  { label: t('cancel'), onClick: () => book.setConfirming(false) },
+                ],
+                signature: `confirm-delete:${pickedCount}`,
+              },
+        )
       }
       if (speakers.confirmDiarizeDelete) {
         entries.push({
@@ -4856,6 +5479,7 @@ window.__ModuleLoader__.load({
         jobs,
         view,
         panel,
+        voiceprints,
       }
     }
 
@@ -4894,6 +5518,7 @@ window.__ModuleLoader__.load({
         jobs,
         view,
         panel,
+        voiceprints,
       } = session
       const listRef = React.useRef(null)
 
@@ -5125,6 +5750,7 @@ window.__ModuleLoader__.load({
               onMergeSpeaker: speakers.mergeSpeaker,
               onRememberVoice: speakers.rememberVoiceprint,
               voiceprintProfiles: speakers.voiceprintProfiles,
+              voiceprintLibrary: voiceprints,
               modelInstalled,
             })
           : null,

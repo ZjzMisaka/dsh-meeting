@@ -168,6 +168,45 @@ const detailFor = id =>
 const fetchCalls = []
 const fetchBodies = []
 let heldRecut = null
+const voiceprintFixture = [
+  {
+    id: 'profile-1',
+    name: 'Alice',
+    createdAt: 1,
+    updatedAt: 2,
+    templates: [
+      {
+        id: 'template-1',
+        source: 'mic',
+        seconds: 6,
+        createdAt: 1,
+        updatedAt: 2,
+        origins: [{ meetingId: originalId, at: 2, seconds: 6 }],
+        sample: { meetingId: originalId, source: 'mic', t0: 0, t1: 6, seconds: 6, at: 2 },
+        hasSample: true,
+      },
+    ],
+  },
+  {
+    id: 'profile-2',
+    name: 'Bob',
+    createdAt: 3,
+    updatedAt: 4,
+    templates: [
+      {
+        id: 'template-2',
+        source: 'mic',
+        seconds: 4,
+        createdAt: 3,
+        updatedAt: 4,
+        origins: [{ meetingId: originalId, at: 4, seconds: 4 }],
+        sample: null,
+        hasSample: false,
+      },
+    ],
+  },
+]
+let learnOverride = null
 const fakeFetch = async (url, options = {}) => {
   const path = String(url).replace(/^http:\/\/127\.0\.0\.1:\d+/, '')
   fetchCalls.push(`${options.method ?? 'GET'} ${path}`)
@@ -185,11 +224,27 @@ const fakeFetch = async (url, options = {}) => {
     return json(settingsPayload)
   }
   if (path === '/voiceprints') {
+    return json({ profiles: voiceprintFixture })
+  }
+  if (path === '/voiceprints/learn') {
+    if (learnOverride) {
+      const reply = learnOverride
+      learnOverride = null
+      return { ok: reply.status === 200, status: reply.status, json: async () => reply.body }
+    }
     return json({
-      profiles: [{ id: 'profile-1', name: 'Alice', templates: [{ source: 'mic', seconds: 6, updatedAt: 1 }] }],
+      ok: true,
+      action: 'added',
+      change: 'added',
+      profile: { id: 'profile-1', name: 'Alice' },
+      profiles: voiceprintFixture,
     })
   }
   if (path === '/meetings') return json({ meetings: meetingList })
+  if (path === '/meetings/delete') {
+    const body = JSON.parse(options.body || '{}')
+    return json({ deleted: body.ids ?? [], failed: [], voiceprintsRemoved: body.deleteVoiceprints === true ? 2 : 0 })
+  }
   if (path.startsWith('/meetings/')) {
     const detail = detailFor(decodeURIComponent(path.slice('/meetings/'.length)))
     return detail ? json(detail) : { ok: false, status: 404, json: async () => ({ error: 'no-such-meeting' }) }
@@ -585,7 +640,11 @@ try {
   const speakerSettingsText = textOf(tree)
   assert.ok(speakerSettingsText.includes('micExpectedSpeakers'), 'microphone expected count has its own setting')
   assert.ok(speakerSettingsText.includes('remoteExpectedSpeakers'), 'remote expected count has its own setting')
-  assert.ok(speakerSettingsText.includes('voiceprintMatchingLabel'), 'live voiceprint matching has its own switch')
+  assert.equal(
+    speakerSettingsText.includes('voiceprintMatchingLabel'),
+    false,
+    'the live matching switch lives with the voiceprint library, not the meeting-scoped speakers tab',
+  )
   assert.ok(speakerSettingsText.includes('voiceprintSaved'), 'a speaker with a saved template shows its badge')
   const rememberVoice = buttons(tree).find(item => item.props?.key === 'rememberVoice-mic:1')
   assert.ok(rememberVoice, 'a named speaker can be enrolled manually')
@@ -594,12 +653,117 @@ try {
   tree = render()
   await settle()
   tree = render()
-  assert.ok(textOf(tree).includes('voiceprintRemembered'), 'saving shows feedback inside the settings dialog')
+  assert.ok(textOf(tree).includes('voiceprintRememberAdded'), 'saving shows which template change happened')
+  const learnRequest = fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1)
+  assert.equal(
+    JSON.parse(learnRequest.body).profileId,
+    'profile-1',
+    'a unique same-name profile is the default enrollment target',
+  )
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /speakers/registry/remove').length,
+    0,
+    'enrollment is explicit and does not touch the name book',
+  )
   await new Promise(resolve => setTimeout(resolve, 4200))
   tree = render()
   await settle()
   tree = render()
-  assert.equal(textOf(tree).includes('voiceprintRemembered'), false, 'the inline feedback disappears after a while')
+  assert.equal(textOf(tree).includes('voiceprintRememberAdded'), false, 'the inline feedback disappears after a while')
+
+  // No same-name profile: the page asks which profile to use instead of
+  // silently creating one. "Create new" is an explicit request.
+  engineState.captions[2].speakerName = 'Carol'
+  tree = render()
+  await settle()
+  tree = render()
+  const rememberCarol = buttons(tree).find(item => item.props?.key === 'rememberVoice-mic:2')
+  assert.ok(rememberCarol, 'a second named speaker can be enrolled too')
+  rememberCarol.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('voiceprintChooseTitle'), 'an unknown name asks for the target profile')
+  click(tree, 'voiceprintChooseNew')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  const newProfileRequest = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1).body)
+  assert.equal(newProfileRequest.newProfile, true, 'creating a profile is an explicit flag')
+  assert.equal(newProfileRequest.name, 'Carol')
+  assert.equal('profileId' in newProfileRequest, false)
+  delete engineState.captions[2].speakerName
+
+  // Five templates on the track: the source answers 409 and the dialog offers
+  // each existing template (metadata and audition) plus a replace action.
+  learnOverride = {
+    status: 409,
+    body: { error: 'template-limit', profileId: 'profile-1', source: 'mic', profiles: voiceprintFixture },
+  }
+  tree = render()
+  await settle()
+  tree = render()
+  buttons(tree)
+    .find(item => item.props?.key === 'rememberVoice-mic:1')
+    .props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  const limitText = textOf(tree)
+  assert.ok(limitText.includes('voiceprintTemplateLimit'), 'a full source explains the limit')
+  assert.ok(limitText.includes('voiceprintReplace'), 'each candidate has a replace action')
+  assert.ok(limitText.includes('voiceprintPlaySample'), 'candidate templates can still be auditioned')
+  const replaceButton = buttons(tree).find(item => item.props?.key === 'replaceTemplate')
+  assert.ok(replaceButton, 'a replacement candidate is rendered')
+  replaceButton.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  const replacementRequest = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1).body)
+  assert.equal(replacementRequest.profileId, 'profile-1')
+  assert.equal(replacementRequest.replaceTemplateId, 'template-1')
+  assert.ok(textOf(tree).includes('voiceprintRememberAdded'), 'the replacement reports success')
+
+  // The global voiceprint library has its own tab: templates with provenance,
+  // audition and management actions. The live matching switch sits beside it.
+  click(tree, 'tabVoiceprints')
+  tree = render()
+  await settle()
+  tree = render()
+  const voiceprintSettingsText = textOf(tree)
+  assert.ok(voiceprintSettingsText.includes('voiceprintMatchingLabel'), 'live voiceprint matching has its own switch')
+  assert.ok(voiceprintSettingsText.includes('voiceprintTabHint'), 'the tab explains local storage and deletion')
+  assert.ok(voiceprintSettingsText.includes('voiceprintProfileMeta'), 'the profile summary is shown')
+  assert.ok(
+    voiceprintSettingsText.includes('voiceprintTemplateMeta'),
+    'each template shows source, speech seconds and time',
+  )
+  assert.ok(
+    voiceprintSettingsText.includes('voiceprintTemplateOrigins'),
+    'each template shows the meetings it came from',
+  )
+  assert.ok(voiceprintSettingsText.includes('voiceprintPlaySample'), 'a template with a stored clip offers audition')
+  assert.ok(voiceprintSettingsText.includes('voiceprintNoSample'), 'an old template without a clip says so')
+  assert.ok(
+    buttons(tree).some(item => item.props?.key === 'rename-profile-1'),
+    'a profile can be renamed',
+  )
+  assert.ok(
+    buttons(tree).some(item => item.props?.key === 'delete-template-template-1'),
+    'a single template can be deleted',
+  )
+  assert.ok(
+    buttons(tree).some(item => item.props?.key === 'delete-profile-profile-1'),
+    'a whole profile can be deleted',
+  )
+  assert.ok(
+    buttons(tree).some(item => item.props?.key === 'clearVoiceprints'),
+    'all voiceprints can be cleared',
+  )
   let voiceprintToggle = null
   walk(tree, node => {
     if (node.type !== 'label' || !textOf(node).includes('voiceprintMatchingLabel')) return
@@ -614,6 +778,90 @@ try {
   await settle()
   tree = render()
   assert.equal(settingsPayload.voiceprintMatching, true, 'enabling live voiceprint matching posts its setting')
+
+  // Management requests: rename, delete one template, merge two profiles, clear.
+  buttons(tree)
+    .find(item => item.props?.key === 'rename-profile-1')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  let profileNameInput = null
+  walk(tree, node => {
+    if (node.type === 'input' && node.props?.value === 'Alice') profileNameInput = node
+  })
+  assert.ok(profileNameInput, 'rename opens an input with the current name')
+  profileNameInput.props.onChange({ target: { value: 'Alice Renamed' } })
+  tree = render()
+  await settle()
+  tree = render()
+  click(tree, 'voiceprintSave')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(
+    JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/rename').at(-1).body).name,
+    'Alice Renamed',
+  )
+
+  buttons(tree)
+    .find(item => item.props?.key === 'delete-template-template-1')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('voiceprintConfirmDeleteTemplate'), 'deleting one template asks first')
+  buttons(tree)
+    .find(item => item.props?.key === 'confirm-delete-template-template-1')
+    .props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.deepEqual(JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/remove-template').at(-1).body), {
+    profileId: 'profile-1',
+    templateId: 'template-1',
+  })
+
+  buttons(tree)
+    .find(item => item.props?.key === 'merge-profile-1')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('voiceprintMergeHint'), 'merge explains what will happen')
+  buttons(tree)
+    .find(item => item.props?.key === 'confirmMerge')
+    .props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.deepEqual(JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/merge').at(-1).body), {
+    fromId: 'profile-1',
+    intoId: 'profile-2',
+    name: 'Bob',
+  })
+
+  buttons(tree)
+    .find(item => item.props?.key === 'clearVoiceprints')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(textOf(tree).includes('voiceprintConfirmClear'), 'clearing everything asks first')
+  buttons(tree)
+    .find(item => item.props?.key === 'confirmClearVoiceprints')
+    .props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(
+    fetchBodies.some(item => item.path === '/voiceprints/clear'),
+    'the clear action posts to the engine',
+  )
 
   // Matching saved voiceprints is a separate button, disabled until speaker
   // separation has produced speaker labels; diarization itself posts directly.
@@ -806,6 +1054,67 @@ try {
   tree = render()
   assert.ok(textOf(tree).includes('recutAiMissed'), 'partially carried AI corrections are reported')
   heldRecut = null
+
+  // Deleting a meeting asks what to do with voiceprints that cite it. Keeping
+  // them is its own action; removing them requires choosing the second action.
+  click(tree, 'history')
+  tree = render()
+  await settle()
+  tree = render()
+  let meetingBoxes = meetingCheckboxes(tree)
+  assert.equal(meetingBoxes.length, 1, 'the history list still offers its meeting checkbox')
+  meetingBoxes[0].props.onChange({ target: { checked: true } })
+  tree = render()
+  await settle()
+  tree = render()
+  buttons(tree)
+    .find(item => item.props?.key === 'deleteSelected')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(
+    textOf(tree).includes('deleteConfirmVoiceprints'),
+    'the delete confirmation mentions voiceprints that cite the selected meetings',
+  )
+  const keepVoiceprints = buttons(tree).find(item => textOf(item).trim() === 'deleteMeetingsKeepVoiceprints')
+  assert.ok(keepVoiceprints, 'one action keeps the voiceprints')
+  assert.ok(
+    buttons(tree).some(item => textOf(item).trim() === 'deleteMeetingsAndVoiceprints'),
+    'another action offers to delete the related voiceprints too',
+  )
+  keepVoiceprints.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  const keptBody = JSON.parse(fetchBodies.filter(item => item.path === '/meetings/delete').at(-1).body)
+  assert.deepEqual(keptBody, { ids: [originalId] }, 'keeping voiceprints sends only the meeting ids')
+
+  meetingBoxes = meetingCheckboxes(tree)
+  meetingBoxes[0].props.onChange({ target: { checked: true } })
+  tree = render()
+  await settle()
+  tree = render()
+  buttons(tree)
+    .find(item => item.props?.key === 'deleteSelected')
+    .props.onClick()
+  tree = render()
+  await settle()
+  tree = render()
+  buttons(tree)
+    .find(item => textOf(item).trim() === 'deleteMeetingsAndVoiceprints')
+    .props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  const removedBody = JSON.parse(fetchBodies.filter(item => item.path === '/meetings/delete').at(-1).body)
+  assert.deepEqual(
+    removedBody,
+    { ids: [originalId], deleteVoiceprints: true },
+    'deleting linked voiceprints is explicit',
+  )
 
   console.log('client render: all assertions passed')
 } catch (error) {
