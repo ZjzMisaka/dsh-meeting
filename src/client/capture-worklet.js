@@ -14,6 +14,10 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.remoteOffset = 0
     this.remoteCount = 0
     this.mixing = false
+    // The page stamps each microphone attachment with a new epoch. Frames keep
+    // flowing while no input is connected so an outage becomes real silence on
+    // the shared timeline and the main thread can tell a new source is audible.
+    this.epoch = 0
     // Frames here are at the AudioContext rate, not always 16 kHz.
     // Keep the documented one-second cap and ~50 ms prebuffer at
     // whatever rate the graph actually runs at.
@@ -23,6 +27,11 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.port.onmessage = event => {
       const incoming = event.data
       if (!incoming) return
+      if (incoming.type === 'micEpoch') {
+        const epoch = Number(incoming.epoch)
+        if (Number.isFinite(epoch)) this.epoch = epoch
+        return
+      }
       let float
       if (incoming.pcmFloat) {
         float = incoming.pcmFloat instanceof Float32Array
@@ -84,15 +93,16 @@ class CaptureProcessor extends AudioWorkletProcessor {
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0]
-    if (!channel || channel.length === 0) return true
-    const mic = new Float32Array(channel.length)
-    mic.set(channel)
-    const remote = new Float32Array(channel.length)
+    const micInput = Boolean(channel && channel.length > 0)
+    const frames = micInput ? channel.length : 128
+    const mic = new Float32Array(frames)
+    if (micInput) mic.set(channel)
+    const remote = new Float32Array(frames)
     if (!this.mixing && this.remoteCount - this.remoteOffset >= this.prebuffer) this.mixing = true
     if (this.mixing) {
       for (let i = 0; i < remote.length; i++) remote[i] = this.takeRemote()
     }
-    this.port.postMessage({ mic, remote }, [mic.buffer, remote.buffer])
+    this.port.postMessage({ mic, remote, epoch: this.epoch, micInput }, [mic.buffer, remote.buffer])
     return true
   }
 }

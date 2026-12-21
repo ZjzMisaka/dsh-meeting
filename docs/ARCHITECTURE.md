@@ -93,6 +93,7 @@ Every timer, socket and child process is registered through `ctx.effect`. The di
 - `format.js`, `speakers.js`: display and speaker-key helpers;
 - `api.js`: the browser HTTP boundary, injectable for tests;
 - `notice-policy.js`: notice lifetime/signature rules;
+- `mic-recovery.js`: microphone-loss recovery decisions and explicit-choice precedence;
 - `resampler.js`, `capture-worklet.js`: audio resampling and the worklet source;
 - `text-view.js`: transcript highlights, translation lines, minutes markdown and skip-reason rendering with injected React/theme dependencies;
 - `initial-settings.js`: the subset shown before `/settings` answers, derived from shared defaults.

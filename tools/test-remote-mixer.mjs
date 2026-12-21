@@ -126,4 +126,43 @@ if (Math.abs(loud.mic[0] - 0.9) > 1e-6) throw new Error('microphone was limited'
 if (loud.remote[0] < 0.9998) throw new Error('remote was attenuated or limited: ' + loud.remote[0])
 console.log('unmixed, unlimited full-range channels ok')
 
+// 6. A dropped microphone still advances the graph: the worklet emits a full
+//    silent render quantum and keeps consuming the remote track on that clock.
+outputs = []
+processor = new Registered()
+processor.port.onmessage({ data: { pcmFloat: new Float32Array(800).fill(0.3) } })
+processor.process([[micFrame(0.5)]])
+processor.process([])
+const absent = outputs.at(-1)
+if (absent.mic.length !== 128 || absent.mic.some(value => value !== 0))
+  throw new Error('a missing microphone must produce one quantum of silence')
+if (absent.micInput !== false) throw new Error('a synthetic frame must not claim to come from a live input')
+processor.process([[]])
+if (outputs.at(-1).mic.length !== 128 || outputs.at(-1).micInput !== false)
+  throw new Error('an empty channel list must still produce silence')
+processor.port.onmessage({ data: { pcmFloat: new Float32Array(800).fill(0.3) } })
+let remoteWhileAbsent = 0
+for (let i = 0; i < 10; i++) {
+  processor.process([])
+  if (outputs.at(-1).remote.some(value => Math.abs(value - 0.3) < 1e-6)) remoteWhileAbsent++
+}
+if (remoteWhileAbsent === 0) throw new Error('remote audio stopped while the microphone was absent')
+console.log('missing microphone emits silence and keeps the shared remote clock ok')
+
+// 7. The capture page changes epoch atomically with a new source. Audio already
+//    posted under the previous epoch stays distinguishable from the new input.
+outputs = []
+processor = new Registered()
+processor.process([[micFrame(0.25)]])
+if (outputs.at(-1).epoch !== 0 || outputs.at(-1).micInput !== true)
+  throw new Error('the initial input was not tagged with epoch 0')
+processor.port.onmessage({ data: { type: 'micEpoch', epoch: 4 } })
+processor.process([])
+if (outputs.at(-1).epoch !== 4 || outputs.at(-1).micInput !== false)
+  throw new Error('silence after switching epochs was tagged incorrectly')
+processor.process([[micFrame(0.75)]])
+if (outputs.at(-1).epoch !== 4 || outputs.at(-1).micInput !== true || outputs.at(-1).mic[0] !== 0.75)
+  throw new Error('the new microphone source was not distinguishable from the outage')
+console.log('microphone attachment epochs tag real input frames ok')
+
 console.log('remote tracks: all checks passed')

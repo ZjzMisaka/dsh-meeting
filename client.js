@@ -442,6 +442,24 @@
       startBlocked: '后台任务进行中，完成后再开始',
       startFailed: '无法开始会议：{reason}',
       deleteFailed: '删除失败：{reason}',
+      micRecoveryTitle: '麦克风已断开',
+      micRecoveryReconnectingTitle: '正在重新连接麦克风',
+      micRecoveryFailedTitle: '麦克风连接失败',
+      micRecoveryBody: '会议录音仍在继续，断连期间麦克风轨为静音。原麦克风「{device}」重新连上后会自动接回。',
+      micRecoveryBodyUnknown: '会议录音仍在继续，断连期间麦克风轨为静音。请选择要使用的麦克风。',
+      micRecoveringAuto: '正在重新连接原麦克风「{device}」…',
+      micRecoveringManual: '正在切换到「{device}」…',
+      micRecoveryFailedAuto: '无法重新打开原麦克风「{device}」（{reason}），会自动重试。也可选择其他麦克风。',
+      micRecoveryFailedManual: '无法打开「{device}」（{reason}）。录音仍在继续，期间为静音。',
+      micRecoveryChoose: '选择要使用的麦克风（仅本场会议）',
+      micRecoveryNoDevices: '没有发现可用的麦克风。插入后会出现在这里。',
+      micRecoveryRetry: '重试「{device}」',
+      micRecoveryCollapse: '收起提示',
+      micRecoveryCompactWaiting:
+        '麦克风已断开，录音继续，期间静音。正在等待原麦克风「{device}」返回，重新连上后会自动接回。',
+      micRecoveryCompactConnecting: '正在重新连接麦克风「{device}」…',
+      micRecoveryShow: '选择麦克风',
+      micRecoveryUnnamed: '未命名的麦克风',
       dismissNotice: '关闭通知',
     },
     en: {
@@ -734,6 +752,28 @@
       startBlocked: 'a background job is running; wait for it to finish',
       startFailed: 'could not start the meeting: {reason}',
       deleteFailed: 'could not delete: {reason}',
+      micRecoveryTitle: 'Microphone disconnected',
+      micRecoveryReconnectingTitle: 'Reconnecting microphone',
+      micRecoveryFailedTitle: 'Microphone connection failed',
+      micRecoveryBody:
+        'Recording continues, but the microphone track is silent while disconnected. The original microphone “{device}” reconnects automatically when it returns.',
+      micRecoveryBodyUnknown:
+        'Recording continues, but the microphone track is silent while disconnected. Choose the microphone to use.',
+      micRecoveringAuto: 'Reconnecting original microphone “{device}”…',
+      micRecoveringManual: 'Switching to “{device}”…',
+      micRecoveryFailedAuto:
+        'Could not reopen the original microphone “{device}” ({reason}). Retrying automatically; you can also choose another microphone.',
+      micRecoveryFailedManual:
+        'Could not open “{device}” ({reason}). Recording continues and the microphone track stays silent.',
+      micRecoveryChoose: 'Choose the microphone to use (this meeting only)',
+      micRecoveryNoDevices: 'No microphones are available. A connected microphone appears here.',
+      micRecoveryRetry: 'Retry “{device}”',
+      micRecoveryCollapse: 'Collapse notice',
+      micRecoveryCompactWaiting:
+        'Microphone disconnected. Recording continues in silence while waiting for the original microphone “{device}” to return.',
+      micRecoveryCompactConnecting: 'Reconnecting microphone “{device}”…',
+      micRecoveryShow: 'Choose microphone',
+      micRecoveryUnnamed: 'Unnamed microphone',
       dismissNotice: 'Dismiss notification',
     },
     ja: {
@@ -1023,6 +1063,27 @@
       startBlocked: 'バックグラウンドタスクの完了後に開始できます',
       startFailed: '会議を開始できません：{reason}',
       deleteFailed: '削除できません：{reason}',
+      micRecoveryTitle: 'マイクが切断されました',
+      micRecoveryReconnectingTitle: 'マイクを再接続中',
+      micRecoveryFailedTitle: 'マイクに接続できません',
+      micRecoveryBody:
+        '会議の録音は続行中で、切断中のマイクトラックは無音です。元のマイク「{device}」が戻ると自動的に再接続します。',
+      micRecoveryBodyUnknown:
+        '会議の録音は続行中で、切断中のマイクトラックは無音です。使用するマイクを選択してください。',
+      micRecoveringAuto: '元のマイク「{device}」に再接続中…',
+      micRecoveringManual: '「{device}」に切り替え中…',
+      micRecoveryFailedAuto:
+        '元のマイク「{device}」を開き直せません（{reason}）。自動的に再試行します。別のマイクも選択できます。',
+      micRecoveryFailedManual: '「{device}」を開けません（{reason}）。録音は続行中で、その間は無音です。',
+      micRecoveryChoose: '使用するマイクを選択（この会議のみ）',
+      micRecoveryNoDevices: '利用できるマイクがありません。接続するとここに表示されます。',
+      micRecoveryRetry: '「{device}」を再試行',
+      micRecoveryCollapse: '通知を折りたたむ',
+      micRecoveryCompactWaiting:
+        'マイクが切断されました。録音は続行中で無音です。元のマイク「{device}」が戻ると自動的に再接続します。',
+      micRecoveryCompactConnecting: 'マイク「{device}」に再接続中…',
+      micRecoveryShow: 'マイクを選択',
+      micRecoveryUnnamed: '名前のないマイク',
       dismissNotice: '通知を閉じる',
     },
   }
@@ -1319,6 +1380,10 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.remoteOffset = 0
     this.remoteCount = 0
     this.mixing = false
+    // The page stamps each microphone attachment with a new epoch. Frames keep
+    // flowing while no input is connected so an outage becomes real silence on
+    // the shared timeline and the main thread can tell a new source is audible.
+    this.epoch = 0
     // Frames here are at the AudioContext rate, not always 16 kHz.
     // Keep the documented one-second cap and ~50 ms prebuffer at
     // whatever rate the graph actually runs at.
@@ -1328,6 +1393,11 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.port.onmessage = event => {
       const incoming = event.data
       if (!incoming) return
+      if (incoming.type === 'micEpoch') {
+        const epoch = Number(incoming.epoch)
+        if (Number.isFinite(epoch)) this.epoch = epoch
+        return
+      }
       let float
       if (incoming.pcmFloat) {
         float = incoming.pcmFloat instanceof Float32Array
@@ -1389,20 +1459,152 @@ class CaptureProcessor extends AudioWorkletProcessor {
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0]
-    if (!channel || channel.length === 0) return true
-    const mic = new Float32Array(channel.length)
-    mic.set(channel)
-    const remote = new Float32Array(channel.length)
+    const micInput = Boolean(channel && channel.length > 0)
+    const frames = micInput ? channel.length : 128
+    const mic = new Float32Array(frames)
+    if (micInput) mic.set(channel)
+    const remote = new Float32Array(frames)
     if (!this.mixing && this.remoteCount - this.remoteOffset >= this.prebuffer) this.mixing = true
     if (this.mixing) {
       for (let i = 0; i < remote.length; i++) remote[i] = this.takeRemote()
     }
-    this.port.postMessage({ mic, remote }, [mic.buffer, remote.buffer])
+    this.port.postMessage({ mic, remote, epoch: this.epoch, micInput }, [mic.buffer, remote.buffer])
     return true
   }
 }
 registerProcessor('dsh-meeting-capture', CaptureProcessor)
 `
+
+  // src/client/mic-recovery.js
+  var MIC_RECOVERY_IDLE = Object.freeze({
+    phase: 'idle',
+    device: null,
+    pending: null,
+    choice: null,
+    mode: null,
+    error: null,
+    attempt: 0,
+    promptOpen: false,
+  })
+  var SYNTHETIC_MIC_IDS = /* @__PURE__ */ new Set(['default', 'communications'])
+  function isPhysicalMicDeviceId(deviceId) {
+    return typeof deviceId === 'string' && deviceId.length > 0 && !SYNTHETIC_MIC_IDS.has(deviceId.toLowerCase())
+  }
+  function normalizeMicLabel(label) {
+    return String(label || '')
+      .trim()
+      .replace(/^(?:default|communications)\s*[-–—:]\s*/i, '')
+      .trim()
+  }
+  function findPhysicalMicrophone(inputs, current) {
+    const list = Array.isArray(inputs) ? inputs : []
+    const physical = list.filter(item => item && item.kind === 'audioinput' && isPhysicalMicDeviceId(item.deviceId))
+    if (physical.length === 0) return null
+    const identity = current || {}
+    const byGroup = groupId => {
+      if (!groupId) return null
+      const matches = physical.filter(item => item.groupId === groupId)
+      return matches.length > 0 ? matches[0] : null
+    }
+    const directGroup = byGroup(identity.groupId)
+    if (directGroup) return directGroup
+    const defaultEntry = list.find(item => item && item.kind === 'audioinput' && item.deviceId === 'default')
+    const defaultGroup = defaultEntry ? byGroup(defaultEntry.groupId) : null
+    if (defaultGroup) return defaultGroup
+    const labels = new Set([identity.label, defaultEntry && defaultEntry.label].map(normalizeMicLabel).filter(Boolean))
+    for (const label of labels) {
+      const matches = physical.filter(item => normalizeMicLabel(item.label) === label)
+      if (matches.length === 1) return matches[0]
+    }
+    return null
+  }
+  function normalizeDevice(device) {
+    return {
+      deviceId: device && typeof device.deviceId === 'string' ? device.deviceId : '',
+      label: device && typeof device.label === 'string' ? device.label : '',
+    }
+  }
+  function isMicRecoveryActive(state) {
+    return state.phase === 'waiting' || state.phase === 'connecting'
+  }
+  function capturingMic(device) {
+    return { ...MIC_RECOVERY_IDLE, phase: 'capturing', device: normalizeDevice(device) }
+  }
+  function micRecoveryReducer(state, action) {
+    switch (action.type) {
+      case 'start':
+        return capturingMic(action.device)
+      case 'stop':
+        return state.phase === 'idle' ? state : MIC_RECOVERY_IDLE
+      case 'lost':
+        if (state.phase !== 'capturing') return state
+        return {
+          ...state,
+          phase: 'waiting',
+          pending: null,
+          choice: null,
+          mode: null,
+          error: null,
+          promptOpen: true,
+        }
+      case 'dismissPrompt':
+        if (!isMicRecoveryActive(state) || !state.promptOpen) return state
+        return { ...state, promptOpen: false }
+      case 'openPrompt':
+        if (!isMicRecoveryActive(state) || state.promptOpen) return state
+        return { ...state, promptOpen: true }
+      case 'requestAuto':
+        if (state.phase !== 'waiting' || state.choice || !isPhysicalMicDeviceId(state.device.deviceId)) return state
+        return {
+          ...state,
+          phase: 'connecting',
+          pending: state.device,
+          mode: 'auto',
+          error: null,
+          attempt: state.attempt + 1,
+        }
+      case 'requestManual': {
+        if (!isMicRecoveryActive(state)) return state
+        const next = normalizeDevice(action.device)
+        if (!isPhysicalMicDeviceId(next.deviceId)) return state
+        return {
+          ...state,
+          phase: 'connecting',
+          pending: next,
+          choice: next,
+          mode: 'manual',
+          error: null,
+          attempt: state.attempt + 1,
+          promptOpen: true,
+        }
+      }
+      case 'attemptFailed':
+        if (state.phase !== 'connecting' || action.attempt !== state.attempt) return state
+        return {
+          ...state,
+          phase: 'waiting',
+          pending: null,
+          error: typeof action.error === 'string' && action.error ? action.error : 'Error',
+        }
+      case 'attemptSucceeded':
+        if (state.phase !== 'connecting' || action.attempt !== state.attempt) return state
+        return {
+          ...state,
+          phase: 'capturing',
+          device: normalizeDevice(action.device ?? state.pending),
+          pending: null,
+          choice: null,
+          mode: null,
+          error: null,
+          promptOpen: false,
+        }
+      default:
+        return state
+    }
+  }
+  function micErrorName(error) {
+    return error && typeof error.name === 'string' && error.name ? error.name : 'Error'
+  }
 
   // src/client/notice-policy.js
   var NOTICE_TTL = {
@@ -1842,20 +2044,57 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
         },
       })
-      const openMicrophone = async (mode, deviceId) => {
+      const openMicrophone = async (mode, deviceId, allowFallback = true) => {
         try {
           return await navigator.mediaDevices.getUserMedia(micConstraints(mode, deviceId))
         } catch (error) {
           const gone = error && (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
-          if (!deviceId || !gone) throw error
+          if (!allowFallback || !deviceId || !gone) throw error
           console.warn('[dsh-meeting] the saved microphone is unavailable, using the system default')
           return navigator.mediaDevices.getUserMedia(micConstraints(mode, ''))
         }
+      }
+      const micRecovery = {
+        state: MIC_RECOVERY_IDLE,
+        listeners: /* @__PURE__ */ new Set(),
+        controller: null,
+        dispatch(action) {
+          const next = micRecoveryReducer(micRecovery.state, action)
+          if (next === micRecovery.state) return next
+          micRecovery.state = next
+          for (const listener of micRecovery.listeners) {
+            try {
+              listener(next)
+            } catch {}
+          }
+          return next
+        },
+        subscribe(listener) {
+          micRecovery.listeners.add(listener)
+          listener(micRecovery.state)
+          return () => micRecovery.listeners.delete(listener)
+        },
+        choose(device) {
+          const controller = micRecovery.controller
+          return controller ? controller.choose(device) : Promise.resolve(false)
+        },
+        dismissPrompt() {
+          micRecovery.dispatch({ type: 'dismissPrompt' })
+        },
+        openPrompt() {
+          micRecovery.dispatch({ type: 'openPrompt' })
+        },
       }
       function useMicrophone(recording) {
         React.useEffect(() => {
           if (!recording) return void 0
           let stream = null
+          let activeTrack = null
+          let source = null
+          let pendingAttach = null
+          let micEpoch = 0
+          let acceptingFrames = false
+          let micMode = 'clean'
           let audio = null
           let node = null
           let gain = null
@@ -1886,8 +2125,16 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             engineStore.state.remoteMeeting === true && remoteReady ? engineStore.state.remoteAudioPort : null
           let remoteSocket = null
           let remoteTimer = null
+          let probeTimer = null
+          let deviceCheckTimer = null
+          let autoFailures = 0
           const MAX_QUEUED = 16e3 * 20
           const FLUSH_SAMPLES = 640
+          const MIC_CONFIRM_TIMEOUT_MS = 2e3
+          const DEVICE_DEBOUNCE_MS = 250
+          const AUTO_POLL_MS = 1500
+          const AUTO_RETRY_BASE_MS = 500
+          const AUTO_RETRY_MAX_MS = 8e3
           const maxQueuedValues = () => MAX_QUEUED * channels
           const flushValues = () => FLUSH_SAMPLES * channels
           const flush = () => {
@@ -1948,6 +2195,273 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             flush()
             if (lost) reportDrop()
           }
+          const stopStream = value => {
+            try {
+              if (value) value.getTracks().forEach(track => track.stop())
+            } catch {}
+          }
+          const clearProbeTimer = () => {
+            if (probeTimer) clearTimeout(probeTimer)
+            probeTimer = null
+          }
+          const readMicIdentity = track => {
+            let settings = {}
+            try {
+              settings = track.getSettings() || {}
+            } catch {}
+            return {
+              deviceId: typeof settings.deviceId === 'string' ? settings.deviceId : '',
+              groupId: typeof settings.groupId === 'string' ? settings.groupId : '',
+              label: track.label || '',
+            }
+          }
+          const pinDefaultMicrophone = async (mode, inputStream, inputTrack, identity) => {
+            if (isPhysicalMicDeviceId(identity.deviceId)) {
+              return { stream: inputStream, track: inputTrack, deviceId: identity.deviceId, label: identity.label }
+            }
+            let inputs = []
+            try {
+              inputs = await navigator.mediaDevices.enumerateDevices()
+            } catch {}
+            if (disposed) {
+              return { stream: inputStream, track: inputTrack, deviceId: '', label: identity.label }
+            }
+            const candidate = findPhysicalMicrophone(inputs, { groupId: identity.groupId, label: identity.label })
+            if (!candidate) {
+              console.warn(
+                '[dsh-meeting] could not identify the physical microphone behind the system default; automatic recovery is disabled for this meeting',
+              )
+              return { stream: inputStream, track: inputTrack, deviceId: '', label: identity.label }
+            }
+            let pinnedStream = null
+            try {
+              pinnedStream = await openMicrophone(mode, candidate.deviceId, false)
+              if (disposed) {
+                stopStream(pinnedStream)
+                return { stream: inputStream, track: inputTrack, deviceId: '', label: identity.label }
+              }
+              const pinnedTrack = pinnedStream.getAudioTracks()[0]
+              if (!pinnedTrack || pinnedTrack.readyState !== 'live') {
+                const error = new Error('the pinned microphone track is not live')
+                error.name = 'NotReadableError'
+                throw error
+              }
+              const pinnedIdentity = readMicIdentity(pinnedTrack)
+              if (
+                (pinnedIdentity.deviceId && !isPhysicalMicDeviceId(pinnedIdentity.deviceId)) ||
+                (pinnedIdentity.deviceId && pinnedIdentity.deviceId !== candidate.deviceId)
+              ) {
+                const error = new Error('the microphone could not be pinned to physical hardware')
+                error.name = 'DeviceMismatch'
+                throw error
+              }
+              stopStream(inputStream)
+              return {
+                stream: pinnedStream,
+                track: pinnedTrack,
+                deviceId: isPhysicalMicDeviceId(pinnedIdentity.deviceId) ? pinnedIdentity.deviceId : candidate.deviceId,
+                label: pinnedTrack.label || candidate.label || identity.label,
+              }
+            } catch (error) {
+              if (pinnedStream) stopStream(pinnedStream)
+              if (!disposed) {
+                console.warn(
+                  '[dsh-meeting] could not pin the system-default microphone; automatic recovery is disabled for this meeting:',
+                  error,
+                )
+              }
+              return { stream: inputStream, track: inputTrack, deviceId: '', label: identity.label }
+            }
+          }
+          const cancelPendingAttach = () => {
+            const pending = pendingAttach
+            if (!pending) return
+            pendingAttach = null
+            clearTimeout(pending.timer)
+            try {
+              pending.source.disconnect()
+            } catch {}
+            stopStream(pending.stream)
+            const error = new Error('microphone attachment superseded')
+            error.name = 'AbortError'
+            pending.reject(error)
+          }
+          const installMicrophone = (nextStream, attempt) => {
+            if (!tracked) {
+              const nextSource2 = audio.createMediaStreamSource(nextStream)
+              nextSource2.connect(node)
+              acceptingFrames = true
+              return Promise.resolve(nextSource2)
+            }
+            const epoch = ++micEpoch
+            const nextSource = audio.createMediaStreamSource(nextStream)
+            return new Promise((resolve, reject) => {
+              const pending = {
+                attempt,
+                source: nextSource,
+                stream: nextStream,
+                epoch,
+                resolve,
+                reject,
+                timer: null,
+              }
+              pending.timer = setTimeout(() => {
+                if (pendingAttach !== pending) return
+                pendingAttach = null
+                try {
+                  nextSource.disconnect()
+                } catch {}
+                const error = new Error('the microphone produced no input frames')
+                error.name = 'MicInputTimeout'
+                reject(error)
+              }, MIC_CONFIRM_TIMEOUT_MS)
+              pendingAttach = pending
+              node.port.postMessage({ type: 'micEpoch', epoch })
+              nextSource.connect(node)
+            })
+          }
+          const scheduleProbe = delay => {
+            clearProbeTimer()
+            if (disposed) return
+            probeTimer = setTimeout(() => {
+              probeTimer = null
+              void probeRecovery()
+            }, delay)
+          }
+          const scheduleAutoRetry = () => {
+            const state = micRecovery.state
+            if (disposed || state.phase !== 'waiting' || state.choice) return
+            const delay = Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_BASE_MS * 2 ** Math.min(autoFailures, 5))
+            autoFailures += 1
+            scheduleProbe(delay)
+          }
+          const handleTrackEnded = lostTrack => {
+            if (disposed || !lostTrack || lostTrack !== activeTrack) return
+            if (source) {
+              try {
+                source.disconnect()
+              } catch {}
+            }
+            source = null
+            activeTrack = null
+            stopStream(stream)
+            stream = null
+            micLabel = ''
+            micRecovery.dispatch({ type: 'lost' })
+            if (micRecovery.state.phase === 'waiting') {
+              autoFailures = 0
+              scheduleProbe(0)
+            }
+          }
+          const attemptMicrophone = async (target, mode) => {
+            const before = micRecovery.state
+            const action = mode === 'manual' ? { type: 'requestManual', device: target } : { type: 'requestAuto' }
+            const next = micRecovery.dispatch(action)
+            if (next === before || next.phase !== 'connecting') return false
+            cancelPendingAttach()
+            clearProbeTimer()
+            const attempt = next.attempt
+            let nextStream = null
+            let nextSource = null
+            let installed = false
+            try {
+              nextStream = await openMicrophone(micMode, target.deviceId, false)
+              if (disposed || micRecovery.state.phase !== 'connecting' || micRecovery.state.attempt !== attempt) {
+                stopStream(nextStream)
+                return false
+              }
+              const nextTrack = nextStream.getAudioTracks()[0]
+              if (!nextTrack || nextTrack.readyState !== 'live') {
+                const error = new Error('the reopened microphone track is not live')
+                error.name = 'NotReadableError'
+                throw error
+              }
+              const reportedId = readMicIdentity(nextTrack).deviceId
+              if (
+                reportedId &&
+                (!isPhysicalMicDeviceId(reportedId) || (target.deviceId && reportedId !== target.deviceId))
+              ) {
+                const error = new Error('the reopened microphone is a different device')
+                error.name = 'DeviceMismatch'
+                throw error
+              }
+              const resolved = {
+                deviceId: reportedId || target.deviceId,
+                label: nextTrack.label || target.label || '',
+              }
+              nextSource = await installMicrophone(nextStream, attempt)
+              if (disposed || micRecovery.state.phase !== 'connecting' || micRecovery.state.attempt !== attempt) {
+                try {
+                  nextSource.disconnect()
+                } catch {}
+                stopStream(nextStream)
+                return false
+              }
+              installed = true
+              stream = nextStream
+              activeTrack = nextTrack
+              source = nextSource
+              micLabel = resolved.label
+              nextTrack.addEventListener('ended', () => handleTrackEnded(nextTrack))
+              micRecovery.dispatch({ type: 'attemptSucceeded', attempt, device: resolved })
+              autoFailures = 0
+              if (nextTrack.readyState === 'ended') handleTrackEnded(nextTrack)
+              return true
+            } catch (error) {
+              if (!installed) {
+                if (nextSource) {
+                  try {
+                    nextSource.disconnect()
+                  } catch {}
+                }
+                if (nextStream) stopStream(nextStream)
+              }
+              if (disposed) return false
+              if (micRecovery.state.phase === 'connecting' && micRecovery.state.attempt === attempt) {
+                console.warn('[dsh-meeting] microphone recovery failed:', error)
+                micRecovery.dispatch({ type: 'attemptFailed', attempt, error: micErrorName(error) })
+                if (mode === 'auto') scheduleAutoRetry()
+              }
+              return false
+            }
+          }
+          const probeRecovery = async () => {
+            if (disposed) return
+            const state = micRecovery.state
+            if (
+              state.phase !== 'waiting' ||
+              state.choice ||
+              !state.device ||
+              !isPhysicalMicDeviceId(state.device.deviceId)
+            )
+              return
+            clearProbeTimer()
+            let inputs = []
+            try {
+              inputs = await navigator.mediaDevices.enumerateDevices()
+            } catch {}
+            if (disposed) return
+            const current = micRecovery.state
+            if (current.phase !== 'waiting' || current.choice) return
+            if (!current.device || current.device.deviceId !== state.device.deviceId) return
+            const present = inputs.some(item => item.kind === 'audioinput' && item.deviceId === state.device.deviceId)
+            if (!present) {
+              scheduleProbe(AUTO_POLL_MS)
+              return
+            }
+            await attemptMicrophone(state.device, 'auto')
+          }
+          const onDeviceChange = () => {
+            if (disposed) return
+            if (activeTrack && activeTrack.readyState === 'ended') handleTrackEnded(activeTrack)
+            const state = micRecovery.state
+            if (state.phase !== 'waiting' || state.choice) return
+            if (deviceCheckTimer) clearTimeout(deviceCheckTimer)
+            deviceCheckTimer = setTimeout(() => {
+              deviceCheckTimer = null
+              void probeRecovery()
+            }, DEVICE_DEBOUNCE_MS)
+          }
           const connect = async () => {
             if (disposed) return
             const token = await getEngineToken()
@@ -1981,7 +2495,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               audio.removeEventListener('statechange', resumeAudio)
             }
             resumeAudio()
-            const source = audio.createMediaStreamSource(stream)
             tracked = Boolean(audio.audioWorklet)
             channels = tracked && remotePort ? 2 : 1
             void connect()
@@ -2049,6 +2562,16 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                   return
                 }
                 if (!message.mic) return
+                if (message.micInput) {
+                  const pending = pendingAttach
+                  if (pending && message.epoch === pending.epoch) {
+                    pendingAttach = null
+                    clearTimeout(pending.timer)
+                    acceptingFrames = true
+                    pending.resolve(pending.source)
+                  }
+                }
+                if (!acceptingFrames) return
                 pushFrame(
                   toPcm(message.mic, micResampler, 'mic'),
                   channels === 2 && message.remote ? toPcm(message.remote, remoteResampler, 'remote') : null,
@@ -2056,8 +2579,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               }
             } else {
               node = audio.createScriptProcessor(4096, 1, 1)
-              node.onaudioprocess = event =>
+              node.onaudioprocess = event => {
+                if (!acceptingFrames) return
                 pushFrame(toPcm(event.inputBuffer.getChannelData(0), micResampler, 'mic'), null)
+              }
             }
             if (remotePort) {
               const remoteStillReady = () => {
@@ -2108,7 +2633,6 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             statsTimer = setInterval(sendStats, 5e3)
             gain = audio.createGain()
             gain.gain.value = 0
-            source.connect(node)
             node.connect(gain)
             gain.connect(audio.destination)
             keepAlive = audio.createOscillator()
@@ -2118,21 +2642,85 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             keepAlive.connect(keepAliveGain)
             keepAliveGain.connect(audio.destination)
             keepAlive.start()
+            if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+              navigator.mediaDevices.addEventListener('devicechange', onDeviceChange)
+            }
           }
+          const controller = {
+            choose: device => {
+              if (disposed || !isMicRecoveryActive(micRecovery.state)) return Promise.resolve(false)
+              return attemptMicrophone(device, 'manual')
+            },
+          }
+          micRecovery.controller = controller
           const start = async () => {
             const { micProcessing, micDeviceId } = engineStore.state
-            stream = await openMicrophone(micProcessing, micDeviceId)
-            if (disposed) return
-            const track = stream.getAudioTracks()[0]
-            micLabel = track ? track.label : ''
+            micMode = micProcessing
+            const requestedId = isPhysicalMicDeviceId(micDeviceId) ? micDeviceId : ''
+            const initialStream = await openMicrophone(micMode, requestedId)
+            if (disposed) {
+              stopStream(initialStream)
+              return
+            }
+            const initialTrack = initialStream.getAudioTracks()[0]
+            if (!initialTrack || initialTrack.readyState !== 'live') {
+              stopStream(initialStream)
+              const error = new Error('microphone track is not live')
+              error.name = 'NotReadableError'
+              throw error
+            }
+            const pinned = await pinDefaultMicrophone(
+              micMode,
+              initialStream,
+              initialTrack,
+              readMicIdentity(initialTrack),
+            )
+            const firstStream = pinned.stream
+            const firstTrack = pinned.track
+            micLabel = pinned.label || firstTrack.label || ''
+            if (disposed) {
+              stopStream(firstStream)
+              return
+            }
             await startFallback()
+            const firstSource = await installMicrophone(firstStream, null)
+            if (disposed) {
+              try {
+                firstSource.disconnect()
+              } catch {}
+              stopStream(firstStream)
+              return
+            }
+            stream = firstStream
+            activeTrack = firstTrack
+            source = firstSource
+            firstTrack.addEventListener('ended', () => handleTrackEnded(firstTrack))
+            micRecovery.dispatch({
+              type: 'start',
+              device: {
+                deviceId: isPhysicalMicDeviceId(pinned.deviceId) ? pinned.deviceId : '',
+                label: pinned.label || firstTrack.label || '',
+              },
+            })
+            if (firstTrack.readyState === 'ended') handleTrackEnded(firstTrack)
           }
-          start().catch(error => console.error('[dsh-meeting] microphone unavailable:', error))
+          start().catch(error => {
+            console.error('[dsh-meeting] microphone unavailable:', error)
+            micRecovery.dispatch({ type: 'stop' })
+          })
           return () => {
             disposed = true
+            cancelPendingAttach()
+            micRecovery.dispatch({ type: 'stop' })
+            if (micRecovery.controller === controller) micRecovery.controller = null
             if (detachAudio) detachAudio()
             if (reconnectTimer) clearTimeout(reconnectTimer)
             if (statsTimer) clearInterval(statsTimer)
+            clearProbeTimer()
+            if (deviceCheckTimer) clearTimeout(deviceCheckTimer)
+            if (navigator.mediaDevices && navigator.mediaDevices.removeEventListener) {
+              navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange)
+            }
             try {
               remoteSocket && remoteSocket.close()
             } catch {}
@@ -2153,6 +2741,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               gain && gain.disconnect()
             } catch {}
             try {
+              source && source.disconnect()
+            } catch {}
+            try {
               stream && stream.getTracks().forEach(track => track.stop())
             } catch {}
             try {
@@ -2168,6 +2759,41 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const state = useEngineState()
         useMicrophone(state.status === 'recording')
         return null
+      }
+      function useMicRecoveryUi() {
+        const [recovery, setRecovery] = React.useState(micRecovery.state)
+        const [devices, setDevices] = React.useState([])
+        React.useEffect(() => {
+          let live = true
+          const unsubscribe = micRecovery.subscribe(setRecovery)
+          const media = navigator.mediaDevices
+          const refresh = () => {
+            if (!media || !media.enumerateDevices) return
+            media
+              .enumerateDevices()
+              .then(list => {
+                if (live) {
+                  setDevices(list.filter(item => item.kind === 'audioinput' && isPhysicalMicDeviceId(item.deviceId)))
+                }
+              })
+              .catch(() => {})
+          }
+          refresh()
+          if (media && media.addEventListener) media.addEventListener('devicechange', refresh)
+          return () => {
+            live = false
+            unsubscribe()
+            if (media && media.removeEventListener) media.removeEventListener('devicechange', refresh)
+          }
+        }, [])
+        return {
+          state: recovery,
+          active: isMicRecoveryActive(recovery),
+          devices,
+          chooseDevice: device => void micRecovery.choose(device),
+          dismissPrompt: micRecovery.dismissPrompt,
+          openPrompt: micRecovery.openPrompt,
+        }
       }
       function MeetingIcon() {
         return h(
@@ -3105,6 +3731,94 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           ...notices.map(notice => h(NoticeItem, { key: notice.key, t, notice, onDismiss })),
         )
       }
+      function MicrophoneRecoveryPanel({ t, ui, onChoose, onDismiss }) {
+        const state = ui.state
+        if (!ui.active || !state.promptOpen) return null
+        const target = state.pending || state.choice || state.device
+        const name = target && target.label ? target.label : t('micRecoveryUnnamed')
+        const canIdentify = Boolean(state.device && state.device.deviceId)
+        let message
+        if (state.phase === 'connecting') {
+          message = t(state.mode === 'manual' ? 'micRecoveringManual' : 'micRecoveringAuto', { device: name })
+        } else if (state.error) {
+          message = t(state.mode === 'manual' || state.choice ? 'micRecoveryFailedManual' : 'micRecoveryFailedAuto', {
+            device: name,
+            reason: state.error,
+          })
+        } else {
+          message = canIdentify ? t('micRecoveryBody', { device: name }) : t('micRecoveryBodyUnknown')
+        }
+        const deviceButtons = ui.devices.map((item, index) => {
+          const label = item.label || t('micDeviceFallback', { n: index + 1 })
+          const busy =
+            state.phase === 'connecting' &&
+            state.mode === 'manual' &&
+            state.pending &&
+            state.pending.deviceId === item.deviceId
+          return actionButton(label, () => onChoose({ deviceId: item.deviceId, label: item.label || '' }), {
+            key: `mic-${item.deviceId}`,
+            size: 'small',
+            disabled: busy,
+          })
+        })
+        return h(
+          'div',
+          {
+            role: 'alert',
+            'aria-live': 'assertive',
+            style: {
+              margin: '10px 20px 0',
+              padding: '10px 14px',
+              borderRadius: 10,
+              border: '1px solid rgba(245,158,11,.45)',
+              background: 'rgba(245,158,11,.1)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              fontSize: 13,
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'flex-start', gap: 12 } },
+            h(
+              'div',
+              { style: { flex: 1, minWidth: 0 } },
+              h(
+                'div',
+                { style: { fontWeight: 600, fontSize: 13 } },
+                t(
+                  state.phase === 'connecting'
+                    ? 'micRecoveryReconnectingTitle'
+                    : state.error
+                      ? 'micRecoveryFailedTitle'
+                      : 'micRecoveryTitle',
+                ),
+              ),
+              h('div', { style: { fontSize: 12.5, lineHeight: 1.55, marginTop: 2 } }, message),
+            ),
+            actionButton(t('micRecoveryCollapse'), onDismiss, {
+              key: 'collapseMicRecovery',
+              size: 'small',
+              title: t('micRecoveryCollapse'),
+            }),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+            h('span', { style: { fontSize: 12, opacity: 0.8 } }, t('micRecoveryChoose')),
+            deviceButtons.length > 0
+              ? deviceButtons
+              : h('span', { style: { fontSize: 12, opacity: 0.75 } }, t('micRecoveryNoDevices')),
+          ),
+          state.phase === 'waiting' && state.choice && state.error
+            ? actionButton(t('micRecoveryRetry', { device: name }), () => onChoose(state.choice), {
+                key: 'retryMicRecovery',
+                size: 'small',
+              })
+            : null,
+        )
+      }
       function MeetingActionBar({ context, actions, search }) {
         return h(
           'div',
@@ -3807,7 +4521,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             media
               .enumerateDevices()
               .then(list => {
-                if (live) setDevices(list.filter(item => item.kind === 'audioinput'))
+                if (live) {
+                  setDevices(list.filter(item => item.kind === 'audioinput' && isPhysicalMicDeviceId(item.deviceId)))
+                }
               })
               .catch(() => {})
           }
@@ -3868,7 +4584,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             h(
               'select',
               {
-                value: settings.micDeviceId || '',
+                value: isPhysicalMicDeviceId(settings.micDeviceId) ? settings.micDeviceId : '',
                 onChange: event => void onPatch({ micDeviceId: event.target.value }),
                 style: { ...selectStyle, maxWidth: 240 },
               },
@@ -4893,6 +5609,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
       }
       function useMeetingSession(t, state) {
         const [tab, setTab] = React.useState('transcript')
+        const microphones = useMicRecoveryUi()
         const noticeBoard = useNoticeBoard()
         const book = useMeetingBook(t, tab, setTab, noticeBoard)
         const config = useSettings()
@@ -5034,6 +5751,36 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           wasGeneratingMinutes.current = generating
         }, [state.minutesGenerating, book.loadHistory])
         const entries = []
+        if (microphones.active && !microphones.state.promptOpen) {
+          const recovery = microphones.state
+          const target = recovery.pending || recovery.choice || recovery.device
+          const device = target && target.label ? target.label : t('micRecoveryUnnamed')
+          let text
+          if (recovery.phase === 'connecting') {
+            text = t('micRecoveryCompactConnecting', { device })
+          } else if (recovery.error) {
+            text = t(
+              recovery.choice || recovery.mode === 'manual' ? 'micRecoveryFailedManual' : 'micRecoveryFailedAuto',
+              {
+                device,
+                reason: recovery.error,
+              },
+            )
+          } else {
+            text =
+              recovery.device && recovery.device.deviceId
+                ? t('micRecoveryCompactWaiting', { device })
+                : t('micRecoveryBodyUnknown')
+          }
+          entries.push({
+            key: 'micRecoveryCollapsed',
+            tone: 'warning',
+            dismissible: false,
+            text,
+            actions: [{ key: 'openMicRecovery', label: t('micRecoveryShow'), onClick: microphones.openPrompt }],
+            signature: `mic-recovery:${recovery.phase}:${recovery.attempt}:${recovery.error || ''}:${device}`,
+          })
+        }
         const diarizeId = meetingKeyOf(state.diarizeDir)
         const refineId = meetingKeyOf(state.refineDir)
         const retranslateId = retranslate ? retranslate.meetingId || meetingKeyOf(retranslate.dir) : null
@@ -5267,6 +6014,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           setTab,
           captions,
           recording,
+          microphones,
           recutPair,
           hasRecut,
           speakerIds,
@@ -5320,6 +6068,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           stopReason,
           notices,
           dismissNotice,
+          microphones,
           hasMinutes,
           book,
           config,
@@ -5446,6 +6195,14 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           // Second row: the object this tab works on, its actions, and the search.
           rowVisible ? h(MeetingActionBar, { context, actions, search }) : null,
           h(StatusStrip, { t, notices, onDismiss: dismissNotice }),
+          microphones.active && microphones.state.promptOpen
+            ? h(MicrophoneRecoveryPanel, {
+                t,
+                ui: microphones,
+                onChoose: microphones.chooseDevice,
+                onDismiss: microphones.dismissPrompt,
+              })
+            : null,
           state.models && !modelInstalled('core')
             ? h(
                 'div',

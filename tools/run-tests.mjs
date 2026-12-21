@@ -68,6 +68,8 @@ const TESTS = [
   { name: 'minutes-verify', file: 'test-minutes-verify.js' },
   { name: 'client-render', file: 'test-client-render.js' },
   { name: 'mic-settings', file: 'test-mic-settings.mjs' },
+  { name: 'mic-recovery', file: 'test-mic-recovery.mjs' },
+  { name: 'mic-recovery-client', file: 'test-mic-recovery-client.mjs' },
   { name: 'settings-version', file: 'test-settings-version.mjs' },
   { name: 'overlay-setting', file: 'test-overlay-setting.mjs' },
   { name: 'data-paths', file: 'test-data-paths.mjs' },

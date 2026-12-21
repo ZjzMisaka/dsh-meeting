@@ -274,6 +274,24 @@ export const DICT = {
     startBlocked: '后台任务进行中，完成后再开始',
     startFailed: '无法开始会议：{reason}',
     deleteFailed: '删除失败：{reason}',
+    micRecoveryTitle: '麦克风已断开',
+    micRecoveryReconnectingTitle: '正在重新连接麦克风',
+    micRecoveryFailedTitle: '麦克风连接失败',
+    micRecoveryBody: '会议录音仍在继续，断连期间麦克风轨为静音。原麦克风「{device}」重新连上后会自动接回。',
+    micRecoveryBodyUnknown: '会议录音仍在继续，断连期间麦克风轨为静音。请选择要使用的麦克风。',
+    micRecoveringAuto: '正在重新连接原麦克风「{device}」…',
+    micRecoveringManual: '正在切换到「{device}」…',
+    micRecoveryFailedAuto: '无法重新打开原麦克风「{device}」（{reason}），会自动重试。也可选择其他麦克风。',
+    micRecoveryFailedManual: '无法打开「{device}」（{reason}）。录音仍在继续，期间为静音。',
+    micRecoveryChoose: '选择要使用的麦克风（仅本场会议）',
+    micRecoveryNoDevices: '没有发现可用的麦克风。插入后会出现在这里。',
+    micRecoveryRetry: '重试「{device}」',
+    micRecoveryCollapse: '收起提示',
+    micRecoveryCompactWaiting:
+      '麦克风已断开，录音继续，期间静音。正在等待原麦克风「{device}」返回，重新连上后会自动接回。',
+    micRecoveryCompactConnecting: '正在重新连接麦克风「{device}」…',
+    micRecoveryShow: '选择麦克风',
+    micRecoveryUnnamed: '未命名的麦克风',
     dismissNotice: '关闭通知',
   },
   en: {
@@ -566,6 +584,28 @@ export const DICT = {
     startBlocked: 'a background job is running; wait for it to finish',
     startFailed: 'could not start the meeting: {reason}',
     deleteFailed: 'could not delete: {reason}',
+    micRecoveryTitle: 'Microphone disconnected',
+    micRecoveryReconnectingTitle: 'Reconnecting microphone',
+    micRecoveryFailedTitle: 'Microphone connection failed',
+    micRecoveryBody:
+      'Recording continues, but the microphone track is silent while disconnected. The original microphone “{device}” reconnects automatically when it returns.',
+    micRecoveryBodyUnknown:
+      'Recording continues, but the microphone track is silent while disconnected. Choose the microphone to use.',
+    micRecoveringAuto: 'Reconnecting original microphone “{device}”…',
+    micRecoveringManual: 'Switching to “{device}”…',
+    micRecoveryFailedAuto:
+      'Could not reopen the original microphone “{device}” ({reason}). Retrying automatically; you can also choose another microphone.',
+    micRecoveryFailedManual:
+      'Could not open “{device}” ({reason}). Recording continues and the microphone track stays silent.',
+    micRecoveryChoose: 'Choose the microphone to use (this meeting only)',
+    micRecoveryNoDevices: 'No microphones are available. A connected microphone appears here.',
+    micRecoveryRetry: 'Retry “{device}”',
+    micRecoveryCollapse: 'Collapse notice',
+    micRecoveryCompactWaiting:
+      'Microphone disconnected. Recording continues in silence while waiting for the original microphone “{device}” to return.',
+    micRecoveryCompactConnecting: 'Reconnecting microphone “{device}”…',
+    micRecoveryShow: 'Choose microphone',
+    micRecoveryUnnamed: 'Unnamed microphone',
     dismissNotice: 'Dismiss notification',
   },
   ja: {
@@ -854,6 +894,27 @@ export const DICT = {
     startBlocked: 'バックグラウンドタスクの完了後に開始できます',
     startFailed: '会議を開始できません：{reason}',
     deleteFailed: '削除できません：{reason}',
+    micRecoveryTitle: 'マイクが切断されました',
+    micRecoveryReconnectingTitle: 'マイクを再接続中',
+    micRecoveryFailedTitle: 'マイクに接続できません',
+    micRecoveryBody:
+      '会議の録音は続行中で、切断中のマイクトラックは無音です。元のマイク「{device}」が戻ると自動的に再接続します。',
+    micRecoveryBodyUnknown:
+      '会議の録音は続行中で、切断中のマイクトラックは無音です。使用するマイクを選択してください。',
+    micRecoveringAuto: '元のマイク「{device}」に再接続中…',
+    micRecoveringManual: '「{device}」に切り替え中…',
+    micRecoveryFailedAuto:
+      '元のマイク「{device}」を開き直せません（{reason}）。自動的に再試行します。別のマイクも選択できます。',
+    micRecoveryFailedManual: '「{device}」を開けません（{reason}）。録音は続行中で、その間は無音です。',
+    micRecoveryChoose: '使用するマイクを選択（この会議のみ）',
+    micRecoveryNoDevices: '利用できるマイクがありません。接続するとここに表示されます。',
+    micRecoveryRetry: '「{device}」を再試行',
+    micRecoveryCollapse: '通知を折りたたむ',
+    micRecoveryCompactWaiting:
+      'マイクが切断されました。録音は続行中で無音です。元のマイク「{device}」が戻ると自動的に再接続します。',
+    micRecoveryCompactConnecting: 'マイク「{device}」に再接続中…',
+    micRecoveryShow: 'マイクを選択',
+    micRecoveryUnnamed: '名前のないマイク',
     dismissNotice: '通知を閉じる',
   },
 }
