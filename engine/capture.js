@@ -13,6 +13,7 @@ import { isMeaningfulText, segmentRms } from './lib/text-filter.js'
 import { assignRefined, whisperAvailable } from './lib/whisper.js'
 import { transcribeByLanguage } from './lib/whisper-refine.js'
 import { readWav, WavWriter } from './lib/wav.js'
+import { createPreviewDecoder } from './lib/preview-decoder.js'
 import { normalizeSource, pcm16Channels, speakerKey, TRACK_FILES, TRACK_IDS } from './lib/tracks.js'
 import {
   MEETING_FILES,
@@ -64,8 +65,10 @@ function softLimit(value) {
  * Build the capture service for one runtime.
  *
  * @param {object} runtime
- * @param {{now?: () => number, partialIntervalMs?: number, partialMinSeconds?: number}} [options]
- *   injectable clock/cadence for tests; production uses performance.now().
+ * @param {{now?: () => number, partialIntervalMs?: number, partialMinSeconds?: number,
+ *          createPreviewDecoder?: (options: object) => {decode: Function, close?: Function}}} [options]
+ *   injectable clock/cadence and preview decoder for tests; production uses
+ *   performance.now() and a dedicated worker thread.
  */
 export function createCapture(runtime, options = {}) {
   const service = {}
@@ -75,6 +78,9 @@ export function createCapture(runtime, options = {}) {
   const clock = options.now ?? (() => performance.now())
   const partialIntervalMs = options.partialIntervalMs ?? 350
   const partialMinSamples = Math.round((options.partialMinSeconds ?? 0.4) * SAMPLE_RATE)
+  const makePreviewDecoder =
+    options.createPreviewDecoder ??
+    (decoderOptions => createPreviewDecoder({ ...decoderOptions, threads: options.previewThreads ?? 1 }))
   /**
    * Provisional lines keyed by capture source ('' for the legacy single stream).
    * The recognizer is still SenseVoice and still decodes a whole window: we
@@ -84,6 +90,14 @@ export function createCapture(runtime, options = {}) {
    */
   const partials = new Map()
   const partialSlots = new Map()
+  const previewCandidates = new Map()
+  /** Per-source invalidation counter; a result is dropped if its version is stale. */
+  const previewVersions = new Map()
+  /** Bumped at every meeting boundary so late worker replies can never leak across. */
+  let previewEpoch = 0
+  let previewInFlight = null
+  let previewDecoder = null
+  let previewFailureLogged = false
   /** What the native overlays were last told to show on their last (live) row. */
   let overlayPartialKey = null
   let overlayPartialSeq = 0
@@ -186,12 +200,149 @@ export function createCapture(runtime, options = {}) {
 
   /** Drop every provisional line at a meeting boundary. */
   function resetPartials() {
+    // Invalidate before closing: a worker reply that arrives after this point
+    // must not revive a line from the previous utterance or meeting.
+    previewEpoch += 1
+    previewInFlight = null
+    previewCandidates.clear()
+    previewVersions.clear()
+    previewFailureLogged = false
+    closePreviewDecoder()
     partials.clear()
     partialSlots.clear()
     runtime.state.partials = []
     overlayPartialKey = null
     overlayPartialSeq = 0
     overlayPartialText = null
+  }
+
+  /** Mark a source's in-flight/pending preview as stale (final, pause or reset). */
+  function invalidatePreview(key) {
+    previewCandidates.delete(key)
+    previewVersions.set(key, (previewVersions.get(key) ?? 0) + 1)
+  }
+
+  /** Tear down the worker; its pending decode promise is rejected and ignored. */
+  function closePreviewDecoder() {
+    const decoder = previewDecoder
+    previewDecoder = null
+    if (!decoder) return
+    try {
+      decoder.close?.()
+    } catch (error) {
+      console.warn('[engine] could not close streaming preview worker:', error.message)
+    }
+  }
+
+  /** Lazily start the preview worker; final decoding stays on the main thread. */
+  function ensurePreviewDecoder() {
+    if (previewDecoder) return previewDecoder
+    previewDecoder = makePreviewDecoder({ models: runtime.models, language: runtime.language })
+    return previewDecoder
+  }
+
+  /**
+   * Hand at most one latest draft to the preview worker.
+   *
+   * Main-thread audio ingest never waits for this promise. A newer draft
+   * replaces an older queued candidate for the same source, and replies are
+   * applied only when their source is still speaking, still in the same
+   * meeting and has not been superseded by a final caption.
+   */
+  function pumpPreview() {
+    const { state } = runtime
+    if (state.status !== 'recording' || !state.dir || previewInFlight) return
+    const now = clock()
+    for (const [key, candidate] of previewCandidates) {
+      if (previewVersions.get(key) !== candidate.version) {
+        previewCandidates.delete(key)
+        continue
+      }
+      const slot = partialSlots.get(key) ?? { nextAt: 0 }
+      if (now < slot.nextAt) continue
+      previewCandidates.delete(key)
+      let decoder
+      try {
+        decoder = ensurePreviewDecoder()
+      } catch (error) {
+        previewCandidates.set(key, candidate)
+        if (!previewFailureLogged) {
+          previewFailureLogged = true
+          console.warn('[engine] streaming preview is unavailable:', error.message)
+        }
+        slot.nextAt = now + Math.max(partialIntervalMs, 1000)
+        partialSlots.set(key, slot)
+        return
+      }
+      const job = {
+        key,
+        version: candidate.version,
+        epoch: previewEpoch,
+        startedAt: now,
+        candidate,
+      }
+      previewInFlight = job
+      slot.nextAt = now + partialIntervalMs
+      partialSlots.set(key, slot)
+      let pending
+      try {
+        pending = Promise.resolve(decoder.decode(candidate.samples, candidate.language))
+      } catch (error) {
+        pending = Promise.reject(error)
+      }
+      pending.then(
+        result => finishPreview(job, result),
+        error => failPreview(job, error),
+      )
+      return
+    }
+  }
+
+  /** Apply a preview only if it still belongs to the live utterance. */
+  function finishPreview(job, result) {
+    if (previewInFlight !== job) return
+    previewInFlight = null
+    const finished = clock()
+    const slot = partialSlots.get(job.key) ?? { nextAt: 0 }
+    // Keep the preview worker to roughly a quarter of wall time at most.
+    slot.nextAt = finished + Math.max(partialIntervalMs, (finished - job.startedAt) * 3)
+    partialSlots.set(job.key, slot)
+    const { state } = runtime
+    const current =
+      job.epoch === previewEpoch &&
+      state.status === 'recording' &&
+      Boolean(state.dir) &&
+      previewVersions.get(job.key) === job.version
+    if (current) {
+      const candidate = job.candidate
+      const text = (result?.text ?? '').trim()
+      if (text && isMeaningfulText(text)) {
+        setPartial(job.key, {
+          ...(candidate.source ? { source: candidate.source } : {}),
+          t0: roundToHundredths(candidate.t0),
+          t1: roundToHundredths(candidate.t1),
+          text,
+          lang: candidate.lockedLanguage ?? normalizeLang(result?.lang) ?? runtime.language,
+        })
+      }
+    }
+    pumpPreview()
+  }
+
+  /** A failed preview never fails the recording; retry later with the latest draft. */
+  function failPreview(job, error) {
+    if (previewInFlight !== job) return
+    previewInFlight = null
+    if (job.epoch === previewEpoch) {
+      if (!previewFailureLogged) {
+        previewFailureLogged = true
+        console.warn('[engine] streaming preview failed:', error?.message ?? error)
+      }
+      const slot = partialSlots.get(job.key) ?? { nextAt: 0 }
+      slot.nextAt = clock() + Math.max(partialIntervalMs, 1000)
+      partialSlots.set(job.key, slot)
+      pumpPreview()
+    }
   }
 
   /** Speech models are loaded on first use so the engine can start before they exist. */
@@ -365,6 +516,9 @@ export function createCapture(runtime, options = {}) {
   service.emit = segment => {
     const { state, settings } = runtime
     const key = sourceKey(segment.source)
+    // Any preview still decoding or queued for this source is stale now. Its
+    // reply is ignored; the final caption is produced on the main thread as before.
+    invalidatePreview(key)
     // The final supersedes this source's provisional line. Remove it before
     // the noise gates so a rejected final cannot leave a stale draft behind.
     const hadPartial = partials.delete(key)
@@ -429,20 +583,20 @@ export function createCapture(runtime, options = {}) {
   }
 
   /**
-   * Refresh the provisional line for one capture source from its live VAD draft.
+   * Queue the live VAD draft for an independent preview worker.
    *
    * SenseVoice is an offline, non-autoregressive model, so there is no internal
-   * token stream to subscribe to. Decoding the growing draft window is the
-   * streaming-compatible approach: each preview is a complete transcription of
+   * token stream to subscribe to. Each preview is a complete transcription of
    * the in-progress utterance, replacing the previous one rather than appending
    * to it. That keeps the text self-consistent (no duplicate token prefixes)
    * and lets the final VAD segment remain the single source of truth.
    *
-   * Cadence is adaptive: after a decode, the next one waits at least
-   * `partialIntervalMs` and about three times as long as that decode took, so
-   * previews cannot consume more than a modest share of the engine's time on
-   * low-end machines. `long` utterances therefore update less often rather than
-   * starving audio ingest.
+   * The main thread only snapshots the draft and returns. A dedicated worker
+   * owns a second recognizer for previews; final captions in `emit` keep using
+   * the main-thread recognizer. Thus preview decoding does not block audio
+   * ingest, final caption emission or translation queue responses. Cadence is
+   * adaptive and at most one preview decode runs at a time; queued candidates
+   * keep only the newest draft per source.
    *
    * @param {{draft?: () => ({samples: Float32Array, t0: number, t1: number}|null)}} segmenter
    * @param {string} [source]
@@ -454,49 +608,37 @@ export function createCapture(runtime, options = {}) {
     const key = sourceKey(source)
     const draft = segmenter.draft()
     // No draft means the VAD released the utterance (or has not confirmed
-    // speech yet). If a provisional was showing, remove it: the final, when
-    // there is one, has already been emitted in the same feed call.
+    // speech yet). Invalidate first so an in-flight preview cannot return and
+    // revive the line after it was cleared by the final or by silence.
     if (!draft) {
+      invalidatePreview(key)
       dropPartial(key)
       return
     }
     if (draft.samples.length < partialMinSamples) return
     const now = clock()
-    const slot = partialSlots.get(key) ?? { nextAt: 0 }
-    if (now < slot.nextAt) return
     if (segmentRms(draft.samples) < Number(settings.minRms ?? 0.002)) {
-      slot.nextAt = now + partialIntervalMs
+      const slot = partialSlots.get(key) ?? { nextAt: 0 }
+      slot.nextAt = Math.max(slot.nextAt, now + partialIntervalMs)
       partialSlots.set(key, slot)
       return
     }
-    slot.nextAt = now + partialIntervalMs
-    partialSlots.set(key, slot)
-    const lockedLanguage = lockedMeetingLanguage(settings)
-    let result
-    try {
-      result = runtime.recognizer.transcribe(draft.samples, lockedLanguage ?? runtime.language)
-    } catch (error) {
-      // A failed preview is not a failed meeting: keep the audio path alive and
-      // let the final segment try again when the VAD closes it.
-      slot.nextAt = clock() + Math.max(partialIntervalMs, 1000)
-      console.warn('[engine] streaming preview failed:', error.message)
-      return
+    let version = previewVersions.get(key)
+    if (version === undefined) {
+      version = 0
+      previewVersions.set(key, version)
     }
-    const finished = clock()
-    // Keep preview decodes to roughly 1/4 of wall time at most.
-    slot.nextAt = finished + Math.max(partialIntervalMs, (finished - now) * 3)
-    partialSlots.set(key, slot)
-    const text = (result.text ?? '').trim()
-    if (!text || !isMeaningfulText(text)) return
-    const existing = partials.get(key)
-    if (existing && existing.text === text) return
-    setPartial(key, {
-      ...(source ? { source } : {}),
-      t0: roundToHundredths(draft.t0),
-      t1: roundToHundredths(draft.t1),
-      text,
-      lang: lockedLanguage ?? normalizeLang(result.lang) ?? runtime.language,
+    const lockedLanguage = lockedMeetingLanguage(settings)
+    previewCandidates.set(key, {
+      source,
+      samples: draft.samples,
+      t0: draft.t0,
+      t1: draft.t1,
+      language: lockedLanguage ?? runtime.language,
+      lockedLanguage,
+      version,
     })
+    pumpPreview()
   }
 
   /**

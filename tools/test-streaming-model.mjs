@@ -10,12 +10,14 @@ import { join, resolve } from 'node:path'
 import { createCapture } from '../engine/capture.js'
 import { createRecognizer, createSegmenter } from '../engine/lib/asr.js'
 import { captionId } from '../engine/lib/caption.js'
+import { createPreviewDecoder } from '../engine/lib/preview-decoder.js'
 import { createRuntimeState } from '../engine/runtime-state.js'
 import { readWav } from '../engine/lib/wav.js'
 
 const models = resolve(process.argv[2] ?? 'models')
 const { samples } = readWav(join(process.cwd(), 'samples', 'zh.wav'))
 const dir = mkdtempSync(join(tmpdir(), 'dsh-meeting-streaming-model-'))
+let previewDecoder = null
 
 try {
   const state = createRuntimeState()
@@ -24,6 +26,35 @@ try {
   state.startedAt = Date.now()
   const events = []
   let now = 0
+  previewDecoder = createPreviewDecoder({ models, language: 'auto', threads: 1 })
+  let pendingPreviews = 0
+  let lastPreview = null
+  const trackedPreviewDecoder = {
+    decode(samplesToDecode, decodeLanguage) {
+      pendingPreviews += 1
+      lastPreview = previewDecoder.decode(samplesToDecode, decodeLanguage)
+      void lastPreview
+        .finally(() => {
+          pendingPreviews -= 1
+        })
+        .catch(() => {})
+      return lastPreview
+    },
+    close() {
+      previewDecoder?.close()
+    },
+  }
+  const settlePreview = async () => {
+    await new Promise(resolve => setImmediate(resolve))
+    while (pendingPreviews > 0) {
+      const pending = lastPreview
+      try {
+        await pending
+      } catch {}
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await new Promise(resolve => setImmediate(resolve))
+  }
   const runtime = {
     root: dir,
     models,
@@ -39,7 +70,11 @@ try {
       offerLive() {},
     },
   }
-  const capture = createCapture(runtime, { now: () => now, partialIntervalMs: 300 })
+  const capture = createCapture(runtime, {
+    now: () => now,
+    partialIntervalMs: 300,
+    createPreviewDecoder: () => trackedPreviewDecoder,
+  })
   const segmenter = createSegmenter({ models })
   const chunk = 1600
   const seen = []
@@ -50,6 +85,7 @@ try {
     now += 600
     const finalsBefore = state.captions.length
     capture.preview(segmenter)
+    await settlePreview()
     assert.equal(state.captions.length, finalsBefore, 'a preview must never append a real caption')
     if (state.partials.length > 0) {
       const partial = state.partials.at(-1)
@@ -61,6 +97,7 @@ try {
   for (const segment of segmenter.flush()) capture.emit(segment)
   now += 600
   capture.preview(segmenter)
+  await settlePreview()
 
   assert.ok(state.captions.length > 0, 'the sample produced final captions')
   assert.ok(seen.length >= 2, `the growing SenseVoice preview changed at least twice (saw ${JSON.stringify(seen)})`)
@@ -94,5 +131,6 @@ try {
 
   console.log(`model streaming: ${state.captions.length} final captions, ${seen.length} preview steps`)
 } finally {
+  previewDecoder?.close()
   rmSync(dir, { recursive: true, force: true })
 }

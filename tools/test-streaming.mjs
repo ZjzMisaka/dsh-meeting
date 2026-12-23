@@ -36,7 +36,7 @@ try {
     state,
     recognizer: {
       transcribe(samples, lang) {
-        calls.push({ samples: samples.length, lang })
+        calls.push({ stage: 'final', samples: samples.length, lang })
         return replies.shift() ?? { text: '', lang: null }
       },
     },
@@ -47,10 +47,26 @@ try {
       offerLive() {},
     },
   }
-  const capture = createCapture(runtime, { now: () => now, partialIntervalMs: 350, partialMinSeconds: 0.4 })
+  const capture = createCapture(runtime, {
+    now: () => now,
+    partialIntervalMs: 350,
+    partialMinSeconds: 0.4,
+    createPreviewDecoder: () => ({
+      decode(samples, lang) {
+        calls.push({ stage: 'preview', samples: samples.length, lang })
+        return Promise.resolve(replies.shift() ?? { text: '', lang: null })
+      },
+      close() {},
+    }),
+  })
   const tone = length => Float32Array.from({ length }, (_, i) => Math.sin(i / 8) * 0.1)
   const segments = new Map()
   const segmenter = source => ({ draft: () => segments.get(source) ?? null })
+  const settle = async () => {
+    await Promise.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const previewCalls = () => calls.filter(call => call.stage === 'preview')
   const captionEvents = () => events.filter(event => event.type === 'caption')
   const overlayEvents = () => captionEvents().filter(event => event.partial === true)
   const finalEvents = () => captionEvents().filter(event => event.partial !== true)
@@ -75,7 +91,8 @@ try {
   segments.set('mic', { samples: tone(8000), t0: 0.2, t1: 0.7 })
   replies.push({ text: 'hello', lang: 'en' })
   capture.preview(segmenter('mic'), 'mic')
-  assert.equal(calls.length, 1)
+  await settle()
+  assert.equal(previewCalls().length, 1)
   assert.deepEqual(state.captions, [], 'a preview never becomes a real caption')
   assert.equal(state.seq, 0, 'a preview never consumes a caption seq')
   assert.equal(state.partials.length, 1)
@@ -94,14 +111,16 @@ try {
   now = 100
   segments.set('mic', { samples: tone(10000), t0: 0.2, t1: 0.8 })
   capture.preview(segmenter('mic'), 'mic')
-  assert.equal(calls.length, 1, 'a preview decoded again before its nextAt is skipped')
+  await settle()
+  assert.equal(previewCalls().length, 1, 'a preview decoded again before its nextAt is skipped')
 
   // 3. The next preview replaces the same provisional line and its overlay row.
   now = 400
   replies.push({ text: 'hello world', lang: 'en' })
   segments.set('mic', { samples: tone(16000), t0: 0.2, t1: 1.2 })
   capture.preview(segmenter('mic'), 'mic')
-  assert.equal(calls.length, 2)
+  await settle()
+  assert.equal(previewCalls().length, 2)
   assert.deepEqual(
     state.partials.map(item => item.text),
     ['hello world'],
@@ -133,6 +152,7 @@ try {
   replies.push({ text: 'next', lang: 'en' })
   segments.set('mic', { samples: tone(8000), t0: 2, t1: 2.5 })
   capture.preview(segmenter('mic'), 'mic')
+  await settle()
   now = 1100
   replies.push({ text: 'next final', lang: 'en' })
   assert.equal(capture.emit({ samples: tone(16000), t0: 2, t1: 3, source: 'mic' }), true)
@@ -158,10 +178,12 @@ try {
   replies.push({ text: 'mic draft', lang: 'en' })
   segments.set('mic', { samples: tone(8000), t0: 4, t1: 4.5 })
   capture.preview(segmenter('mic'), 'mic')
+  await settle()
   now = 2400
   replies.push({ text: 'remote draft', lang: 'en' })
   segments.set('remote', { samples: tone(8000), t0: 4.1, t1: 4.6 })
   capture.preview(segmenter('remote'), 'remote')
+  await settle()
   assert.deepEqual(
     state.partials.map(item => item.source),
     ['mic', 'remote'],
@@ -199,6 +221,7 @@ try {
   replies.push({ text: 'is this noise', lang: 'en' })
   segments.set('mic', { samples: tone(8000), t0: 7, t1: 7.5 })
   capture.preview(segmenter('mic'), 'mic')
+  await settle()
   assert.equal(state.partials.length, 1)
   now = 5100
   replies.push({ text: '', lang: null })
@@ -207,6 +230,75 @@ try {
   assert.deepEqual(state.partials, [])
   assert.equal(overlayEvents().at(-1).caption.text, '', 'the stale provisional row is cleared')
   assert.equal(state.captions.length, 3)
+
+  // 8. A preview still in flight is not awaited by final emission. If the final
+  //    arrives first, the worker's late reply is ignored rather than reviving
+  //    the provisional line or touching the finalized caption.
+  const deferredState = createRuntimeState()
+  deferredState.status = 'recording'
+  deferredState.dir = dir
+  deferredState.startedAt = Date.now()
+  const deferredEvents = []
+  const deferredSegments = new Map()
+  let resolvePreview
+  const deferredCapture = createCapture(
+    {
+      root: dir,
+      models: 'models',
+      language: 'auto',
+      settings: { minRms: 0, meetingLanguage: 'auto' },
+      caps: { maxCaptions: 100 },
+      state: deferredState,
+      recognizer: {
+        transcribe() {
+          return { text: 'final while preview pending', lang: 'en' }
+        },
+      },
+      broadcast(message) {
+        deferredEvents.push(message)
+      },
+      voiceprints: {
+        offerLive() {},
+      },
+    },
+    {
+      now: () => 1000,
+      partialIntervalMs: 350,
+      createPreviewDecoder: () => ({
+        decode() {
+          return new Promise(resolve => {
+            resolvePreview = resolve
+          })
+        },
+        close() {},
+      }),
+    },
+  )
+  deferredSegments.set('mic', { samples: tone(8000), t0: 0, t1: 0.5 })
+  deferredCapture.preview({ draft: () => deferredSegments.get('mic') }, 'mic')
+  assert.equal(typeof resolvePreview, 'function', 'the preview worker request is in flight')
+  assert.equal(
+    deferredCapture.emit({ samples: tone(16000), t0: 0, t1: 1, source: 'mic' }),
+    true,
+    'final emission runs while the preview promise is still unresolved',
+  )
+  assert.equal(deferredState.captions.length, 1)
+  assert.equal(deferredState.partials.length, 0)
+  assert.equal(
+    deferredEvents.filter(event => event.type === 'caption' && event.partial !== true).length,
+    1,
+    'the final caption is broadcast immediately',
+  )
+  resolvePreview({ text: 'stale preview', lang: 'en' })
+  await settle()
+  assert.equal(deferredState.partials.length, 0, 'a late preview reply after the final is ignored')
+  assert.equal(deferredState.captions.length, 1)
+  assert.equal(deferredState.captions[0].text, 'final while preview pending')
+  assert.equal(
+    deferredEvents.filter(event => event.type === 'partial').length,
+    0,
+    'the late stale reply broadcasts no provisional update',
+  )
 
   console.log('streaming previews: provisional protocol and final boundaries passed')
 } finally {
