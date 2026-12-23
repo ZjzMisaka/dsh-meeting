@@ -1773,9 +1773,37 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * The first model result is visible, but no verification verdict exists yet.
+     * Keep this distinct from both the green verified state and the amber
+     * "needs review" state, which means an independent check has run.
+     */
+    function MinutesPreviewNotice({ t }) {
+      return h(
+        'div',
+        {
+          role: 'status',
+          'data-minutes-state': 'verifying',
+          style: {
+            margin: '0 0 12px',
+            padding: '8px 10px',
+            borderRadius: 8,
+            background: 'rgba(37,99,235,.12)',
+            border: '1px solid rgba(37,99,235,.35)',
+            fontSize: 12,
+            lineHeight: 1.6,
+          },
+        },
+        h('div', { style: { fontWeight: 600, color: '#1d4ed8' } }, t('minutesVerifying')),
+        h('div', { style: { opacity: 0.85 } }, t('minutesVerifyingHint')),
+      )
+    }
+
     /** The minutes of the meeting on screen, rendered from markdown. */
-    function MinutesPane({ t, minutes, audit, viewing, onJump }) {
-      const source = viewing ? viewing.minutes : minutes
+    function MinutesPane({ t, minutes, audit, viewing, onJump, preview }) {
+      const provisional =
+        preview && typeof preview.text === 'string' && preview.text.trim().length > 0 ? preview.text : null
+      const source = provisional !== null ? provisional : viewing ? viewing.minutes : minutes
       if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
       if (!source.trim()) {
         return h(
@@ -1798,7 +1826,12 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-      return h('div', null, h(MinutesAuditNotice, { t, audit }), renderMarkdown(source, onJump))
+      return h(
+        'div',
+        null,
+        provisional !== null ? h(MinutesPreviewNotice, { t }) : h(MinutesAuditNotice, { t, audit }),
+        renderMarkdown(source, onJump),
+      )
     }
 
     /** Saved meetings: the list only; batch actions live in the meeting row. */
@@ -2042,6 +2075,7 @@ window.__ModuleLoader__.load({
       targets,
       hasMinutes,
       minutesBusy,
+      minutesVerifying,
       onDiarize,
       onMatchVoiceprints,
       onAskDeleteDiarization,
@@ -2189,8 +2223,8 @@ window.__ModuleLoader__.load({
         buttons.push(
           actionButton(t('copyMinutes'), onCopyMinutes, {
             key: 'copyMinutes',
-            disabled: !hasMinutes,
-            reason: !hasMinutes ? t('reasonNoMinutes') : undefined,
+            disabled: !hasMinutes || minutesVerifying === true,
+            reason: minutesVerifying ? t('reasonMinutesVerifying') : !hasMinutes ? t('reasonNoMinutes') : undefined,
           }),
         )
       }
@@ -4617,6 +4651,9 @@ window.__ModuleLoader__.load({
               captions: value.captions ?? [],
               minutes: value.minutes ?? '',
               audit: value.audit ?? null,
+              // The engine's transient first-pass preview for this meeting, if
+              // its independent verification is still running.
+              preview: value.preview ?? null,
               // A re-cut knows the original it came from; an original knows the
               // re-cut inside its directory, if one exists.
               recutOf: (value.meeting && value.meeting.recutOf) || null,
@@ -4739,6 +4776,17 @@ window.__ModuleLoader__.load({
         if (viewing) void loadMeeting(viewing.id)
         else void loadMinutes()
       }, [viewing, loadMeeting, loadMinutes])
+      const previewId = state.minutesPreview ? state.minutesPreview.id : null
+      const seenPreview = React.useRef(null)
+
+      // The engine withdraws the preview only after the final minutes and audit
+      // have been written. Pull the replacement immediately so the page never
+      // falls back to an older document while waiting for the next poll.
+      React.useEffect(() => {
+        const previous = seenPreview.current
+        seenPreview.current = previewId
+        if (previous !== null && previewId === null) refreshMinutes()
+      }, [previewId, refreshMinutes])
 
       const requestMinutes = React.useCallback(async () => {
         if (requestLock.current) return
@@ -4845,7 +4893,7 @@ window.__ModuleLoader__.load({
           void loadMeeting(viewing.id)
         }, 2000)
         return () => clearInterval(id)
-      }, [tab, viewing && viewing.id, state.minutesGenerating, loadMeeting])
+      }, [tab, viewing && viewing.id, state.minutesGenerating, previewId, loadMeeting])
 
       // Keep the minutes tab live while auto-generation runs.
       React.useEffect(() => {
@@ -6066,6 +6114,14 @@ window.__ModuleLoader__.load({
           )
         }
       }
+      const minutesPreview = book.viewing
+        ? book.viewing.preview
+        : state.minutesPreview && state.minutesPreview.dir === state.dir
+          ? state.minutesPreview
+          : null
+      const minutesVerifying = Boolean(
+        minutesPreview && typeof minutesPreview.text === 'string' && minutesPreview.text.trim(),
+      )
       const actions =
         tab === 'transcript' || tab === 'minutes'
           ? h(MeetingActions, {
@@ -6083,6 +6139,7 @@ window.__ModuleLoader__.load({
               targets: config.targets,
               hasMinutes,
               minutesBusy: minutes.busy,
+              minutesVerifying,
               onDiarize: speakers.diarizeNow,
               onMatchVoiceprints: speakers.matchVoiceprints,
               onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
@@ -6217,6 +6274,7 @@ window.__ModuleLoader__.load({
                   audit: book.viewing ? book.viewing.audit : minutes.audit,
                   viewing: book.viewing,
                   onJump: view.jump,
+                  preview: minutesPreview,
                 })
               : h(HistoryPane, {
                   t,

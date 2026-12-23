@@ -60,6 +60,9 @@ export function buildStateView({
     minutesGenerating: minutes.generating === true,
     minutesError: minutes.error ?? null,
     minutesRequestDir: minutes.requestDir ?? null,
+    // The unverified first model result while its independent check is running.
+    // Transient engine memory only; minutes.md and minutes.audit.json stay final.
+    minutesPreview: minutes.preview ?? null,
     translateModel: settings.translateModel ?? 'auto',
     translateEffort: settings.translateEffort ?? 'off',
     translateContext: Number(settings.translateContext ?? 2),

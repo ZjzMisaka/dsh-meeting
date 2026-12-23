@@ -4,7 +4,7 @@ import { sep } from 'node:path'
 import { createMinutesService } from '../engine/minutes-state.js'
 
 const service = createMinutesService()
-assert.deepEqual(service.view(), { request: 0, requestDir: null, generating: false, error: null })
+assert.deepEqual(service.view(), { request: 0, requestDir: null, generating: false, error: null, preview: null })
 assert.equal(service.isGenerating(), false)
 
 assert.equal(service.setGenerating(true), true)
@@ -76,4 +76,50 @@ assert.equal(another.view().requestDir, null)
 another.request(reCut)
 assert.equal(service.view().requestDir, null)
 
-console.log('minutes service state: request, generating and error handshake passed')
+// A preview is transient memory for the one in-flight job. It is scoped to its
+// meeting, never changes a file, and cannot be cleared by a stale id.
+const previewService = createMinutesService()
+assert.equal(
+  previewService.setPreview({ dir, text: '# Too early' }),
+  null,
+  'a preview is refused outside a generating state',
+)
+previewService.setGenerating(true)
+const firstPreview = previewService.setPreview({
+  dir,
+  text: '# Draft\n\n- First result',
+  title: 'Draft',
+  language: 'en',
+  writer: 'automatic',
+})
+assert.ok(firstPreview && Number.isInteger(firstPreview.id))
+assert.equal(previewService.previewFor(dir).text, '# Draft\n\n- First result')
+assert.equal(previewService.previewFor(reCut), null, 'another meeting cannot see this preview')
+assert.equal(previewService.view().preview.id, firstPreview.id)
+assert.equal(previewService.clearPreview({ id: firstPreview.id + 1, dir }), false, 'a stale id clears nothing')
+assert.ok(previewService.previewFor(dir))
+const secondPreview = previewService.setPreview({ dir, text: '# Draft\n\n- Replacement' })
+assert.notEqual(secondPreview.id, firstPreview.id, 'each accepted preview has a new identity')
+assert.equal(previewService.clearPreview({ id: firstPreview.id }), false, 'the old id cannot withdraw the new preview')
+assert.equal(previewService.previewFor(dir).text, '# Draft\n\n- Replacement')
+assert.equal(previewService.clearPreview({ id: secondPreview.id }), true)
+assert.equal(previewService.previewFor(dir), null)
+assert.equal(previewService.setPreview({ dir, text: '   ' }), null, 'an empty preview is rejected')
+
+previewService.setPreview({ dir, text: '# Draft' })
+previewService.setGenerating(false)
+assert.equal(previewService.previewFor(dir), null, 'finishing the generating state withdraws the preview')
+
+previewService.setGenerating(true)
+previewService.setPreview({ dir, text: '# Draft' })
+previewService.forgetMeeting(reCut)
+assert.ok(previewService.previewFor(dir), 'deleting another meeting leaves the preview alone')
+previewService.forgetMeeting(dir)
+assert.equal(previewService.previewFor(dir), null, 'deleting its meeting withdraws the preview')
+
+previewService.setGenerating(true)
+previewService.setPreview({ dir, text: '# Draft' })
+previewService.recordGenerated({ dir, currentDir: dir })
+assert.equal(previewService.previewFor(dir), null, 'reported completion withdraws the matching preview')
+
+console.log('minutes service state: request, generating, preview and error handshake passed')

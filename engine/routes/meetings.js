@@ -96,6 +96,7 @@ export const meetingRoutes = [
         captions,
         minutes,
         audit,
+        preview: ctx.minutes.previewFor(dir),
         speakers: report
           ? {
               version: report.version ?? 2,

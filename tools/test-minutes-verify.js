@@ -19,6 +19,7 @@ import {
   inspectDraft,
   minuteSpeakerKey,
   minuteSpeakerLabel,
+  renderMinutes,
   textDigest,
   transcriptDigest,
   verificationPrompt,
@@ -198,6 +199,11 @@ assert.match(
 assert.match(built.markdown, /## Open questions\n\n- The launch may be delayed\. \[02:00 · 远程端发言人2\]\(#s0003\)/)
 assert.ok(!built.markdown.includes('Needs review'))
 
+// The first-pass preview uses the same document structure and caption links,
+// but has no verification verdict annotations because no check has run yet.
+const preview = renderMinutes({ title: prepared.title, language: 'en', claims: prepared.claims }, { provisional: true })
+assert.equal(preview, built.markdown, 'an all-verified result changes nothing except what the page reports')
+
 // A wrong id and a wrong quote are repaired only when the verifier supplies a
 // real id and an exact excerpt that passes the same deterministic checks.
 const broken = inspectDraft(
@@ -217,6 +223,16 @@ const broken = inspectDraft(
 assert.deepEqual(
   broken.claims[0].issues.map(issue => issue.code),
   ['citation-missing', 'quote-mismatch'],
+)
+const brokenPreview = renderMinutes({ title: 'Draft', language: 'en', claims: broken.claims }, { provisional: true })
+assert.ok(
+  !brokenPreview.includes('Needs review') && !brokenPreview.includes('待核实'),
+  'a pending verifier is not presented as a completed review with specific failure annotations',
+)
+assert.match(
+  brokenPreview,
+  /The team decided to ship on Friday\. \[00:02 · Alice\]\(#s0001\)/,
+  'a real caption stays a navigation anchor on the provisional document',
 )
 const repaired = applyVerification(broken, supported([['c001', 's0001', 'We decided to ship on Friday.']]), captions)
 assert.equal(repaired.status, 'verified')

@@ -363,6 +363,46 @@ try {
     'a minutes request broadcasts its busy state to open pages',
     minuteEvents.some(event => event.generating === true && event.requestDir),
   )
+  // The host may publish the first model result while verification is still in
+  // flight. It is visible by state, detail and push, but creates no final file.
+  const previewText = '# First pass\n\n- Unverified claim [00:00](#s0001)\n'
+  const postedPreview = await request('/minutes/preview', {
+    method: 'POST',
+    headers: minutesHeaders,
+    body: JSON.stringify({
+      dir: recutOnlyDir,
+      text: previewText,
+      title: 'First pass',
+      language: 'en',
+      writer: 'automatic',
+    }),
+  })
+  const postedPreviewBody = JSON.parse(postedPreview.body)
+  check(
+    'POST /minutes/preview accepts the first model result',
+    postedPreview.status === 200 && postedPreviewBody.preview?.text === previewText,
+    `status=${postedPreview.status}`,
+  )
+  const previewState = JSON.parse((await request('/state')).body)
+  check(
+    '/state exposes the transient preview while generating',
+    previewState.minutesGenerating === true &&
+      previewState.minutesPreview?.text === previewText &&
+      previewState.minutesPreview?.dir === recutOnlyDir,
+  )
+  await sleep(100)
+  check(
+    'a preview broadcasts to open pages',
+    minuteEvents.some(event => event.preview?.text === previewText),
+  )
+  const previewDetail = JSON.parse((await request(`/meetings/${recutOnlyId}`)).body)
+  check('the meeting detail carries its own transient preview', previewDetail.preview?.text === previewText)
+  const otherDetail = JSON.parse((await request(`/meetings/${encodeURIComponent(`${recutOnlyId}/recut`)}`)).body)
+  check('the preview is not exposed on another meeting detail', otherDetail.preview === null)
+  check(
+    'the preview does not create a final minutes file',
+    readFileSync(join(recutOnlyDir, 'recut', 'minutes.md'), 'utf8') === '# Re-cut title\n',
+  )
   const duplicateMinutes = await request('/minutes/generate', {
     method: 'POST',
     headers: minutesHeaders,
@@ -380,6 +420,16 @@ try {
     'finishing minutes clears the busy state for the next click',
     JSON.parse((await request('/state')).body).minutesGenerating === false,
   )
+  check(
+    'finishing minutes withdraws the transient preview',
+    JSON.parse((await request('/state')).body).minutesPreview === null,
+  )
+  const previewOutsideJob = await request('/minutes/preview', {
+    method: 'POST',
+    headers: minutesHeaders,
+    body: JSON.stringify({ dir: recutOnlyDir, text: previewText }),
+  })
+  check('a preview is refused when no minutes job is generating', previewOutsideJob.status === 409)
   minuteSocket.close()
 
   // ——— /state reuses a capability probe for a moment ———

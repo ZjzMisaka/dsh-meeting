@@ -13,6 +13,7 @@ import {
   formatMinuteTime,
   inspectDraft,
   minuteSpeakerLabel,
+  renderMinutes,
   verificationPrompt,
 } from '../lib/minutes-verify.js'
 import { LANG_NAME } from './llm.js'
@@ -136,6 +137,27 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
   const llmJson = (prompt, preferred, effort = 'auto', label = 'minutes', timeoutMs = MINUTES_TIMEOUT_MS) =>
     llm.askJson(prompt, preferred, { effort, timeoutMs, label })
 
+  /**
+   * Show the first model result while the independent check is still running.
+   * The preview lives only in engine memory; it is not a minutes.md write and
+   * never gets an audit. A preview outage is best effort and must not block or
+   * fail the actual generation.
+   */
+  const publishPreview = async ({ dir, prepared, language, writer }) => {
+    try {
+      const text = renderMinutes({ title: prepared.title, language, claims: prepared.claims }, { provisional: true })
+      await client.api('/minutes/preview', {
+        dir,
+        text,
+        title: prepared.title,
+        language,
+        writer,
+      })
+    } catch (error) {
+      logThrottled('minutes-preview', `could not publish a minutes preview for ${dir}: ${error.message}`)
+    }
+  }
+
   /** Per meeting: attempts, backoff timestamp and whether minutes exist. */
   const minutesState = new Map()
   /** Meetings worth remembering; the coldest are evicted once there are more. */
@@ -166,6 +188,7 @@ export function createMinutes({ client, llm, lifecycle, log, logThrottled, paths
     if (prepared.claims.length === 0) return null
     const language = minutesLanguageFor(captions, settings)
     const lines = captions.map(formatCaption)
+    await publishPreview({ dir, prepared, language, writer })
     let verdicts = null
     try {
       verdicts = await llmJson(

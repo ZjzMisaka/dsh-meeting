@@ -157,6 +157,7 @@ assert.deepEqual(Object.keys(view), [
   'minutesGenerating',
   'minutesError',
   'minutesRequestDir',
+  'minutesPreview',
   'translateModel',
   'translateEffort',
   'translateContext',
@@ -201,6 +202,7 @@ assert.deepEqual(view.retranslate, retranslate)
 assert.equal(view.translationRev, undefined, 'internal revision stays out of the visible snapshot')
 assert.equal(view.remoteAudioToken, 'secret')
 assert.equal(view.minutesGenerating, false)
+assert.equal(view.minutesPreview, null, 'no transient draft is exposed once generation finished')
 assert.equal(view.support.overlay, true)
 assert.equal(view.overlayLines, 3)
 

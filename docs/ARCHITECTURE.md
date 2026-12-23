@@ -38,7 +38,7 @@ It is pure data so both Node and the browser bundle can import it. Network respo
 
 Other shared modules:
 
-- `lib/minutes-verify.js`: deterministic citation checks, audit/digest helpers, prompts and rendering for verified minutes.
+- `lib/minutes-verify.js`: deterministic citation checks, audit/digest helpers, prompts and rendering for verified minutes or the unannotated first-pass preview.
 - `lib/ai-correction.js`: pure word/CJK-character diff and revised-text validation shared by the engine and host.
 - `lib/cjk.js`: language-neutral CJK text helpers.
 - `lib/paths.js` and `lib/platform.js`: Node-only path/platform resolution for the host.
@@ -54,7 +54,7 @@ Other shared modules:
 | `diarization` | background pyannote community-1 frame-level separation per source track, owns separation activity/progress, and applies aligned caption speaker reports |
 | `voiceprints` | explicitly enrolled local speaker profiles with multiple per-source templates, audition clips, the settings library (rename/merge/delete), WeSpeaker embedding worker, opt-in low-priority newest-first live matching, and a separate match step for speakers already separated by diarization |
 | `recut` | whole-meeting re-segmentation in a worker, owns re-cut activity/progress, and atomically replaces `recut/` |
-| `minutes` | request/result handshake between the page and the host-owned minutes model call: request directory, generating flag, and last error |
+| `minutes` | request/result handshake between the page and the host-owned minutes model call: request directory, generating flag, last error and a transient per-meeting preview of the first model result |
 | `refinement` | Whisper pass reservation, progress, skip/failure record and completion revision |
 | `download` | model-download busy flag, label, byte progress and result |
 | `sidecars` | overlay and system-audio child processes; owns the remote-audio port, per-launch token and readiness object |

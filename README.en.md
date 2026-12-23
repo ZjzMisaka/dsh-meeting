@@ -21,7 +21,7 @@ English | [中文](README.md) | [日本語](README.ja.md)
 | Refinement | Optional Whisper final pass, detected per language span and applied independently to each track |
 | Re-cut | Re-segments and re-transcribes the whole recording into the original's `recut/` directory while keeping the original; translations, minutes, speakers and refinement are separate, while live AI correction edits are carried to matching re-cut captions by text alignment |
 | Minutes | Brief, summary, decisions, action items and open questions, with transcript anchors |
-| Verification | Deterministic checks cover segments, quotes and times, and an independent model judges support. Unverified claims stay in place with an annotation and a clickable transcript link; the audit is stored in `minutes.audit.json` |
+| Verification | Deterministic checks cover segments, quotes and times, and an independent model judges support. Unverified claims stay in place with an annotation and a clickable transcript link; the audit is stored in `minutes.audit.json`. The first model result appears immediately as a clearly marked unverified draft and is replaced after verification; a failed check keeps the last verified minutes |
 | History | Opens saved meetings, switches between original and re-cut, deletes in batches, and remembers speaker names |
 | Interface | Follows the DSH language: Chinese, English and Japanese |
 

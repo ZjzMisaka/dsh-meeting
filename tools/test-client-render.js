@@ -152,14 +152,17 @@ const recutAudit = {
     },
   ],
 }
+let recutMinutes =
+  '# Recut minutes\n\n## Summary\n\n- Verified item [00:00](#r0001)\n- Pending budget claim [00:00](#r0001) 〔待核实：reasonPending〕\n'
+let recutPreview = null
 const detailFor = id =>
   id === recutId
     ? {
         meeting: { id, recutOf: originalId, recutId: null },
         captions: recutCaptions,
-        minutes:
-          '# Recut minutes\n\n## Summary\n\n- Verified item [00:00](#r0001)\n- Pending budget claim [00:00](#r0001) 〔待核实：reasonPending〕\n',
+        minutes: recutMinutes,
         audit: recutAudit,
+        preview: recutPreview,
       }
     : id === originalId
       ? { meeting: { id, recutOf: null, recutId }, captions: engineState.captions, minutes: '' }
@@ -579,6 +582,53 @@ try {
   assert.ok(pendingMinutesButton, 'the clicked minutes button switches label before the engine poll catches up')
   assert.equal(pendingMinutesButton.props['aria-disabled'], 'true', 'local pending disables it immediately')
   assert.equal(pendingMinutesButton.props.onClick, undefined)
+
+  // The first model result is shown while its independent check runs. It is a
+  // draft, not the old final document and not an amber "needs review" verdict.
+  recutPreview = {
+    id: 7,
+    dir: 'C:\\meetings\\20261210-130000\\recut',
+    text: '# Recut draft\n\n## Summary\n\n- First-pass budget item [00:00](#r0001)\n',
+    title: 'Recut draft',
+    language: 'en',
+    writer: 'automatic',
+    at: 1,
+  }
+  engineState.minutesGenerating = true
+  engineState.minutesPreview = recutPreview
+  tree = render()
+  click(tree, 'refresh')
+  await settle()
+  tree = render()
+  const previewText = textOf(tree)
+  assert.ok(previewText.includes('minutesVerifying'), 'the page says verification is still running')
+  assert.ok(previewText.includes('minutesVerifyingHint'), 'the page explains that this is a draft')
+  assert.ok(previewText.includes('First-pass budget item'), 'the first-pass minutes body is visible')
+  assert.ok(!previewText.includes('Pending budget claim'), 'the previous final document is replaced')
+  assert.ok(!previewText.includes('minutesPartial'), 'a checking draft is not shown as a completed review')
+  const previewCopyButton = buttons(tree).find(item => textOf(item).trim() === 'copyMinutes')
+  assert.ok(previewCopyButton)
+  assert.equal(previewCopyButton.props['aria-disabled'], 'true', 'copy is disabled before verification')
+  assert.equal(previewCopyButton.props.title, 'reasonMinutesVerifying')
+  assert.equal(previewCopyButton.props.onClick, undefined)
+
+  // Once the check has run, the final document and its normal audit state
+  // replace the draft and the copy action becomes available again.
+  recutMinutes = '# Recut minutes\n\n## Summary\n\n- Freshly verified claim [00:00](#r0001)\n'
+  recutPreview = null
+  engineState.minutesGenerating = false
+  engineState.minutesPreview = null
+  tree = render()
+  click(tree, 'refresh')
+  await settle()
+  tree = render()
+  const verifiedText = textOf(tree)
+  assert.ok(verifiedText.includes('Freshly verified claim'), 'the verified replacement is shown')
+  assert.ok(!verifiedText.includes('First-pass budget item'), 'the draft text is gone after replacement')
+  assert.ok(!verifiedText.includes('minutesVerifying'), 'the draft warning is gone after replacement')
+  assert.ok(verifiedText.includes('minutesPartial'), 'the final audit state replaces the checking warning')
+  const verifiedCopyButton = buttons(tree).find(item => textOf(item).trim() === 'copyMinutes')
+  assert.ok(verifiedCopyButton && typeof verifiedCopyButton.props.onClick === 'function')
 
   click(tree, 'openOriginal')
   tree = render()

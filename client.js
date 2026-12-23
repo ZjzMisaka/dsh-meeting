@@ -219,6 +219,8 @@
       minutesUnverified: '未校验：没有可用的校验记录',
       minutesStale: '校验已过期：转写、说话人或 AI 校正在这份纪要生成后发生了变更',
       minutesRepaired: '自动修复引用 {n} 处',
+      minutesVerifying: 'AI 草稿 · 尚未核实完毕，正在核实证据与引用…',
+      minutesVerifyingHint: '以下是根据第一次模型结果生成的草稿；核实完成后会自动替换为正式纪要。',
       renameSpeaker: '修改姓名',
       nameBook: '名字簿',
       nameBookEmpty: '还没有保存的名字',
@@ -494,6 +496,7 @@
       reasonNoSegmentation: '未安装分段模型（设置中下载）',
       reasonNoCaptions: '还没有字幕',
       reasonGenerating: '纪要生成中',
+      reasonMinutesVerifying: '正在核实纪要，暂不能复制',
       reasonNoMinutes: '还没有纪要',
       reasonBusy: '有任务进行中',
       reasonOffline: '引擎未启动',
@@ -577,6 +580,9 @@
       minutesStale:
         'Verification is stale: the transcript, a speaker or AI corrections changed after these minutes were generated',
       minutesRepaired: 'Citations repaired automatically: {n}',
+      minutesVerifying: 'AI draft · Not verified yet — checking evidence and citations…',
+      minutesVerifyingHint:
+        'This draft comes from the first model response. The verified minutes will replace it automatically when checking finishes.',
       renameSpeaker: 'Rename',
       nameBook: 'Name book',
       nameBookEmpty: 'No saved names yet',
@@ -871,6 +877,7 @@
       reasonNoSegmentation: 'segmentation model is missing (download it in Settings)',
       reasonNoCaptions: 'no captions yet',
       reasonGenerating: 'minutes are being generated',
+      reasonMinutesVerifying: 'minutes are still being verified; copying is unavailable',
       reasonNoMinutes: 'no minutes yet',
       reasonBusy: 'a job is running',
       reasonOffline: 'engine is not running',
@@ -956,6 +963,9 @@
       minutesUnverified: '未検証：利用できる検証記録がありません',
       minutesStale: '検証が古くなっています：議事録の生成後に文字起こし、話者、または AI 補正が変更されました',
       minutesRepaired: '引用を自動修正：{n} 件',
+      minutesVerifying: 'AI 下書き · まだ検証が完了していません。根拠と引用を確認中…',
+      minutesVerifyingHint:
+        '最初のモデル応答から作った下書きです。確認が終わると検証済みの議事録に自動で置き換わります。',
       renameSpeaker: '名前を変更',
       nameBook: '名前帳',
       nameBookEmpty: '保存された名前はまだありません',
@@ -1249,6 +1259,7 @@
       reasonNoSegmentation: 'セグメンテーションモデルがありません（設定からダウンロード）',
       reasonNoCaptions: '字幕はまだありません',
       reasonGenerating: '議事録を生成中です',
+      reasonMinutesVerifying: '議事録を確認中です。コピーはまだできません',
       reasonNoMinutes: '議事録はまだありません',
       reasonBusy: 'タスクが実行中です',
       reasonOffline: 'エンジンが起動していません',
@@ -3437,8 +3448,30 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             : null,
         )
       }
-      function MinutesPane({ t, minutes, audit, viewing, onJump }) {
-        const source = viewing ? viewing.minutes : minutes
+      function MinutesPreviewNotice({ t }) {
+        return h(
+          'div',
+          {
+            role: 'status',
+            'data-minutes-state': 'verifying',
+            style: {
+              margin: '0 0 12px',
+              padding: '8px 10px',
+              borderRadius: 8,
+              background: 'rgba(37,99,235,.12)',
+              border: '1px solid rgba(37,99,235,.35)',
+              fontSize: 12,
+              lineHeight: 1.6,
+            },
+          },
+          h('div', { style: { fontWeight: 600, color: '#1d4ed8' } }, t('minutesVerifying')),
+          h('div', { style: { opacity: 0.85 } }, t('minutesVerifyingHint')),
+        )
+      }
+      function MinutesPane({ t, minutes, audit, viewing, onJump, preview }) {
+        const provisional =
+          preview && typeof preview.text === 'string' && preview.text.trim().length > 0 ? preview.text : null
+        const source = provisional !== null ? provisional : viewing ? viewing.minutes : minutes
         if (source === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
         if (!source.trim()) {
           return h(
@@ -3461,7 +3494,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             ),
           )
         }
-        return h('div', null, h(MinutesAuditNotice, { t, audit }), renderMarkdown(source, onJump))
+        return h(
+          'div',
+          null,
+          provisional !== null ? h(MinutesPreviewNotice, { t }) : h(MinutesAuditNotice, { t, audit }),
+          renderMarkdown(source, onJump),
+        )
       }
       function HistoryPane({ t, history, viewing, selected, setSelected, onOpen }) {
         if (history === null) return h('div', { style: { opacity: 0.5, padding: 24, fontSize: 13 } }, t('loading'))
@@ -3699,6 +3737,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         targets,
         hasMinutes,
         minutesBusy,
+        minutesVerifying,
         onDiarize,
         onMatchVoiceprints,
         onAskDeleteDiarization,
@@ -3840,8 +3879,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           buttons.push(
             actionButton(t('copyMinutes'), onCopyMinutes, {
               key: 'copyMinutes',
-              disabled: !hasMinutes,
-              reason: !hasMinutes ? t('reasonNoMinutes') : void 0,
+              disabled: !hasMinutes || minutesVerifying === true,
+              reason: minutesVerifying ? t('reasonMinutesVerifying') : !hasMinutes ? t('reasonNoMinutes') : void 0,
             }),
           )
         }
@@ -6197,6 +6236,9 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 captions: value.captions ?? [],
                 minutes: value.minutes ?? '',
                 audit: value.audit ?? null,
+                // The engine's transient first-pass preview for this meeting, if
+                // its independent verification is still running.
+                preview: value.preview ?? null,
                 // A re-cut knows the original it came from; an original knows the
                 // re-cut inside its directory, if one exists.
                 recutOf: (value.meeting && value.meeting.recutOf) || null,
@@ -6286,6 +6328,13 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           if (viewing) void loadMeeting(viewing.id)
           else void loadMinutes()
         }, [viewing, loadMeeting, loadMinutes])
+        const previewId = state.minutesPreview ? state.minutesPreview.id : null
+        const seenPreview = React.useRef(null)
+        React.useEffect(() => {
+          const previous = seenPreview.current
+          seenPreview.current = previewId
+          if (previous !== null && previewId === null) refreshMinutes()
+        }, [previewId, refreshMinutes])
         const requestMinutes = React.useCallback(async () => {
           if (requestLock.current) return
           const before = viewing ? viewing.minutes : minutes
@@ -6377,7 +6426,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             void loadMeeting(viewing.id)
           }, 2e3)
           return () => clearInterval(id)
-        }, [tab, viewing && viewing.id, state.minutesGenerating, loadMeeting])
+        }, [tab, viewing && viewing.id, state.minutesGenerating, previewId, loadMeeting])
         React.useEffect(() => {
           if (tab !== 'minutes' || viewing) return void 0
           void loadMinutes()
@@ -7430,6 +7479,14 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             )
           }
         }
+        const minutesPreview = book.viewing
+          ? book.viewing.preview
+          : state.minutesPreview && state.minutesPreview.dir === state.dir
+            ? state.minutesPreview
+            : null
+        const minutesVerifying = Boolean(
+          minutesPreview && typeof minutesPreview.text === 'string' && minutesPreview.text.trim(),
+        )
         const actions =
           tab === 'transcript' || tab === 'minutes'
             ? h(MeetingActions, {
@@ -7447,6 +7504,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 targets: config.targets,
                 hasMinutes,
                 minutesBusy: minutes.busy,
+                minutesVerifying,
                 onDiarize: speakers.diarizeNow,
                 onMatchVoiceprints: speakers.matchVoiceprints,
                 onAskDeleteDiarization: () => speakers.setConfirmDiarizeDelete(true),
@@ -7580,6 +7638,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                     audit: book.viewing ? book.viewing.audit : minutes.audit,
                     viewing: book.viewing,
                     onJump: view.jump,
+                    preview: minutesPreview,
                   })
                 : h(HistoryPane, {
                     t,

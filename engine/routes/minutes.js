@@ -38,7 +38,33 @@ export const minuteRoutes = [
           }
         }
       }
-      return sendJson(req, res, 200, { dir: ctx.state.dir, minutes, audit })
+      return sendJson(req, res, 200, {
+        dir: ctx.state.dir,
+        minutes,
+        audit,
+        preview: ctx.state.dir ? ctx.minutes.previewFor(ctx.state.dir) : null,
+      })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/minutes/preview',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        if (!ctx.minutes.isGenerating()) return sendJson(req, res, 409, { error: 'not-generating' })
+        const dir = ctx.store.resolveTarget(payload)
+        if (!dir) return sendJson(req, res, 400, { error: 'no-such-meeting' })
+        const preview = ctx.minutes.setPreview({
+          dir,
+          text: payload.text,
+          title: payload.title,
+          language: payload.language,
+          writer: payload.writer,
+        })
+        if (!preview) return sendJson(req, res, 400, { error: 'bad-preview' })
+        ctx.broadcast({ type: 'minutes', ...ctx.minutes.view() })
+        return sendJson(req, res, 200, { preview })
+      })
     },
   },
   {
