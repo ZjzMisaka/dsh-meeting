@@ -82,5 +82,8 @@ export function buildStateView({
     llmRoutes: state.llmRoutes,
     speakers: state.speakerCount,
     captions: state.captions.slice(-caps.stateCaptionWindow),
+    // Live drafts only: never persisted, counted, translated or included in the
+    // caption window above. A final caption replaces the draft for its source.
+    partials: (state.partials ?? []).map(partial => ({ ...partial })),
   }
 }

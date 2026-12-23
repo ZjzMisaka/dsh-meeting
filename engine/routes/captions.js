@@ -6,6 +6,7 @@
  * picked up without re-reading the whole meeting.
  */
 import { sendJson } from '../http.js'
+import { captionId } from '../lib/caption.js'
 
 export const captionRoutes = [
   {
@@ -18,9 +19,28 @@ export const captionRoutes = [
       const since = Number(url.searchParams.get('since') ?? 0)
       const rev = Number(url.searchParams.get('rev') ?? -1)
       const updated = rev >= 0 ? state.captions.filter(c => (c.trRev ?? 0) > rev) : []
+      const captions = state.captions.filter(c => c.seq >= since).slice(0, 50)
+      // A reconnecting overlay used to catch up only on closed segments, so a
+      // provisional line would vanish until the speaker paused. Send the
+      // current draft as the synthetic next caption; the native overlays already
+      // replace a row when a later caption has the same seq.
+      const partial = state.status === 'recording' ? state.partials?.[state.partials.length - 1] : null
+      if (partial) {
+        const seq = state.seq + 1
+        captions.push({
+          seq,
+          id: captionId(seq),
+          t0: partial.t0,
+          t1: partial.t1,
+          text: partial.text,
+          lang: partial.lang,
+          partial: true,
+          ...(partial.source ? { source: partial.source } : {}),
+        })
+      }
       return sendJson(req, res, 200, {
         status: state.status,
-        captions: state.captions.filter(c => c.seq >= since).slice(0, 50),
+        captions,
         rev: ctx.translate.translationRevision(),
         updated: updated.map(c => ({
           id: c.id,

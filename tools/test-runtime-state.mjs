@@ -13,6 +13,8 @@ assert.equal(first.status, 'idle')
 assert.deepEqual(first.captions, [])
 assert.notEqual(first.captions, second.captions, 'a second runtime must not share caption storage')
 assert.notEqual(first.tracks, second.tracks, 'a second runtime must not share its track list')
+assert.deepEqual(first.partials, [])
+assert.notEqual(first.partials, second.partials, 'a second runtime must not share provisional caption storage')
 first.captions.push({ id: 's0001' })
 first.tracks.push('mic')
 assert.deepEqual(second.captions, [])
@@ -54,6 +56,7 @@ state.dir = '/meetings/20260101-000000'
 state.startedAt = 123
 state.seq = 9
 state.captions = [{ id: 's0001' }, { id: 's0002' }, { id: 's0003' }, { id: 's0004' }, { id: 's0005' }]
+state.partials = [{ source: 'mic', t0: 1.2, t1: 2, text: '正在识别', lang: 'zh' }]
 state.speakerCount = 3
 state.speakerQuality = { accepted: true }
 state.speakerTracks = { mic: 2 }
@@ -177,6 +180,7 @@ assert.deepEqual(Object.keys(view), [
   'llmRoutes',
   'speakers',
   'captions',
+  'partials',
 ])
 assert.equal(view.status, 'recording')
 assert.equal(view.count, 5, 'count is the in-memory caption array length')
@@ -184,6 +188,8 @@ assert.equal(view.countTotal, 9, 'countTotal keeps counting beyond the in-memory
 assert.deepEqual(view.captions, [{ id: 's0003' }, { id: 's0004' }, { id: 's0005' }])
 assert.notEqual(view.captions, state.captions, 'the response gets a copy of the bounded window')
 assert.equal(state.captions.length, 5, 'building a snapshot must not trim live state')
+assert.deepEqual(view.partials, [{ source: 'mic', t0: 1.2, t1: 2, text: '正在识别', lang: 'zh' }])
+assert.notEqual(view.partials, state.partials, 'the response gets a copy of the provisional lines')
 assert.equal(view.expectedSpeakers, 2)
 assert.equal(view.translateContext, 3)
 assert.equal(view.remoteMeeting, true)
@@ -239,5 +245,6 @@ assert.equal(minimal.micProcessing, 'clean')
 assert.equal(minimal.micDeviceId, '')
 assert.equal(minimal.remoteAudio.status, 'off')
 assert.deepEqual(minimal.captions, [])
+assert.deepEqual(minimal.partials, [])
 
 console.log('runtime state and /state projection: all assertions passed')

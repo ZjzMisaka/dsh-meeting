@@ -235,6 +235,7 @@
       remoteSpeaker: '远程端发言人 {n}',
       sourceMic: '麦克风',
       sourceRemote: '远程',
+      recognizing: '识别中…',
       autoLanguage: '自动（会议主导语言）',
       minutesModel: '纪要模型',
       minutesEffort: '纪要思考',
@@ -598,6 +599,7 @@
       remoteSpeaker: 'Remote-end speaker {n}',
       sourceMic: 'Microphone',
       sourceRemote: 'Remote',
+      recognizing: 'Recognizing…',
       autoLanguage: 'Auto (meeting language)',
       minutesModel: 'Minutes model',
       minutesEffort: 'Minutes reasoning',
@@ -981,6 +983,7 @@
       remoteSpeaker: 'リモート話者 {n}',
       sourceMic: 'マイク',
       sourceRemote: 'リモート',
+      recognizing: '認識中…',
       autoLanguage: '自動（会議の言語）',
       minutesModel: '議事録モデル',
       minutesEffort: '議事録の思考',
@@ -2164,6 +2167,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 if (
                   message &&
                   (message.type === 'caption' ||
+                    message.type === 'partial' ||
                     message.type === 'status' ||
                     message.type === 'translations' ||
                     message.type === 'ai' ||
@@ -3392,26 +3396,59 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         )
       }
       const MemoCaptionRow = memo(CaptionRow)
-      function TranscriptView({ t, captions, status, renaming, showRefined, openRefined, ...row }) {
-        if (captions.length === 0) {
+      function PartialCaptionRow({ t, partial }) {
+        const source =
+          partial.source === 'remote' ? t('sourceRemote') : partial.source === 'mic' ? t('sourceMic') : null
+        return h(
+          'div',
+          {
+            key: `partial:${partial.source || 'mic'}`,
+            style: { display: 'flex', gap: 10, padding: '3px 6px', alignItems: 'baseline', opacity: 0.78 },
+          },
+          h(
+            'span',
+            {
+              style: {
+                flex: '0 0 auto',
+                fontSize: 11,
+                opacity: 0.6,
+                fontVariantNumeric: 'tabular-nums',
+              },
+            },
+            fmtTime(partial.t0),
+          ),
+          source ? h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55 } }, source) : null,
+          h(
+            'div',
+            { style: { flex: 1, minWidth: 0 } },
+            h('span', { style: { fontStyle: 'italic' } }, partial.text),
+            h('span', { style: { marginLeft: 8, fontSize: 11, fontStyle: 'normal', opacity: 0.5 } }, t('recognizing')),
+          ),
+        )
+      }
+      function TranscriptView({ t, captions, partials = [], status, renaming, showRefined, openRefined, ...row }) {
+        if (captions.length === 0 && partials.length === 0) {
           return h(
             'div',
             { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
             status === 'offline' ? t('engineDown') : t('emptyTranscript'),
           )
         }
-        return captions.map(caption => {
-          const isRenaming = Boolean(renaming && renaming.id === caption.id)
-          return h(MemoCaptionRow, {
-            key: caption.id,
-            t,
-            caption,
-            ...row,
-            isRenaming,
-            renameValue: isRenaming ? renaming.value : '',
-            refinedOpen: Boolean(showRefined || openRefined[caption.id]),
-          })
-        })
+        return [
+          ...captions.map(caption => {
+            const isRenaming = Boolean(renaming && renaming.id === caption.id)
+            return h(MemoCaptionRow, {
+              key: caption.id,
+              t,
+              caption,
+              ...row,
+              isRenaming,
+              renameValue: isRenaming ? renaming.value : '',
+              refinedOpen: Boolean(showRefined || openRefined[caption.id]),
+            })
+          }),
+          ...partials.map(partial => h(PartialCaptionRow, { t, partial })),
+        ]
       }
       function MinutesAuditNotice({ t, audit }) {
         const counts = (audit && audit.counts) || {}
@@ -6954,6 +6991,8 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         const book = useMeetingBook(t, tab, setTab, noticeBoard, voiceprints)
         const config = useSettings()
         const captions = book.viewing ? book.viewing.captions : state.captions || []
+        const partials =
+          !book.viewing && state.status === 'recording' && Array.isArray(state.partials) ? state.partials : []
         const speakers = useSpeakers(t, book.viewing, book.loadMeeting, noticeBoard, state, voiceprints)
         const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting, noticeBoard)
         const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets, state, noticeBoard)
@@ -7372,6 +7411,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           tab,
           setTab,
           captions,
+          partials,
           recording,
           microphones,
           recutPair,
@@ -7412,6 +7452,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           tab,
           setTab,
           captions,
+          partials,
           recording,
           recutPair,
           hasRecut,
@@ -7440,12 +7481,15 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           voiceprints,
         } = session
         const listRef = React.useRef(null)
+        const partialTail = partials.map(partial => partial.text).join('\n')
         React.useEffect(() => {
           const node = listRef.current
           if (node && tab === 'transcript' && !view.query) node.scrollTop = node.scrollHeight
-        }, [captions.length, tab])
+        }, [captions.length, partialTail, tab, view.query])
         const rowVisible =
-          tab === 'history' ? (book.history?.length ?? 0) > 0 : Boolean(book.viewing) || captions.length > 0
+          tab === 'history'
+            ? (book.history?.length ?? 0) > 0
+            : Boolean(book.viewing) || captions.length > 0 || partials.length > 0
         const pickedCount = Object.keys(book.selected).filter(id => book.selected[id]).length
         const historyCount = (book.history || []).length
         const context = []
@@ -7615,6 +7659,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
               ? h(TranscriptView, {
                   t,
                   captions,
+                  partials,
                   status: state.status,
                   query: view.query,
                   highlight: view.highlight,

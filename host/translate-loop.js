@@ -560,7 +560,9 @@ export function createTranslateLoop({ port, token = '', client, llm, lifecycle, 
     socket.addEventListener('message', event => {
       try {
         const message = JSON.parse(String(event.data))
-        if (message && message.type === 'caption') scheduleTick()
+        // Provisional ASR lines are display-only. Translation and AI correction
+        // stay keyed to final captions from the engine's finished transcript.
+        if (message && message.type === 'caption' && message.partial !== true) scheduleTick()
       } catch {
         // Best-effort: a malformed control frame is not a caption; the next one counts.
       }

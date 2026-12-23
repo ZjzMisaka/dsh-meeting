@@ -262,6 +262,7 @@ function onIngestFrame(socket, data, isBinary, trackInfo = { legacy: true, track
   state.receivedSamples = (state.receivedSamples ?? 0) + samples.length
   if (runtime.wavWriter) runtime.wavWriter.write(samples)
   for (const segment of speech.segmenter.feed(samples)) runtime.capture.emit(segment)
+  runtime.capture.preview(speech.segmenter)
 }
 
 runtime.capture.loadLatestMeeting()

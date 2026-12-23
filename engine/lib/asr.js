@@ -115,6 +115,45 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
   let fed = 0
   let emitted = 0
   let pending = new Float32Array(0)
+  // The draft view below keeps the audio of the utterance the VAD has not
+  // released yet. It is a small ring rather than an ever-growing array: the
+  // detector can hold at most one max-length segment, and a forced cut resets
+  // the draft to the cut point.
+  const capacity = Math.ceil((maxSegmentSeconds + 1) * SAMPLE_RATE)
+  const history = new Float32Array(capacity)
+  const preroll = Math.round(SAMPLE_RATE * 0.3)
+  let received = 0
+  let stored = 0
+  let speaking = false
+  let draftStart = 0
+
+  /** Append input audio to the bounded history. `received` is an absolute index. */
+  function remember(samples) {
+    if (samples.length >= capacity) {
+      history.set(samples.subarray(samples.length - capacity))
+      received += samples.length
+      stored = capacity
+      return
+    }
+    const at = received % capacity
+    const head = Math.min(samples.length, capacity - at)
+    history.set(samples.subarray(0, head), at)
+    if (head < samples.length) history.set(samples.subarray(head), 0)
+    received += samples.length
+    stored = Math.min(capacity, stored + samples.length)
+  }
+
+  /** Copy `[from, to)` out of the ring; callers clamp both ends beforehand. */
+  function recall(from, to) {
+    const length = Math.max(0, to - from)
+    const out = new Float32Array(length)
+    if (length === 0) return out
+    const at = from % capacity
+    const head = Math.min(length, capacity - at)
+    out.set(history.subarray(at, at + head))
+    if (head < length) out.set(history.subarray(0, length - head), head)
+    return out
+  }
 
   /** Hand out the front segment, remembering where it ended. */
   function take() {
@@ -126,6 +165,7 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
 
   /** @param {Float32Array} chunk @returns {{samples: Float32Array, t0: number, t1: number}[]} */
   function feed(chunk) {
+    remember(chunk)
     const merged = new Float32Array(pending.length + chunk.length)
     merged.set(pending)
     merged.set(chunk, pending.length)
@@ -135,6 +175,20 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
       vad.acceptWaveform(merged.subarray(offset, offset + FRAME))
       fed += FRAME
       while (!vad.isEmpty()) out.push(take())
+      // The detector only exposes a segment once it closes (or hits the
+      // duration cap). While it is still speaking, remember where this draft
+      // began, including a short pre-roll for the onset the detector needed a
+      // few frames to confirm. A forced cut advances the start to the cut so
+      // the next draft never repeats the finalized audio.
+      if (vad.isDetected()) {
+        if (!speaking) {
+          speaking = true
+          draftStart = Math.max(emitted, fed - FRAME - preroll)
+        }
+        if (emitted > draftStart) draftStart = emitted
+      } else {
+        speaking = false
+      }
     }
     pending = merged.slice(offset)
     return out
@@ -156,12 +210,32 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
     vad.flush()
     const out = []
     while (!vad.isEmpty()) out.push(take())
+    speaking = false
     return out
+  }
+
+  /**
+   * Audio of the speech that is still in progress, or null between utterances.
+   *
+   * SenseVoice is an offline model, so this is not a stateful streaming
+   * recognizer: callers re-decode this growing window at a throttled cadence
+   * and keep the last non-empty transcript as the provisional line. The
+   * returned samples cover the same audio the final segment will cover; the
+   * final VAD segment remains the source of truth for the saved caption.
+   *
+   * @returns {{samples: Float32Array, t0: number, t1: number}|null}
+   */
+  function draft() {
+    if (!speaking) return null
+    const from = Math.max(emitted, draftStart, received - stored)
+    if (from >= received) return null
+    return { samples: recall(from, received), t0: from / SAMPLE_RATE, t1: received / SAMPLE_RATE }
   }
 
   return {
     feed,
     flush,
+    draft,
     get seconds() {
       return fed / SAMPLE_RATE
     },

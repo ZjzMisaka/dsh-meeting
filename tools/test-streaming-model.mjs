@@ -1,0 +1,98 @@
+/**
+ * Model-backed streaming check: the real Silero VAD draft and SenseVoice must
+ * produce live provisional text while speech is in progress, then leave exactly
+ * the final VAD segments as persisted captions (no previews in that list).
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createCapture } from '../engine/capture.js'
+import { createRecognizer, createSegmenter } from '../engine/lib/asr.js'
+import { captionId } from '../engine/lib/caption.js'
+import { createRuntimeState } from '../engine/runtime-state.js'
+import { readWav } from '../engine/lib/wav.js'
+
+const models = resolve(process.argv[2] ?? 'models')
+const { samples } = readWav(join(process.cwd(), 'samples', 'zh.wav'))
+const dir = mkdtempSync(join(tmpdir(), 'dsh-meeting-streaming-model-'))
+
+try {
+  const state = createRuntimeState()
+  state.status = 'recording'
+  state.dir = dir
+  state.startedAt = Date.now()
+  const events = []
+  let now = 0
+  const runtime = {
+    root: dir,
+    models,
+    language: 'auto',
+    settings: { minRms: 0, meetingLanguage: 'auto' },
+    caps: { maxCaptions: 1000 },
+    state,
+    recognizer: createRecognizer({ models, language: 'auto' }),
+    broadcast(message) {
+      events.push(message)
+    },
+    voiceprints: {
+      offerLive() {},
+    },
+  }
+  const capture = createCapture(runtime, { now: () => now, partialIntervalMs: 300 })
+  const segmenter = createSegmenter({ models })
+  const chunk = 1600
+  const seen = []
+  for (let at = 0; at < samples.length; at += chunk) {
+    for (const segment of segmenter.feed(samples.subarray(at, Math.min(samples.length, at + chunk)))) {
+      capture.emit(segment)
+    }
+    now += 600
+    const finalsBefore = state.captions.length
+    capture.preview(segmenter)
+    assert.equal(state.captions.length, finalsBefore, 'a preview must never append a real caption')
+    if (state.partials.length > 0) {
+      const partial = state.partials.at(-1)
+      assert.ok(partial.text.trim().length > 0)
+      assert.ok(Number.isFinite(partial.t0) && Number.isFinite(partial.t1) && partial.t1 > partial.t0)
+      if (seen.at(-1) !== partial.text) seen.push(partial.text)
+    }
+  }
+  for (const segment of segmenter.flush()) capture.emit(segment)
+  now += 600
+  capture.preview(segmenter)
+
+  assert.ok(state.captions.length > 0, 'the sample produced final captions')
+  assert.ok(seen.length >= 2, `the growing SenseVoice preview changed at least twice (saw ${JSON.stringify(seen)})`)
+  assert.deepEqual(state.partials, [], 'no provisional line survives the last VAD final')
+  assert.deepEqual(
+    state.captions.map(caption => caption.seq),
+    state.captions.map((_, index) => index + 1),
+  )
+  assert.deepEqual(
+    state.captions.map(caption => caption.id),
+    state.captions.map(caption => captionId(caption.seq)),
+  )
+  assert.ok(
+    events.some(event => event.type === 'caption' && event.partial === true),
+    'the overlay received provisional captions',
+  )
+  assert.ok(
+    events.filter(event => event.type === 'caption' && event.partial !== true).length === state.captions.length,
+    'one non-partial overlay caption was sent for each final caption',
+  )
+  const lines = readFileSync(join(dir, 'transcript.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(lines.length, state.captions.length, 'only finals were persisted')
+  assert.deepEqual(
+    lines.map(line => JSON.parse(line).text),
+    state.captions.map(caption => caption.text),
+  )
+  assert.ok(
+    events.some(event => event.type === 'partial'),
+    'the page was notified of preview updates',
+  )
+
+  console.log(`model streaming: ${state.captions.length} final captions, ${seen.length} preview steps`)
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}

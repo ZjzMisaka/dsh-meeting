@@ -13,6 +13,10 @@ export function createRecordingState() {
     dir: null,
     startedAt: null,
     captions: [],
+    // Provisional, unpersisted lines decoded from the in-progress VAD segment.
+    // They are replaced by a caption when the segment closes and are never part
+    // of the transcript, translation queue or translation context.
+    partials: [],
     seq: 0,
     tracks: [],
   }

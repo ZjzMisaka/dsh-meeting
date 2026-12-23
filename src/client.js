@@ -318,6 +318,7 @@ window.__ModuleLoader__.load({
               if (
                 message &&
                 (message.type === 'caption' ||
+                  message.type === 'partial' ||
                   message.type === 'status' ||
                   message.type === 'translations' ||
                   message.type === 'ai' ||
@@ -1713,27 +1714,66 @@ window.__ModuleLoader__.load({
     /** Rows are props-only, so a tick that changes nothing re-renders nothing. */
     const MemoCaptionRow = memo(CaptionRow)
 
+    /**
+     * A VAD segment that is still being spoken. SenseVoice is offline, so the
+     * text is re-decoded from the growing window and replaced as it gets more
+     * complete; it has no sequence number, translations, speaker or play clip
+     * until the engine closes the segment and emits the final caption.
+     */
+    function PartialCaptionRow({ t, partial }) {
+      const source = partial.source === 'remote' ? t('sourceRemote') : partial.source === 'mic' ? t('sourceMic') : null
+      return h(
+        'div',
+        {
+          key: `partial:${partial.source || 'mic'}`,
+          style: { display: 'flex', gap: 10, padding: '3px 6px', alignItems: 'baseline', opacity: 0.78 },
+        },
+        h(
+          'span',
+          {
+            style: {
+              flex: '0 0 auto',
+              fontSize: 11,
+              opacity: 0.6,
+              fontVariantNumeric: 'tabular-nums',
+            },
+          },
+          fmtTime(partial.t0),
+        ),
+        source ? h('span', { style: { flex: '0 0 auto', fontSize: 11, opacity: 0.55 } }, source) : null,
+        h(
+          'div',
+          { style: { flex: 1, minWidth: 0 } },
+          h('span', { style: { fontStyle: 'italic' } }, partial.text),
+          h('span', { style: { marginLeft: 8, fontSize: 11, fontStyle: 'normal', opacity: 0.5 } }, t('recognizing')),
+        ),
+      )
+    }
+
     /** The caption list, or the reason there is none. */
-    function TranscriptView({ t, captions, status, renaming, showRefined, openRefined, ...row }) {
-      if (captions.length === 0) {
+    function TranscriptView({ t, captions, partials = [], status, renaming, showRefined, openRefined, ...row }) {
+      if (captions.length === 0 && partials.length === 0) {
         return h(
           'div',
           { style: { opacity: 0.55, padding: 40, textAlign: 'center', fontSize: 13 } },
           status === 'offline' ? t('engineDown') : t('emptyTranscript'),
         )
       }
-      return captions.map(caption => {
-        const isRenaming = Boolean(renaming && renaming.id === caption.id)
-        return h(MemoCaptionRow, {
-          key: caption.id,
-          t,
-          caption,
-          ...row,
-          isRenaming,
-          renameValue: isRenaming ? renaming.value : '',
-          refinedOpen: Boolean(showRefined || openRefined[caption.id]),
-        })
-      })
+      return [
+        ...captions.map(caption => {
+          const isRenaming = Boolean(renaming && renaming.id === caption.id)
+          return h(MemoCaptionRow, {
+            key: caption.id,
+            t,
+            caption,
+            ...row,
+            isRenaming,
+            renameValue: isRenaming ? renaming.value : '',
+            refinedOpen: Boolean(showRefined || openRefined[caption.id]),
+          })
+        }),
+        ...partials.map(partial => h(PartialCaptionRow, { t, partial })),
+      ]
     }
 
     /** Document-level verification state; per-claim annotations live in the minutes body. */
@@ -5529,6 +5569,10 @@ window.__ModuleLoader__.load({
       const book = useMeetingBook(t, tab, setTab, noticeBoard, voiceprints)
       const config = useSettings()
       const captions = book.viewing ? book.viewing.captions : state.captions || []
+      // Draft lines belong only to the live meeting being recorded; a viewed
+      // saved meeting never shows them and the engine drops them on stop.
+      const partials =
+        !book.viewing && state.status === 'recording' && Array.isArray(state.partials) ? state.partials : []
       const speakers = useSpeakers(t, book.viewing, book.loadMeeting, noticeBoard, state, voiceprints)
       const minutes = useMinutes(t, tab, state, book.viewing, book.loadMeeting, noticeBoard)
       const jobs = useJobs(t, book.viewing, book.loadMeeting, book.loadHistory, config.targets, state, noticeBoard)
@@ -5996,6 +6040,7 @@ window.__ModuleLoader__.load({
         tab,
         setTab,
         captions,
+        partials,
         recording,
         microphones,
         recutPair,
@@ -6039,6 +6084,7 @@ window.__ModuleLoader__.load({
         tab,
         setTab,
         captions,
+        partials,
         recording,
         recutPair,
         hasRecut,
@@ -6067,17 +6113,20 @@ window.__ModuleLoader__.load({
         voiceprints,
       } = session
       const listRef = React.useRef(null)
+      const partialTail = partials.map(partial => partial.text).join('\n')
 
       React.useEffect(() => {
         const node = listRef.current
         // While a search is active the view follows the matches, not the tail.
         if (node && tab === 'transcript' && !view.query) node.scrollTop = node.scrollHeight
-      }, [captions.length, tab])
+      }, [captions.length, partialTail, tab, view.query])
 
       // The meeting row exists only when it has an object: a meeting to act on, or
       // a history list to manage. The first row already carries the start button.
       const rowVisible =
-        tab === 'history' ? (book.history?.length ?? 0) > 0 : Boolean(book.viewing) || captions.length > 0
+        tab === 'history'
+          ? (book.history?.length ?? 0) > 0
+          : Boolean(book.viewing) || captions.length > 0 || partials.length > 0
       const pickedCount = Object.keys(book.selected).filter(id => book.selected[id]).length
       const historyCount = (book.history || []).length
       const context = []
@@ -6251,6 +6300,7 @@ window.__ModuleLoader__.load({
             ? h(TranscriptView, {
                 t,
                 captions,
+                partials,
                 status: state.status,
                 query: view.query,
                 highlight: view.highlight,

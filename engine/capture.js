@@ -64,12 +64,135 @@ function softLimit(value) {
  * Build the capture service for one runtime.
  *
  * @param {object} runtime
+ * @param {{now?: () => number, partialIntervalMs?: number, partialMinSeconds?: number}} [options]
+ *   injectable clock/cadence for tests; production uses performance.now().
  */
-export function createCapture(runtime) {
+export function createCapture(runtime, options = {}) {
   const service = {}
   /** Set by the first tracked frame: independent writers, segmenters and counts. */
   let tracked = null
   let warnedTrackMismatch = false
+  const clock = options.now ?? (() => performance.now())
+  const partialIntervalMs = options.partialIntervalMs ?? 350
+  const partialMinSamples = Math.round((options.partialMinSeconds ?? 0.4) * SAMPLE_RATE)
+  /**
+   * Provisional lines keyed by capture source ('' for the legacy single stream).
+   * The recognizer is still SenseVoice and still decodes a whole window: we
+   * re-decode the growing VAD draft at a throttled cadence and treat the latest
+   * non-empty text as a preview. Only `emit`, when the VAD closes the segment,
+   * creates a real caption.
+   */
+  const partials = new Map()
+  const partialSlots = new Map()
+  /** What the native overlays were last told to show on their last (live) row. */
+  let overlayPartialKey = null
+  let overlayPartialSeq = 0
+  let overlayPartialText = null
+
+  /** The source key of an element from `state.captions` / a VAD segment. */
+  const sourceKey = source => (source ? String(source) : '')
+
+  /** Publish the transient array to `/state` subscribers without touching captions. */
+  function publishPartials() {
+    runtime.state.partials = [...partials.values()].map(item => ({ ...item }))
+    runtime.broadcast({ type: 'partial' })
+  }
+
+  /**
+   * Show one provisional line on the overlays' last row.
+   *
+   * The native overlays predate streaming and know only the caption protocol:
+   * a caption whose `seq` equals their last `seq` replaces that row, a higher
+   * one appends. We therefore send the provisional line as the caption the
+   * next final will occupy (`state.seq + 1`); the final replacement then lands
+   * on the same row. `partial: true` lets the page's translation socket and
+   * host clients ignore it. Passing null clears a provisional row that has
+   * not been replaced by a final, using an empty caption with the same seq.
+   */
+  function showOverlayPartial(partial) {
+    const { state } = runtime
+    if (partial) {
+      const key = sourceKey(partial.source)
+      const seq = state.seq + 1
+      if (overlayPartialKey === key && overlayPartialSeq === seq && overlayPartialText === partial.text) return
+      runtime.broadcast({
+        type: 'caption',
+        partial: true,
+        caption: {
+          seq,
+          id: captionId(seq),
+          t0: partial.t0,
+          t1: partial.t1,
+          text: partial.text,
+          lang: partial.lang,
+          partial: true,
+          ...(partial.source ? { source: partial.source } : {}),
+        },
+      })
+      overlayPartialKey = key
+      overlayPartialSeq = seq
+      overlayPartialText = partial.text
+      return
+    }
+    if (overlayPartialKey === null) return
+    const seq = state.seq + 1
+    runtime.broadcast({
+      type: 'caption',
+      partial: true,
+      caption: {
+        seq,
+        id: captionId(seq),
+        t0: 0,
+        t1: 0,
+        text: '',
+        lang: runtime.language,
+        partial: true,
+      },
+    })
+    overlayPartialKey = null
+    overlayPartialSeq = 0
+    overlayPartialText = null
+  }
+
+  /** Pick the most recently changed provisional line for the single overlay row. */
+  function featuredPartial() {
+    const entries = [...partials.entries()]
+    return entries.length > 0 ? entries[entries.length - 1] : null
+  }
+
+  /** Replace a provisional line and notify the page and overlays. */
+  function setPartial(key, partial) {
+    const existing = partials.get(key)
+    if (existing && existing.text === partial.text && existing.t0 === partial.t0 && existing.lang === partial.lang) {
+      return false
+    }
+    partials.delete(key)
+    partials.set(key, partial)
+    publishPartials()
+    showOverlayPartial(partial)
+    return true
+  }
+
+  /** Remove one provisional line; if it was on screen, move or clear that row. */
+  function dropPartial(key) {
+    if (!partials.delete(key)) return false
+    publishPartials()
+    if (overlayPartialKey === key) {
+      const next = featuredPartial()
+      showOverlayPartial(next ? next[1] : null)
+    }
+    return true
+  }
+
+  /** Drop every provisional line at a meeting boundary. */
+  function resetPartials() {
+    partials.clear()
+    partialSlots.clear()
+    runtime.state.partials = []
+    overlayPartialKey = null
+    overlayPartialSeq = 0
+    overlayPartialText = null
+  }
 
   /** Speech models are loaded on first use so the engine can start before they exist. */
   service.ensureSpeech = () => {
@@ -110,6 +233,7 @@ export function createCapture(runtime) {
     state.dir = dir
     state.startedAt = Date.now()
     state.captions = []
+    resetPartials()
     state.seq = 0
     runtime.diarization.resetJob()
     state.speakerCount = 0
@@ -167,6 +291,7 @@ export function createCapture(runtime) {
     }
     tail.sort((a, b) => a.t0 - b.t0)
     for (const segment of tail) service.emit(segment)
+    resetPartials()
     runtime.wavWriter?.close()
     runtime.wavWriter = null
     if (tracked) {
@@ -239,19 +364,24 @@ export function createCapture(runtime) {
    */
   service.emit = segment => {
     const { state, settings } = runtime
-    if (!state.dir) return
+    const key = sourceKey(segment.source)
+    // The final supersedes this source's provisional line. Remove it before
+    // the noise gates so a rejected final cannot leave a stale draft behind.
+    const hadPartial = partials.delete(key)
+    if (hadPartial) state.partials = [...partials.values()].map(item => ({ ...item }))
+    if (!state.dir) return false
     const lockedLanguage = lockedMeetingLanguage(settings)
     const result = runtime.recognizer.transcribe(segment.samples, lockedLanguage ?? runtime.language)
-    if (!result.text) return
+    if (!result.text) return rejectedFinal(key, hadPartial)
     // The VAD can pass a noise burst; drop captions that carry no words or sit near silence.
     if (!isMeaningfulText(result.text)) {
       console.log(`[engine] dropped noise caption: ${JSON.stringify(result.text)}`)
-      return
+      return rejectedFinal(key, hadPartial)
     }
     const rms = segmentRms(segment.samples)
     if (rms < Number(settings.minRms ?? 0.002)) {
       console.log(`[engine] dropped quiet caption (rms=${rms.toFixed(5)}): ${JSON.stringify(result.text)}`)
-      return
+      return rejectedFinal(key, hadPartial)
     }
     state.seq += 1
     const caption = {
@@ -268,8 +398,105 @@ export function createCapture(runtime) {
     if (state.captions.length > runtime.caps.maxCaptions) state.captions.shift()
     appendFileSync(join(state.dir, MEETING_FILES.transcript), JSON.stringify(caption) + '\n')
     runtime.broadcast({ type: 'caption', caption })
+    // The final now occupies the overlay row the provisional line used (even
+    // when a concurrently speaking other source owned that provisional row).
+    overlayPartialKey = null
+    overlayPartialSeq = 0
+    overlayPartialText = null
+    if (hadPartial) publishPartials()
+    if (partials.size > 0) {
+      const next = featuredPartial()
+      showOverlayPartial(next[1])
+    }
     runtime.voiceprints?.offerLive(caption, segment.samples)
     console.log(`[caption ${caption.id}] ${formatTimestamp(caption.t0)} ${caption.text}`)
+    return true
+  }
+
+  /**
+   * A segment that produced no caption (empty, noise, or too quiet) must not
+   * leave its provisional line on screen. The row is either handed to another
+   * speaking source or cleared with an empty provisional at the next seq.
+   */
+  function rejectedFinal(key, hadPartial) {
+    if (!hadPartial) return false
+    publishPartials()
+    if (overlayPartialKey === key) {
+      const next = featuredPartial()
+      showOverlayPartial(next ? next[1] : null)
+    }
+    return false
+  }
+
+  /**
+   * Refresh the provisional line for one capture source from its live VAD draft.
+   *
+   * SenseVoice is an offline, non-autoregressive model, so there is no internal
+   * token stream to subscribe to. Decoding the growing draft window is the
+   * streaming-compatible approach: each preview is a complete transcription of
+   * the in-progress utterance, replacing the previous one rather than appending
+   * to it. That keeps the text self-consistent (no duplicate token prefixes)
+   * and lets the final VAD segment remain the single source of truth.
+   *
+   * Cadence is adaptive: after a decode, the next one waits at least
+   * `partialIntervalMs` and about three times as long as that decode took, so
+   * previews cannot consume more than a modest share of the engine's time on
+   * low-end machines. `long` utterances therefore update less often rather than
+   * starving audio ingest.
+   *
+   * @param {{draft?: () => ({samples: Float32Array, t0: number, t1: number}|null)}} segmenter
+   * @param {string} [source]
+   */
+  service.preview = (segmenter, source) => {
+    const { state, settings } = runtime
+    if (state.status !== 'recording' || !state.dir) return
+    if (!segmenter || typeof segmenter.draft !== 'function') return
+    const key = sourceKey(source)
+    const draft = segmenter.draft()
+    // No draft means the VAD released the utterance (or has not confirmed
+    // speech yet). If a provisional was showing, remove it: the final, when
+    // there is one, has already been emitted in the same feed call.
+    if (!draft) {
+      dropPartial(key)
+      return
+    }
+    if (draft.samples.length < partialMinSamples) return
+    const now = clock()
+    const slot = partialSlots.get(key) ?? { nextAt: 0 }
+    if (now < slot.nextAt) return
+    if (segmentRms(draft.samples) < Number(settings.minRms ?? 0.002)) {
+      slot.nextAt = now + partialIntervalMs
+      partialSlots.set(key, slot)
+      return
+    }
+    slot.nextAt = now + partialIntervalMs
+    partialSlots.set(key, slot)
+    const lockedLanguage = lockedMeetingLanguage(settings)
+    let result
+    try {
+      result = runtime.recognizer.transcribe(draft.samples, lockedLanguage ?? runtime.language)
+    } catch (error) {
+      // A failed preview is not a failed meeting: keep the audio path alive and
+      // let the final segment try again when the VAD closes it.
+      slot.nextAt = clock() + Math.max(partialIntervalMs, 1000)
+      console.warn('[engine] streaming preview failed:', error.message)
+      return
+    }
+    const finished = clock()
+    // Keep preview decodes to roughly 1/4 of wall time at most.
+    slot.nextAt = finished + Math.max(partialIntervalMs, (finished - now) * 3)
+    partialSlots.set(key, slot)
+    const text = (result.text ?? '').trim()
+    if (!text || !isMeaningfulText(text)) return
+    const existing = partials.get(key)
+    if (existing && existing.text === text) return
+    setPartial(key, {
+      ...(source ? { source } : {}),
+      t0: roundToHundredths(draft.t0),
+      t1: roundToHundredths(draft.t1),
+      text,
+      lang: lockedLanguage ?? normalizeLang(result.lang) ?? runtime.language,
+    })
   }
 
   /**
@@ -333,6 +560,7 @@ export function createCapture(runtime) {
 
     // Each source has its own VAD clock: both start at worklet frame zero and
     // every frame carries both channels, so their timestamps share one timeline.
+    const previews = []
     for (let channel = 0; channel < tracked.sources.length; channel++) {
       const source = tracked.sources[channel]
       if (!tracked.segmenters[source]) {
@@ -345,6 +573,13 @@ export function createCapture(runtime) {
         segment.source = source
         service.emit(segment)
       }
+      previews.push([tracked.segmenters[source], source])
+    }
+    // Feed both VADs (and emit any closed finals) before previews: a final from
+    // the second track must not be overwritten by a provisional allocated
+    // before it advanced `state.seq`.
+    for (const [segmenter, source] of previews) {
+      service.preview(segmenter, source)
     }
   }
 
