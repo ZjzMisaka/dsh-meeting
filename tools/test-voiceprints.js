@@ -9,6 +9,7 @@ import {
   mergeProfiles,
   matchVoiceprint,
   migrateVoiceprints,
+  planEnrollment,
   cosineSimilarity,
   normalizeVector,
   publicProfiles,
@@ -460,6 +461,71 @@ const near = (index, mixIndex, weight) => {
     matchVoiceprint(unit([0.3, 0.95, ...new Array(VOICEPRINT_DIM - 2).fill(0)]), weak.profiles, 'mic'),
     null,
     'a low score is rejected even with no competitor',
+  )
+}
+
+{
+  // Planning is a pure read: it describes the merge arithmetic and never
+  // changes the document. An explicit newTemplate skips the merge and adds a
+  // separate slot, leaving the close existing template byte-for-byte intact.
+  const document = emptyVoiceprints()
+  const first = enrollTemplate(document, {
+    name: 'Alice',
+    source: 'mic',
+    vector: unit(basis(0)),
+    seconds: 6,
+    meetingId: 'm1',
+    at: 1,
+  })
+  const before = JSON.stringify(document)
+  const closeVector = near(0, 9, 0.05)
+  const plan = planEnrollment(document, {
+    profileId: first.profile.id,
+    source: 'mic',
+    vector: closeVector,
+    seconds: 9,
+  })
+  assert.equal(plan.ok, true)
+  assert.equal(plan.action, 'merged')
+  assert.equal(plan.merge.templateId, first.template.id)
+  assert.equal(plan.merge.oldSeconds, 6)
+  assert.equal(plan.merge.newSeconds, 9)
+  assert.equal(plan.merge.oldWeight, 6)
+  assert.equal(plan.merge.newWeight, 9)
+  assert.equal(plan.merge.resultSeconds, 15)
+  assert.equal(plan.merge.newShare, 0.6)
+  assert.equal(plan.canAddNew, true)
+  assert.equal(plan.similarity > 0.8, true)
+  assert.equal(JSON.stringify(document), before, 'planning never writes the document')
+
+  const addPlan = planEnrollment(document, {
+    profileId: first.profile.id,
+    source: 'mic',
+    vector: closeVector,
+    seconds: 9,
+    newTemplate: true,
+  })
+  assert.equal(addPlan.action, 'added')
+  assert.equal(addPlan.merge, null)
+  const beforeVector = JSON.stringify(first.template.vector)
+  const added = enrollTemplate(document, {
+    profileId: first.profile.id,
+    source: 'mic',
+    vector: closeVector,
+    seconds: 9,
+    meetingId: 'm2',
+    at: 2,
+    newTemplate: true,
+  })
+  assert.equal(added.ok, true)
+  assert.equal(added.action, 'added')
+  assert.equal(document.profiles[0].templates.length, 2)
+  const original = document.profiles[0].templates.find(item => item.id === first.template.id)
+  assert.equal(JSON.stringify(original.vector), beforeVector, 'newTemplate leaves the existing vector untouched')
+  assert.equal(original.seconds, 6)
+  assert.deepEqual(
+    original.origins.map(origin => origin.meetingId),
+    ['m1'],
   )
 }
 

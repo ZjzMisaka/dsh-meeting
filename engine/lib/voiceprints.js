@@ -30,6 +30,8 @@ export const MIN_ENROLL_SECONDS = 3
 export const MIN_CLIP_SECONDS = 0.8
 export const MAX_CLIPS = 8
 export const MAX_CLIP_SECONDS = 10
+/** A preview holds one speaker's extracted clip vectors; confirmation must arrive before this. */
+export const PREVIEW_TTL_MS = 10 * 60 * 1000
 
 export function emptyVoiceprints() {
   return { version: VOICEPRINTS_VERSION, model: VOICEPRINT_MODEL, profiles: [] }
@@ -212,19 +214,20 @@ export function voiceprintsNeedRewrite(raw) {
 }
 
 /**
- * Add one explicit enrollment to a profile.
+ * Work out what one explicit enrollment would do, without changing the document.
  *
  * `profileId` names the target directly (the settings page asks when a name is
  * shared or unknown). Without it the legacy name lookup still works: exactly one
  * same-name profile is chosen, no match creates a profile, and several matches
  * are reported as `ambiguous-profile` instead of guessing.
  *
- * A very similar same-source template absorbs the sample as a weighted update;
- * an unlike sample takes a free slot, up to `maxPerSource`. At the limit the
- * call returns `template-limit` without changing anything; the caller shows the
- * candidates and repeats the request with `replaceTemplateId`.
+ * A very similar same-source template would absorb the sample as a weighted
+ * update; an unlike sample would take a free slot, up to `maxPerSource`.
+ * `newTemplate` opts out of the merge and only adds a slot. At the limit the
+ * plan returns `template-limit` without changing anything; the caller shows the
+ * candidates and plans again with `replaceTemplateId`.
  */
-export function enrollTemplate(
+export function planEnrollment(
   document,
   {
     profileId = null,
@@ -233,12 +236,10 @@ export function enrollTemplate(
     source,
     vector,
     seconds,
-    meetingId = null,
-    at = Date.now(),
     replaceTemplateId = null,
-    sample = null,
     mergeThreshold = TEMPLATE_MERGE_THRESHOLD,
     maxPerSource = MAX_TEMPLATES_PER_SOURCE,
+    newTemplate = false,
   },
 ) {
   const cleanName = normalizeProfileName(name)
@@ -247,16 +248,16 @@ export function enrollTemplate(
   if (cleanVector.length !== VOICEPRINT_DIM) return { ok: false, error: 'bad-vector' }
   const cleanSeconds = Math.max(0.1, Number(seconds) || 0)
   if (!Number.isFinite(cleanSeconds)) return { ok: false, error: 'not-enough-speech' }
-  document.profiles ??= []
+  const profiles = Array.isArray(document?.profiles) ? document.profiles : []
 
   let profile = null
   let creating = false
   if (profileId) {
-    profile = document.profiles.find(item => item.id === profileId)
+    profile = profiles.find(item => item.id === profileId)
     if (!profile) return { ok: false, error: 'no-such-profile' }
   } else {
     if (!cleanName) return { ok: false, error: 'name-missing' }
-    const matches = document.profiles.filter(item => item.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())
+    const matches = profiles.filter(item => item.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())
     if (newProfile) creating = true
     else if (matches.length === 1) profile = matches[0]
     else if (matches.length === 0) creating = true
@@ -268,36 +269,127 @@ export function enrollTemplate(
       }
     }
   }
-  if (creating) {
-    profile = { id: randomUUID(), name: cleanName, createdAt: at, updatedAt: at, templates: [] }
-  }
-
+  const templates = creating ? [] : (profile.templates ?? [])
   let replaceIndex = -1
   if (replaceTemplateId) {
     if (creating) return { ok: false, error: 'no-such-template' }
-    replaceIndex = profile.templates.findIndex(item => item.id === replaceTemplateId)
+    replaceIndex = templates.findIndex(item => item.id === replaceTemplateId)
     if (replaceIndex < 0) return { ok: false, error: 'no-such-template' }
-    if (profile.templates[replaceIndex].source !== cleanSource) return { ok: false, error: 'bad-template' }
+    if (templates[replaceIndex].source !== cleanSource) return { ok: false, error: 'bad-template' }
   }
 
   let candidate = null
   let candidateScore = -1
-  for (let index = 0; index < profile.templates.length; index++) {
-    if (index === replaceIndex) continue
-    const template = profile.templates[index]
-    if (template.source !== cleanSource) continue
-    const score = cosineSimilarity(cleanVector, template.vector)
-    if (score > candidateScore) {
-      candidate = template
-      candidateScore = score
+  if (!newTemplate) {
+    for (let index = 0; index < templates.length; index++) {
+      if (index === replaceIndex) continue
+      const template = templates[index]
+      if (template.source !== cleanSource) continue
+      const score = cosineSimilarity(cleanVector, template.vector)
+      if (score > candidateScore) {
+        candidate = template
+        candidateScore = score
+      }
     }
   }
   const useMerge = candidate !== null && candidateScore >= mergeThreshold
+  const sameSourceCount = creating ? 0 : templates.filter(item => item.source === cleanSource).length
 
   let action
+  if (useMerge) action = replaceIndex >= 0 ? 'replaced' : 'merged'
+  else if (replaceIndex >= 0) action = 'replaced'
+  else {
+    if (sameSourceCount >= maxPerSource) {
+      return { ok: false, error: 'template-limit', profileId: profile.id, source: cleanSource }
+    }
+    action = 'added'
+  }
+
+  const oldWeight = useMerge ? Math.min(60, Math.max(0.01, Number(candidate.seconds) || 0)) : 0
+  const newWeight = Math.min(60, Math.max(0.01, cleanSeconds))
+  const merge = useMerge
+    ? {
+        templateId: candidate.id,
+        oldSeconds: Number(Math.max(0.01, Number(candidate.seconds) || 0).toFixed(1)),
+        newSeconds: Number(cleanSeconds.toFixed(1)),
+        oldWeight: Number(oldWeight.toFixed(1)),
+        newWeight: Number(newWeight.toFixed(1)),
+        resultSeconds: Number(Math.min(60, oldWeight + newWeight).toFixed(1)),
+        newShare: Number((newWeight / (oldWeight + newWeight)).toFixed(4)),
+      }
+    : null
+  return {
+    ok: true,
+    action,
+    creating,
+    cleanName,
+    cleanSource,
+    cleanVector,
+    cleanSeconds,
+    profile,
+    target: { id: creating ? null : profile.id, name: creating ? cleanName : profile.name },
+    candidate,
+    similarity: candidate ? Number(candidateScore.toFixed(4)) : null,
+    merge,
+    replaceIndex,
+    replacedTemplate: replaceIndex >= 0 ? templates[replaceIndex] : null,
+    sameSourceCount,
+    maxPerSource,
+    canAddNew: creating || sameSourceCount < maxPerSource,
+  }
+}
+
+/**
+ * Add one explicit enrollment to a profile.
+ *
+ * A very similar same-source template absorbs the sample as a weighted update;
+ * an unlike sample takes a free slot, up to `maxPerSource`. `newTemplate`
+ * skips the merge and adds a slot without touching close templates. At the
+ * limit the call returns `template-limit` without changing anything; the caller
+ * shows the candidates and repeats the request with `replaceTemplateId`.
+ */
+export function enrollTemplate(document, options) {
+  const {
+    name = '',
+    newProfile = false,
+    source,
+    vector,
+    seconds,
+    meetingId = null,
+    at = Date.now(),
+    replaceTemplateId = null,
+    sample = null,
+    mergeThreshold = TEMPLATE_MERGE_THRESHOLD,
+    maxPerSource = MAX_TEMPLATES_PER_SOURCE,
+    newTemplate = false,
+  } = options
+  const plan = planEnrollment(document, {
+    profileId: options.profileId ?? null,
+    name,
+    newProfile,
+    source,
+    vector,
+    seconds,
+    replaceTemplateId,
+    mergeThreshold,
+    maxPerSource,
+    newTemplate,
+  })
+  if (!plan.ok) return plan
+  document.profiles ??= []
+  let profile = plan.profile
+  if (plan.creating) {
+    profile = { id: randomUUID(), name: plan.cleanName, createdAt: at, updatedAt: at, templates: [] }
+  }
+  const cleanSource = plan.cleanSource
+  const cleanVector = plan.cleanVector
+  const cleanSeconds = plan.cleanSeconds
+  let action
   let template
-  let replacedTemplateId = null
-  if (useMerge) {
+  let replacedTemplateId = plan.replacedTemplate?.id ?? null
+
+  if (plan.merge) {
+    const candidate = plan.candidate
     const merged = mergeVectors(candidate.vector, cleanVector, candidate.seconds, cleanSeconds)
     candidate.vector = merged.vector
     candidate.seconds = Number(merged.seconds.toFixed(1))
@@ -305,15 +397,14 @@ export function enrollTemplate(
     if (meetingId) addOrigin(candidate, { meetingId, at, seconds: cleanSeconds })
     if (sample) candidate.sample = { ...sample }
     template = candidate
-    if (replaceIndex >= 0) {
-      replacedTemplateId = profile.templates[replaceIndex].id
-      profile.templates.splice(replaceIndex, 1)
+    if (plan.replaceIndex >= 0) {
+      profile.templates.splice(plan.replaceIndex, 1)
       action = 'replaced'
     } else {
       action = 'merged'
     }
-  } else if (replaceIndex >= 0) {
-    const previous = profile.templates[replaceIndex]
+  } else if (plan.replaceIndex >= 0) {
+    const previous = profile.templates[plan.replaceIndex]
     template = {
       id: previous.id,
       source: cleanSource,
@@ -325,13 +416,9 @@ export function enrollTemplate(
       ...(sample ? { sample: { ...sample } } : {}),
     }
     if (meetingId) addOrigin(template, { meetingId, at, seconds: cleanSeconds })
-    profile.templates[replaceIndex] = template
+    profile.templates[plan.replaceIndex] = template
     action = 'replaced'
   } else {
-    const sameSource = profile.templates.filter(item => item.source === cleanSource).length
-    if (sameSource >= maxPerSource) {
-      return { ok: false, error: 'template-limit', profileId: profile.id, source: cleanSource }
-    }
     template = {
       id: randomUUID(),
       source: cleanSource,
@@ -348,7 +435,7 @@ export function enrollTemplate(
   }
 
   profile.updatedAt = at
-  if (creating) document.profiles.push(profile)
+  if (plan.creating) document.profiles.push(profile)
   return {
     ok: true,
     action,

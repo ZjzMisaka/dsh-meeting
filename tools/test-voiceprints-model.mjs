@@ -20,6 +20,7 @@ import { createVoiceprints } from '../engine/voiceprints.js'
 import { ortInstalled } from '../engine/lib/ort-runtime.js'
 import { normalizeSource, speakerKey } from '../engine/lib/tracks.js'
 import { readWav } from '../engine/lib/wav.js'
+import { PREVIEW_TTL_MS } from '../engine/lib/voiceprints.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const models = resolve(process.cwd(), process.argv[2] ?? join(ROOT, 'models'))
@@ -110,6 +111,125 @@ try {
     stored.profiles.every(profile => profile.templates[0].vector.length === 256),
     true,
   )
+
+  // A preview exposes every clip that would enter the vector, with text and
+  // playable audio, without writing a template. Its plan reports the merge
+  // impact; the commit must repeat the exact previewed subset on the same token.
+  const preview = await service.preview({ dir, source: 'mic', speaker: 1 })
+  assert.equal(preview.ok, true)
+  assert.equal(typeof preview.token, 'string')
+  assert.equal(preview.clips.length, 3)
+  assert.equal(
+    preview.clips.every(clip => typeof clip.text === 'string' && clip.text.startsWith('caption ') && clip.t1 > clip.t0),
+    true,
+  )
+  assert.equal(
+    preview.clips.every(clip => clip.seconds > 0 && clip.seconds <= 10.01),
+    true,
+  )
+  assert.equal(
+    Number(preview.totalSeconds.toFixed(1)),
+    Number(preview.clips.reduce((sum, clip) => sum + clip.seconds, 0).toFixed(1)),
+  )
+  assert.equal('vector' in preview, false, 'clip vectors stay on the engine side')
+  const previewWav = service.previewClip(preview.token, 0)
+  assert.equal(previewWav.buffer.subarray(0, 4).toString('ascii'), 'RIFF')
+  assert.ok(previewWav.buffer.length > 44)
+  const aliceBefore = service.list().find(profile => profile.name === 'Alice')
+  const templateBefore = JSON.parse(JSON.stringify(aliceBefore.templates[0]))
+  const partial = service.planPreview({
+    token: preview.token,
+    name: 'Alice',
+    profileId: alice.profile.id,
+    exclude: [0],
+  })
+  assert.equal(partial.action, 'merged')
+  assert.equal(partial.profile.id, alice.profile.id)
+  assert.deepEqual(partial.exclude, [0])
+  assert.equal(partial.merge.templateId, templateBefore.id)
+  assert.equal(partial.merge.oldSeconds, templateBefore.seconds)
+  assert.equal(partial.merge.newShare > 0 && partial.merge.newShare < 1, true)
+  assert.equal(
+    Number(partial.seconds.toFixed(1)),
+    Number(
+      preview.clips
+        .filter(clip => clip.index !== 0)
+        .reduce((sum, clip) => sum + clip.seconds, 0)
+        .toFixed(1),
+    ),
+  )
+  assert.equal(
+    service.list().find(profile => profile.name === 'Alice').templates[0].seconds,
+    templateBefore.seconds,
+    'planning writes nothing',
+  )
+  assert.throws(
+    () => service.commitPreview({ token: preview.token, name: 'Alice', profileId: alice.profile.id, exclude: [] }),
+    /preview-stale/,
+    'the commit must use the exact previewed subset',
+  )
+  const committed = service.commitPreview({
+    token: preview.token,
+    name: 'Alice',
+    profileId: alice.profile.id,
+    exclude: [0],
+  })
+  assert.equal(committed.ok, true)
+  assert.equal(committed.action, 'merged')
+  assert.equal(committed.change, 'updated')
+  assert.equal(committed.templateId, templateBefore.id)
+  assert.equal(committed.seconds, partial.seconds)
+  assert.throws(
+    () => service.planPreview({ token: preview.token, name: 'Alice', profileId: alice.profile.id }),
+    /preview-missing/,
+    'a committed preview token is consumed',
+  )
+
+  // "Add a new template only" is an explicit plan and commit. It must not
+  // rewrite the close existing template, even though the default plan merges.
+  const addSnapshot = JSON.parse(readFileSync(join(dataRoot, 'voiceprints.json'), 'utf8')).profiles.find(
+    profile => profile.id === alice.profile.id,
+  ).templates[0]
+  const addPreview = await service.preview({ dir, source: 'mic', speaker: 1 })
+  const addPlan = service.planPreview({
+    token: addPreview.token,
+    name: 'Alice',
+    profileId: alice.profile.id,
+    newTemplate: true,
+  })
+  assert.equal(addPlan.action, 'added')
+  assert.equal(addPlan.merge, null)
+  assert.equal(addPlan.canAddNew, true)
+  const added = service.commitPreview({
+    token: addPreview.token,
+    name: 'Alice',
+    profileId: alice.profile.id,
+    newTemplate: true,
+  })
+  assert.equal(added.ok, true)
+  assert.equal(added.action, 'added')
+  assert.equal(added.templateCount, 2)
+  const afterAdd = JSON.parse(readFileSync(join(dataRoot, 'voiceprints.json'), 'utf8')).profiles.find(
+    profile => profile.id === alice.profile.id,
+  )
+  assert.equal(
+    JSON.stringify(afterAdd.templates.find(template => template.id === addSnapshot.id)),
+    JSON.stringify(addSnapshot),
+    'newTemplate leaves the existing template unchanged',
+  )
+
+  // A preview token is only valid for its short TTL.
+  const expiring = await service.preview({ dir, source: 'mic', speaker: 2 })
+  const realNow = Date.now
+  try {
+    Date.now = () => realNow() + PREVIEW_TTL_MS + 1
+    assert.throws(
+      () => service.planPreview({ token: expiring.token, name: 'Bob', profileId: bob.profile.id }),
+      /preview-expired/,
+    )
+  } finally {
+    Date.now = realNow
+  }
 
   // Swap the numeric ids: rematching must follow the voices, not old numbers.
   writeCaptions(captions.map(item => ({ ...item, speaker: item.speaker === 1 ? 2 : 1 })))

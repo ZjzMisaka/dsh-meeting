@@ -207,6 +207,68 @@ const voiceprintFixture = [
   },
 ]
 let learnOverride = null
+let previewSequence = 0
+let previewToken = ''
+let planOverride = null
+const previewClips = [
+  { index: 0, t0: 0, t1: 5.5, seconds: 5.5, text: 'Alice first preview clip', captionId: 's0001' },
+  { index: 1, t0: 6, t1: 10, seconds: 4, text: 'Alice second preview clip', captionId: 's0002' },
+]
+const previewPlanFor = body => {
+  const exclude = Array.isArray(body.exclude) ? body.exclude : []
+  const included = previewClips.filter(clip => !exclude.includes(clip.index))
+  const seconds = included.reduce((sum, clip) => sum + clip.seconds, 0)
+  const common = {
+    ok: true,
+    exclude,
+    selected: included.map(clip => clip.index),
+    clipCount: included.length,
+    seconds: Number(seconds.toFixed(1)),
+    newSeconds: Number(seconds.toFixed(1)),
+    sameSourceCount: 1,
+    maxPerSource: 5,
+    canAddNew: true,
+    creatingProfile: false,
+    profile: { id: body.profileId ?? 'profile-1', name: body.name || 'Alice' },
+    replacedTemplate: null,
+    merge: null,
+    similarity: null,
+  }
+  if (body.replaceTemplateId) {
+    return {
+      ...common,
+      action: 'replaced',
+      replacedTemplate: { id: body.replaceTemplateId, source: 'mic', seconds: 6 },
+    }
+  }
+  if (body.newProfile === true) {
+    return {
+      ...common,
+      action: 'added',
+      creatingProfile: true,
+      profile: { id: null, name: body.name || 'Carol' },
+      sameSourceCount: 0,
+    }
+  }
+  if (body.newTemplate === true) {
+    return { ...common, action: 'added' }
+  }
+  const oldWeight = 6
+  return {
+    ...common,
+    action: 'merged',
+    similarity: 0.91,
+    merge: {
+      templateId: 'template-1',
+      oldSeconds: 6,
+      newSeconds: Number(seconds.toFixed(1)),
+      oldWeight,
+      newWeight: Number(seconds.toFixed(1)),
+      resultSeconds: Number((oldWeight + seconds).toFixed(1)),
+      newShare: Number((seconds / (oldWeight + seconds)).toFixed(4)),
+    },
+  }
+}
 const fakeFetch = async (url, options = {}) => {
   const path = String(url).replace(/^http:\/\/127\.0\.0\.1:\d+/, '')
   fetchCalls.push(`${options.method ?? 'GET'} ${path}`)
@@ -237,6 +299,51 @@ const fakeFetch = async (url, options = {}) => {
       action: 'added',
       change: 'added',
       profile: { id: 'profile-1', name: 'Alice' },
+      profiles: voiceprintFixture,
+    })
+  }
+  if (path === '/voiceprints/preview') {
+    previewSequence += 1
+    previewToken = `preview-${previewSequence}`
+    return json({
+      ok: true,
+      token: previewToken,
+      expiresAt: Date.now() + 600000,
+      clips: previewClips,
+      totalSeconds: 9.5,
+      minEnrollSeconds: 3,
+    })
+  }
+  if (path === '/voiceprints/preview/plan') {
+    if (planOverride) {
+      const reply = planOverride
+      planOverride = null
+      return { ok: reply.status === 200, status: reply.status, json: async () => reply.body }
+    }
+    const body = JSON.parse(options.body || '{}')
+    if (body.token !== previewToken) {
+      return { ok: false, status: 409, json: async () => ({ error: 'preview-missing' }) }
+    }
+    if (Array.isArray(body.exclude) && body.exclude.length === 2) {
+      return { ok: false, status: 400, json: async () => ({ error: 'not-enough-speech' }) }
+    }
+    return json(previewPlanFor(body))
+  }
+  if (path === '/voiceprints/preview/commit') {
+    const body = JSON.parse(options.body || '{}')
+    if (body.token !== previewToken) {
+      return { ok: false, status: 409, json: async () => ({ error: 'preview-missing' }) }
+    }
+    const change = body.replaceTemplateId
+      ? 'replaced'
+      : body.newProfile === true || body.newTemplate === true
+        ? 'added'
+        : 'updated'
+    return json({
+      ok: true,
+      action: change === 'updated' ? 'merged' : change,
+      change,
+      profile: { id: body.profileId ?? 'profile-1', name: body.name || 'Alice' },
       profiles: voiceprintFixture,
     })
   }
@@ -646,20 +753,83 @@ try {
     'the live matching switch lives with the voiceprint library, not the meeting-scoped speakers tab',
   )
   assert.ok(speakerSettingsText.includes('voiceprintSaved'), 'a speaker with a saved template shows its badge')
-  const rememberVoice = buttons(tree).find(item => item.props?.key === 'rememberVoice-mic:1')
-  assert.ok(rememberVoice, 'a named speaker can be enrolled manually')
-  rememberVoice.props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 40))
+  const previewVoice = buttons(tree).find(item => item.props?.key === 'previewVoice-mic:1')
+  assert.ok(previewVoice, 'a named speaker has one entry button for audition and remembering')
+  assert.equal(
+    buttons(tree).some(item => item.props?.key === 'rememberVoice-mic:1'),
+    false,
+    'the old duplicate Remember button is gone',
+  )
+  previewVoice.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 60))
   tree = render()
   await settle()
   tree = render()
-  assert.ok(textOf(tree).includes('voiceprintRememberAdded'), 'saving shows which template change happened')
-  const learnRequest = fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1)
-  assert.equal(
-    JSON.parse(learnRequest.body).profileId,
-    'profile-1',
-    'a unique same-name profile is the default enrollment target',
+  const previewSettingsText = textOf(tree)
+  assert.ok(
+    previewSettingsText.includes('voiceprintPreviewTitle'),
+    'Remember starts the audition panel instead of saving',
   )
+  assert.ok(previewSettingsText.includes('Alice first preview clip'), 'each enrolled clip shows its transcript text')
+  assert.ok(previewSettingsText.includes('Alice second preview clip'))
+  assert.equal(
+    buttons(tree).filter(item => item.props?.key === 'playPreviewClip').length,
+    2,
+    'each clip that goes into the vector has its own play button',
+  )
+  assert.ok(
+    previewSettingsText.includes('voiceprintPreviewMergeImpact'),
+    'a merge shows its impact before it is committed',
+  )
+  assert.ok(previewSettingsText.includes('voiceprintPreviewConfirmMerge'), 'the merge has its own confirmation action')
+  assert.ok(
+    previewSettingsText.includes('voiceprintPreviewAddInstead'),
+    'adding only a new template is an explicit choice',
+  )
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /voiceprints/learn').length,
+    0,
+    'the page no longer uses the old immediate-enroll route',
+  )
+  const firstPlan = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/preview/plan').at(-1).body)
+  assert.equal(firstPlan.profileId, 'profile-1', 'a unique same-name profile is the default enrollment target')
+  assert.equal(firstPlan.token, previewToken, 'the plan is bound to the preview token')
+  assert.deepEqual(firstPlan.exclude, [], 'the plan initially includes every previewed clip')
+
+  // Exclude one clip: the page has to plan again for the remaining subset, and
+  // the final commit must name that subset on the same preview token.
+  let includeBoxes = []
+  walk(tree, node => {
+    if (node.type === 'input' && node.props?.['aria-label'] === 'voiceprintPreviewInclude') includeBoxes.push(node)
+  })
+  assert.equal(includeBoxes.length, 2, 'every preview clip can be excluded')
+  includeBoxes[1].props.onChange()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  tree = render()
+  await settle()
+  tree = render()
+  const excludedPlan = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/preview/plan').at(-1).body)
+  assert.deepEqual(excludedPlan.exclude, [1], 'excluding a clip recalculates the plan from the kept clips')
+  const confirmPreview = buttons(tree).find(item => item.props?.key === 'confirmVoiceprintPreview')
+  assert.ok(confirmPreview, 'the merge only runs after an explicit confirmation')
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /voiceprints/preview/commit').length,
+    0,
+    'planning alone writes nothing',
+  )
+  confirmPreview.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.ok(
+    textOf(tree).includes('voiceprintRememberUpdated'),
+    'the confirmed merge reports the existing template update',
+  )
+  const commitRequest = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/preview/commit').at(-1).body)
+  assert.equal(commitRequest.token, previewToken)
+  assert.equal(commitRequest.profileId, 'profile-1')
+  assert.deepEqual(commitRequest.exclude, [1], 'the commit uses the clips the user auditioned and kept')
   assert.equal(
     fetchCalls.filter(call => call === 'POST /speakers/registry/remove').length,
     0,
@@ -669,7 +839,11 @@ try {
   tree = render()
   await settle()
   tree = render()
-  assert.equal(textOf(tree).includes('voiceprintRememberAdded'), false, 'the inline feedback disappears after a while')
+  assert.equal(
+    textOf(tree).includes('voiceprintRememberUpdated'),
+    false,
+    'the inline feedback disappears after a while',
+  )
 
   // No same-name profile: the page asks which profile to use instead of
   // silently creating one. "Create new" is an explicit request.
@@ -677,38 +851,58 @@ try {
   tree = render()
   await settle()
   tree = render()
-  const rememberCarol = buttons(tree).find(item => item.props?.key === 'rememberVoice-mic:2')
-  assert.ok(rememberCarol, 'a second named speaker can be enrolled too')
-  rememberCarol.props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 30))
+  const previewCarol = buttons(tree).find(item => item.props?.key === 'previewVoice-mic:2')
+  assert.ok(previewCarol, 'a second named speaker has the same single entry button')
+  previewCarol.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 60))
   tree = render()
   await settle()
   tree = render()
   assert.ok(textOf(tree).includes('voiceprintChooseTitle'), 'an unknown name asks for the target profile')
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /voiceprints/preview/commit').length,
+    1,
+    'opening the preview has not committed anything yet',
+  )
   click(tree, 'voiceprintChooseNew')
-  await new Promise(resolve => setTimeout(resolve, 30))
+  await new Promise(resolve => setTimeout(resolve, 60))
   tree = render()
   await settle()
   tree = render()
-  const newProfileRequest = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1).body)
+  assert.ok(textOf(tree).includes('voiceprintPreviewAddedImpact'), 'a new profile shows its added-template impact')
+  const newProfilePlan = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/preview/plan').at(-1).body)
+  assert.equal(newProfilePlan.newProfile, true, 'creating a profile is an explicit plan flag')
+  assert.equal(newProfilePlan.name, 'Carol')
+  assert.equal('profileId' in newProfilePlan, false)
+  const confirmCarol = buttons(tree).find(item => item.props?.key === 'confirmVoiceprintPreview')
+  assert.ok(confirmCarol, 'the new-template plan still needs a final confirmation')
+  confirmCarol.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  tree = render()
+  await settle()
+  tree = render()
+  const newProfileRequest = JSON.parse(
+    fetchBodies.filter(item => item.path === '/voiceprints/preview/commit').at(-1).body,
+  )
   assert.equal(newProfileRequest.newProfile, true, 'creating a profile is an explicit flag')
   assert.equal(newProfileRequest.name, 'Carol')
   assert.equal('profileId' in newProfileRequest, false)
+  assert.ok(textOf(tree).includes('voiceprintRememberAdded'), 'the new profile template is reported as added')
   delete engineState.captions[2].speakerName
 
-  // Five templates on the track: the source answers 409 and the dialog offers
+  // Five templates on the track: the plan answers 409 and the dialog offers
   // each existing template (metadata and audition) plus a replace action.
-  learnOverride = {
+  planOverride = {
     status: 409,
-    body: { error: 'template-limit', profileId: 'profile-1', source: 'mic', profiles: voiceprintFixture },
+    body: { error: 'template-limit', profileId: 'profile-1', source: 'mic' },
   }
   tree = render()
   await settle()
   tree = render()
   buttons(tree)
-    .find(item => item.props?.key === 'rememberVoice-mic:1')
+    .find(item => item.props?.key === 'previewVoice-mic:1')
     .props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 30))
+  await new Promise(resolve => setTimeout(resolve, 60))
   tree = render()
   await settle()
   tree = render()
@@ -719,14 +913,33 @@ try {
   const replaceButton = buttons(tree).find(item => item.props?.key === 'replaceTemplate')
   assert.ok(replaceButton, 'a replacement candidate is rendered')
   replaceButton.props.onClick()
-  await new Promise(resolve => setTimeout(resolve, 30))
+  await new Promise(resolve => setTimeout(resolve, 60))
   tree = render()
   await settle()
   tree = render()
-  const replacementRequest = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/learn').at(-1).body)
+  assert.ok(textOf(tree).includes('voiceprintPreviewReplaceImpact'), 'replacing a template shows what will be lost')
+  assert.ok(textOf(tree).includes('voiceprintPreviewConfirmReplace'), 'replacement needs its own confirmation')
+  const replacementPlan = JSON.parse(fetchBodies.filter(item => item.path === '/voiceprints/preview/plan').at(-1).body)
+  assert.equal(replacementPlan.profileId, 'profile-1')
+  assert.equal(replacementPlan.replaceTemplateId, 'template-1')
+  assert.equal(
+    fetchCalls.filter(call => call === 'POST /voiceprints/preview/commit').length,
+    2,
+    'choosing a replacement only plans, it does not overwrite anything yet',
+  )
+  const confirmReplace = buttons(tree).find(item => item.props?.key === 'confirmVoiceprintPreview')
+  assert.ok(confirmReplace, 'the replacement confirmation is rendered')
+  confirmReplace.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  tree = render()
+  await settle()
+  tree = render()
+  const replacementRequest = JSON.parse(
+    fetchBodies.filter(item => item.path === '/voiceprints/preview/commit').at(-1).body,
+  )
   assert.equal(replacementRequest.profileId, 'profile-1')
   assert.equal(replacementRequest.replaceTemplateId, 'template-1')
-  assert.ok(textOf(tree).includes('voiceprintRememberAdded'), 'the replacement reports success')
+  assert.ok(textOf(tree).includes('voiceprintRememberReplaced'), 'the replacement reports success')
 
   // The global voiceprint library has its own tab: templates with provenance,
   // audition and management actions. The live matching switch sits beside it.

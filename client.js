@@ -314,13 +314,11 @@
       voiceprintMatchFailed: '声纹匹配失败',
       voiceprintNoProfiles: '尚未保存任何声纹',
       reasonNeedSpeakers: '请先区分说话人',
-      rememberVoiceprint: '记住此声音',
-      rememberVoiceprintHint: '从当前会议中该发言人的高置信度发言提取声纹',
       voiceprintRemembered: '已保存「{name}」的声纹',
       voiceprintRememberFailed: '声纹保存失败（发言太短或模型不可用）',
       voiceprintRemoved: '已移除「{name}」的名称和声纹',
       voiceprintTabHint: '声纹模板和试听片段只保存在本机，不上传。删除模板、档案或清空声纹时，对应片段一并删除。',
-      voiceprintEmpty: '还没有保存的声纹。先在会议中区分并命名发言人，再到「说话人」页签点「记住此声音」。',
+      voiceprintEmpty: '还没有保存的声纹。先在会议中区分并命名发言人，再到「说话人」页签点「试听并记住…」。',
       voiceprintProfileMeta: '{n} 条模板 · 更新于 {at}',
       voiceprintTemplateMeta: '{source} · 有效语音 {seconds} 秒 · {at}',
       voiceprintSourceLegacy: '旧版单轨',
@@ -328,7 +326,7 @@
       voiceprintPlaySample: '试听',
       voiceprintStopSample: '停止',
       voiceprintNoSample: '无可试听片段',
-      voiceprintNoSampleHint: '升级前保存的模板没有试听片段；重新点「记住此声音」可生成带试听的新模板。',
+      voiceprintNoSampleHint: '升级前保存的模板没有试听片段；重新点「试听并记住…」可生成带试听的新模板。',
       voiceprintRename: '改名',
       voiceprintSave: '保存',
       voiceprintDeleteTemplate: '删除模板',
@@ -353,6 +351,29 @@
       voiceprintRememberReplaced: '已保存「{name}」的声纹（替换模板）',
       voiceprintTemplateLimit: '「{name}」在此音轨已有 {n} 条模板。选一条替换，或取消。',
       voiceprintReplace: '替换这条',
+      previewVoiceprint: '试听并记住…',
+      previewVoiceprintHint: '打开试听面板：核对片段，再确认合并或新增模板',
+      voiceprintPreviewTitle: '试听「{name}」的声纹片段',
+      voiceprintPreviewHint: '共 {count} 段，约 {seconds} 秒。只有勾选的片段会参与声纹向量计算。',
+      voiceprintPreviewLoading: '正在提取并准备试听片段…',
+      voiceprintPreviewSelected: '已选 {count} 段，共 {seconds} 秒',
+      voiceprintPreviewInclude: '包含第 {index} 段',
+      voiceprintPreviewTooShort: '至少需要保留 {seconds} 秒语音，请再勾选一些片段。',
+      voiceprintPreviewPlanning: '正在计算这一步会影响哪些模板…',
+      voiceprintPreviewExpired: '本次试听已过期，请重新点「试听」',
+      voiceprintPreviewStale: '声纹库刚刚发生变化，已重新计算影响，请再次确认。',
+      voiceprintPreviewMergeImpact:
+        '将合并进「{name}」的已有模板：原模板累计 {old} 秒，本次样本 {add} 秒；本次在合并向量中的权重约占 {share}%（合并后模板累计记为 {total} 秒）。原模板的声纹向量会被原地改写，不能撤销。',
+      voiceprintPreviewAddedImpact: '将在「{name}」中新增一条模板（本次 {seconds} 秒），不会改动已有模板。',
+      voiceprintPreviewReplaceImpact:
+        '将用本次 {seconds} 秒的样本替换「{name}」中一条已有模板（原 {old} 秒）。替换后原模板的声纹向量不能恢复。',
+      voiceprintPreviewAlsoReplaces: '同时会删除你选为替换目标的旧模板（原 {old} 秒）。',
+      voiceprintPreviewConfirmMerge: '确认合并到已有模板',
+      voiceprintPreviewConfirmAdd: '确认新增模板',
+      voiceprintPreviewConfirmReplace: '确认替换这条模板',
+      voiceprintPreviewAddInstead: '仅新增模板，不改已有模板',
+      voiceprintPreviewNoNewSlot:
+        '这个音轨的模板已满，不能另存为新模板；可以合并到已有模板，或取消后在声纹库里删除旧模板。',
       deleteConfirmVoiceprints:
         '删除选中的 {n} 场会议？其中 {v} 条声纹模板出自这些会议；选择删声纹会整条删除这些模板（包括合并过其他会议的）。',
       deleteMeetingsKeepVoiceprints: '仅删会议（保留声纹）',
@@ -657,15 +678,13 @@
       voiceprintMatchFailed: 'Voiceprint matching failed',
       voiceprintNoProfiles: 'No saved voiceprints yet',
       reasonNeedSpeakers: 'Separate speakers first',
-      rememberVoiceprint: 'Remember this voice',
-      rememberVoiceprintHint: 'Extract a voiceprint from this speaker’s high-confidence speech in this meeting',
       voiceprintRemembered: 'Saved the voiceprint for “{name}”',
       voiceprintRememberFailed: 'Could not save the voiceprint (too little speech or model unavailable)',
       voiceprintRemoved: 'Removed “{name}” from the name book',
       voiceprintTabHint:
         'Voiceprint templates and audition clips stay on this computer and are never uploaded. Deleting a template, a profile, or clearing all voiceprints also deletes the matching clips.',
       voiceprintEmpty:
-        'No saved voiceprints yet. Separate and name speakers in a meeting, then click “Remember this voice” on the Speakers tab.',
+        'No saved voiceprints yet. Separate and name speakers in a meeting, then click “Listen & remember…” on the Speakers tab.',
       voiceprintProfileMeta: '{n} templates · updated {at}',
       voiceprintTemplateMeta: '{source} · {seconds}s of speech · {at}',
       voiceprintSourceLegacy: 'Legacy single track',
@@ -674,7 +693,7 @@
       voiceprintStopSample: 'Stop',
       voiceprintNoSample: 'No sample',
       voiceprintNoSampleHint:
-        'Templates saved before this upgrade have no audition sample; click “Remember this voice” again to make a new template with one.',
+        'Templates saved before this upgrade have no audition sample; click “Listen & remember…” again to make a new template with one.',
       voiceprintRename: 'Rename',
       voiceprintSave: 'Save',
       voiceprintDeleteTemplate: 'Delete template',
@@ -701,6 +720,31 @@
       voiceprintRememberReplaced: 'Saved the voiceprint for “{name}” (template replaced)',
       voiceprintTemplateLimit: '“{name}” already has {n} templates for this track. Choose one to replace, or cancel.',
       voiceprintReplace: 'Replace this one',
+      previewVoiceprint: 'Listen & remember…',
+      previewVoiceprintHint: 'Open the audition: review the clips, then confirm a merge or a new template',
+      voiceprintPreviewTitle: 'Audition voiceprint clips for “{name}”',
+      voiceprintPreviewHint:
+        'Clips: {count}, about {seconds}s. Only the checked clips will contribute to the voiceprint vector.',
+      voiceprintPreviewLoading: 'Extracting clips for audition…',
+      voiceprintPreviewSelected: '{count} clips selected, {seconds}s total',
+      voiceprintPreviewInclude: 'Include clip {index}',
+      voiceprintPreviewTooShort: 'Keep at least {seconds}s of speech. Check more clips to continue.',
+      voiceprintPreviewPlanning: 'Working out which templates this would affect…',
+      voiceprintPreviewExpired: 'This audition has expired. Press Listen again.',
+      voiceprintPreviewStale: 'The voiceprint library just changed. The impact was refreshed; please confirm again.',
+      voiceprintPreviewMergeImpact:
+        'This will merge into the existing “{name}” template: {old}s accumulated so far, {add}s from this sample; this sample will carry about {share}% of the merged vector (the template’s accumulated seconds will read {total}s). That template’s vector is rewritten in place and cannot be undone.',
+      voiceprintPreviewAddedImpact:
+        'This will add a new template to “{name}” ({seconds}s). Existing templates are left unchanged.',
+      voiceprintPreviewReplaceImpact:
+        'This will replace an existing “{name}” template ({old}s) with this {seconds}s sample. The replaced template’s vector cannot be restored.',
+      voiceprintPreviewAlsoReplaces: 'The template you chose to replace ({old}s) will also be deleted.',
+      voiceprintPreviewConfirmMerge: 'Merge into existing template',
+      voiceprintPreviewConfirmAdd: 'Add new template',
+      voiceprintPreviewConfirmReplace: 'Replace this template',
+      voiceprintPreviewAddInstead: 'Add as a new template only',
+      voiceprintPreviewNoNewSlot:
+        'This track is at the template limit, so a new slot is not available. Merge into the existing template, or cancel and delete a template in the voiceprint library first.',
       deleteConfirmVoiceprints:
         'Delete the selected {n} meetings? {v} voiceprint templates came from them; deleting voiceprints removes those templates whole, including any merged with other meetings.',
       deleteMeetingsKeepVoiceprints: 'Meetings only (keep voiceprints)',
@@ -1013,15 +1057,13 @@
       voiceprintMatchFailed: '声紋の照合に失敗しました',
       voiceprintNoProfiles: '保存済みの声紋がありません',
       reasonNeedSpeakers: '先に話者を分けてください',
-      rememberVoiceprint: 'この声を記憶',
-      rememberVoiceprintHint: 'この会議の当該話者の高信頼発言から声紋を抽出',
       voiceprintRemembered: '「{name}」の声紋を保存しました',
       voiceprintRememberFailed: '声紋を保存できませんでした（発言が短いか、モデルがありません）',
       voiceprintRemoved: '「{name}」を名前帳から削除しました',
       voiceprintTabHint:
         '声紋テンプレートと試聴用クリップはこのパソコンだけに保存され、アップロードされません。テンプレートやプロフィールの削除、声紋の全消去では対応するクリップも削除されます。',
       voiceprintEmpty:
-        '保存された声紋はまだありません。会議で話者を区別して名前を付け、「話者」タブの「この声を記憶」を押してください。',
+        '保存された声紋はまだありません。会議で話者を区別して名前を付け、「話者」タブの「試聴して記憶…」を押してください。',
       voiceprintProfileMeta: 'テンプレート {n} 件 · 更新 {at}',
       voiceprintTemplateMeta: '{source} · 有効音声 {seconds} 秒 · {at}',
       voiceprintSourceLegacy: '旧シングルトラック',
@@ -1030,7 +1072,7 @@
       voiceprintStopSample: '停止',
       voiceprintNoSample: '試聴クリップなし',
       voiceprintNoSampleHint:
-        'アップグレード前のテンプレートには試聴クリップがありません。「この声を記憶」をもう一度押すと、試聴付きの新しいテンプレートを作れます。',
+        'アップグレード前のテンプレートには試聴クリップがありません。「試聴して記憶…」をもう一度押すと、試聴付きの新しいテンプレートを作れます。',
       voiceprintRename: '名前を変更',
       voiceprintSave: '保存',
       voiceprintDeleteTemplate: 'テンプレートを削除',
@@ -1058,6 +1100,30 @@
       voiceprintTemplateLimit:
         '「{name}」にはこのトラックのテンプレートがすでに {n} 件あります。置き換えるものを 1 つ選ぶか、キャンセルしてください。',
       voiceprintReplace: 'これと置き換える',
+      previewVoiceprint: '試聴して記憶…',
+      previewVoiceprintHint: '試聴パネルを開き、クリップを確認してから統合か新規テンプレートを確定します',
+      voiceprintPreviewTitle: '「{name}」の声紋クリップを試聴',
+      voiceprintPreviewHint: '全 {count} 件、約 {seconds} 秒。チェックしたクリップだけが声紋ベクトルに使われます。',
+      voiceprintPreviewLoading: '試聴用クリップを準備しています…',
+      voiceprintPreviewSelected: '{count} 件選択中、合計 {seconds} 秒',
+      voiceprintPreviewInclude: '{index} 番目のクリップを含める',
+      voiceprintPreviewTooShort: '少なくとも {seconds} 秒の音声が必要です。クリップを追加でチェックしてください。',
+      voiceprintPreviewPlanning: '影響するテンプレートを計算しています…',
+      voiceprintPreviewExpired: 'この試聴は期限切れです。「試聴」をもう一度押してください。',
+      voiceprintPreviewStale: '声紋ライブラリが更新されました。影響を再計算したので、もう一度確認してください。',
+      voiceprintPreviewMergeImpact:
+        '「{name}」の既存テンプレートに統合します：既存の累計 {old} 秒、今回のサンプル {add} 秒。今回分は統合後のベクトルの約 {share}% を占めます（統合後の累計は {total} 秒として記録されます）。既存テンプレートのベクトルは上書きされ、元に戻せません。',
+      voiceprintPreviewAddedImpact:
+        '「{name}」に新しいテンプレートを追加します（今回 {seconds} 秒）。既存テンプレートは変更されません。',
+      voiceprintPreviewReplaceImpact:
+        '「{name}」の既存テンプレート（{old} 秒）を今回の {seconds} 秒のサンプルで置き換えます。置き換えたテンプレートのベクトルは復元できません。',
+      voiceprintPreviewAlsoReplaces: '置き換え先に選んだ既存テンプレート（{old} 秒）も削除されます。',
+      voiceprintPreviewConfirmMerge: '既存テンプレートに統合する',
+      voiceprintPreviewConfirmAdd: '新しいテンプレートを追加する',
+      voiceprintPreviewConfirmReplace: 'このテンプレートを置き換える',
+      voiceprintPreviewAddInstead: '新しいテンプレートだけを追加',
+      voiceprintPreviewNoNewSlot:
+        'このトラックはテンプレートの上限に達しているため、新しい枠は追加できません。既存テンプレートに統合するか、キャンセルして声紋ライブラリでテンプレートを削除してください。',
       deleteConfirmVoiceprints:
         '選択した {n} 件の会議を削除しますか？うち {v} 件の声紋テンプレートはこれらの会議から作成されています。声紋も削除すると、他の会議と統合したものを含めテンプレートを丸ごと削除します。',
       deleteMeetingsKeepVoiceprints: '会議のみ削除（声紋は保持）',
@@ -4132,7 +4198,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         lookupSpeakerName,
         speakerCountText,
         onMergeSpeaker,
-        onRememberVoice,
+        onVoiceprintRequest,
         voiceprintProfiles,
         voiceprintLibrary,
         modelInstalled,
@@ -4269,7 +4335,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                     lookupSpeakerName,
                     speakerCountText,
                     onMergeSpeaker,
-                    onRememberVoice,
+                    onVoiceprintRequest,
                     voiceprintProfiles,
                   })
                 : null,
@@ -4890,7 +4956,44 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           },
           [playingTemplateId, stopTemplate],
         )
-        return { playingTemplateId, playTemplate, stopTemplate }
+        const playPreviewClip = async (previewToken, index) => {
+          const key = `preview:${previewToken}:${index}`
+          if (playingTemplateId === key) {
+            stopTemplate()
+            return
+          }
+          stopTemplate()
+          if (typeof Audio === 'undefined') return
+          try {
+            const token = await getEngineToken()
+            const url = `${HTTP_ORIGIN}/voiceprints/preview/clip?preview=${encodeURIComponent(previewToken)}&index=${encodeURIComponent(index)}&token=${encodeURIComponent(token)}`
+            const audio = new Audio(url)
+            audioRef.current = audio
+            audio.onended = () => {
+              if (audioRef.current === audio) {
+                audioRef.current = null
+                setPlayingTemplateId(null)
+              }
+            }
+            audio.onerror = () => {
+              if (audioRef.current === audio) {
+                audioRef.current = null
+                setPlayingTemplateId(null)
+              }
+            }
+            setPlayingTemplateId(key)
+            const started = audio.play()
+            if (started && typeof started.catch === 'function') {
+              started.catch(() => {
+                if (audioRef.current === audio) {
+                  audioRef.current = null
+                  setPlayingTemplateId(null)
+                }
+              })
+            }
+          } catch {}
+        }
+        return { playingTemplateId, playTemplate, playPreviewClip, stopTemplate }
       }
       function SettingsSpeakers({
         t,
@@ -4902,12 +5005,12 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
         lookupSpeakerName,
         speakerCountText,
         onMergeSpeaker,
-        onRememberVoice,
+        onVoiceprintRequest,
         voiceprintProfiles,
       }) {
         const [voiceprintNotice, setVoiceprintNotice] = React.useState(null)
         const voiceprintTimer = React.useRef(null)
-        const [enrollChoice, setEnrollChoice] = React.useState(null)
+        const [preview, setPreview] = React.useState(null)
         const [chosenProfileId, setChosenProfileId] = React.useState('')
         const [replaceChoice, setReplaceChoice] = React.useState(null)
         const player = useTemplatePlayer()
@@ -4922,24 +5025,58 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           setVoiceprintNotice({ text, tone })
           voiceprintTimer.current = setTimeout(() => setVoiceprintNotice(null), ttl)
         }
-        const enrollVoice = async (speaker, name, options = {}) => {
-          if (!onRememberVoice) return false
+        const cancelPreview = () => {
+          player.stopTemplate()
           if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
           setVoiceprintNotice(null)
-          const result = await onRememberVoice(speaker, name, options)
+          setPreview(null)
+          setReplaceChoice(null)
+          setChosenProfileId('')
+        }
+        const runPlan = async (draft, target = {}) => {
+          if (!draft?.token || !onVoiceprintRequest) return
+          if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+          setVoiceprintNotice(null)
+          setReplaceChoice(null)
+          const targetMode = target.newProfile === true ? 'new' : 'profile'
+          const targetProfileId =
+            target.newProfile === true
+              ? null
+              : target.profileId
+                ? String(target.profileId)
+                : (draft.targetProfileId ?? null)
+          setPreview(previous =>
+            previous && previous.token === draft.token
+              ? {
+                  ...previous,
+                  status: 'planning',
+                  plan: null,
+                  error: null,
+                  excluded: draft.excluded,
+                  targetMode,
+                  targetProfileId,
+                  newTemplate: target.newTemplate === true,
+                  replaceTemplateId: target.replaceTemplateId ? String(target.replaceTemplateId) : null,
+                }
+              : previous,
+          )
+          const result = await onVoiceprintRequest(draft.speaker, 'plan', {
+            token: draft.token,
+            exclude: draft.excluded,
+            name: draft.name,
+            ...(target.profileId ? { profileId: String(target.profileId) } : {}),
+            ...(target.newProfile === true ? { newProfile: true } : {}),
+            ...(target.replaceTemplateId ? { replaceTemplateId: String(target.replaceTemplateId) } : {}),
+            ...(target.newTemplate === true ? { newTemplate: true } : {}),
+          })
           const data = result?.data ?? {}
           if (result?.ok) {
-            setEnrollChoice(null)
-            setReplaceChoice(null)
-            const change = data.change
-            const key =
-              change === 'updated'
-                ? 'voiceprintRememberUpdated'
-                : change === 'replaced'
-                  ? 'voiceprintRememberReplaced'
-                  : 'voiceprintRememberAdded'
-            flashVoiceprint(t(key, { name }))
-            return true
+            setPreview(previous =>
+              previous && previous.token === draft.token
+                ? { ...previous, status: 'ready', plan: data, error: null }
+                : previous,
+            )
+            return
           }
           if (data.error === 'template-limit') {
             const profiles = Array.isArray(data.profiles) ? data.profiles : voiceprintProfiles
@@ -4947,101 +5084,507 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             const candidates = profile
               ? (profile.templates ?? []).filter(template => template.source === (data.source || 'legacy'))
               : []
-            setEnrollChoice(null)
-            setReplaceChoice({ speaker, name, profileId: data.profileId, source: data.source, templates: candidates })
-            return false
-          }
-          if (data.error === 'ambiguous-profile') {
-            setReplaceChoice(null)
-            setEnrollChoice({ speaker, name })
-            if (Array.isArray(data.candidates) && data.candidates[0]) setChosenProfileId(data.candidates[0].id)
-            return false
-          }
-          flashVoiceprint(t('voiceprintRememberFailed', { name }), '#fbbf24')
-          return false
-        }
-        const rememberVoice = speaker => {
-          const name = lookupSpeakerName(speaker)
-          if (!name || !onRememberVoice) return
-          const matches = (voiceprintProfiles ?? []).filter(item => sameVoiceprintName(item.name, name))
-          if (matches.length === 1) {
-            setEnrollChoice(null)
-            setReplaceChoice(null)
-            void enrollVoice(speaker, name, { profileId: matches[0].id })
+            if (data.profileId) setChosenProfileId(String(data.profileId))
+            setPreview(previous =>
+              previous && previous.token === draft.token
+                ? {
+                    ...previous,
+                    status: 'ready',
+                    plan: null,
+                    error: null,
+                    targetMode: 'profile',
+                    targetProfileId: data.profileId ?? targetProfileId,
+                    newTemplate: target.newTemplate === true,
+                  }
+                : previous,
+            )
+            setReplaceChoice({
+              speaker: draft.speaker,
+              name: draft.name,
+              token: draft.token,
+              profileId: data.profileId,
+              source: data.source,
+              templates: candidates,
+              newTemplate: target.newTemplate === true,
+            })
             return
           }
-          setReplaceChoice(null)
-          setEnrollChoice({ speaker, name })
-          setChosenProfileId(matches[0]?.id ?? '')
+          if (data.error === 'ambiguous-profile') {
+            setPreview(previous =>
+              previous && previous.token === draft.token
+                ? { ...previous, status: 'ready', plan: null, error: null, targetMode: null, targetProfileId: null }
+                : previous,
+            )
+            return
+          }
+          if (data.error === 'not-enough-speech') {
+            setPreview(previous =>
+              previous && previous.token === draft.token
+                ? { ...previous, status: 'ready', plan: null, error: 'not-enough-speech' }
+                : previous,
+            )
+            return
+          }
+          if (data.error === 'preview-expired' || data.error === 'preview-missing') {
+            cancelPreview()
+            flashVoiceprint(t('voiceprintPreviewExpired'), '#fbbf24')
+            return
+          }
+          setPreview(previous =>
+            previous && previous.token === draft.token
+              ? { ...previous, status: 'ready', plan: null, error: 'plan-failed' }
+              : previous,
+          )
+          flashVoiceprint(t('voiceprintRememberFailed', { name: draft.name }), '#fbbf24')
         }
-        return h(
-          React.Fragment,
-          null,
-          voiceprintNotice
-            ? h(
+        const startPreview = async speaker => {
+          const name = lookupSpeakerName(speaker)
+          if (!name || !onVoiceprintRequest) return
+          if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+          player.stopTemplate()
+          setVoiceprintNotice(null)
+          setReplaceChoice(null)
+          setChosenProfileId('')
+          setPreview({
+            speaker,
+            name,
+            status: 'loading',
+            clips: [],
+            excluded: [],
+            plan: null,
+            targetMode: null,
+            targetProfileId: null,
+            newTemplate: false,
+          })
+          const result = await onVoiceprintRequest(speaker, 'start', {})
+          const data = result?.data ?? {}
+          if (!result?.ok || !data.token || !Array.isArray(data.clips)) {
+            setPreview(null)
+            flashVoiceprint(t('voiceprintRememberFailed', { name }), '#fbbf24')
+            return
+          }
+          const matches = (voiceprintProfiles ?? []).filter(item => sameVoiceprintName(item.name, name))
+          const targetProfileId = matches.length === 1 ? matches[0].id : null
+          setChosenProfileId(targetProfileId ?? matches[0]?.id ?? '')
+          const draft = {
+            speaker,
+            name,
+            status: 'ready',
+            token: data.token,
+            expiresAt: data.expiresAt,
+            clips: data.clips,
+            totalSeconds: Number(data.totalSeconds ?? 0),
+            minEnrollSeconds: Number(data.minEnrollSeconds ?? 3),
+            excluded: [],
+            plan: null,
+            targetMode: targetProfileId ? 'profile' : null,
+            targetProfileId,
+            newTemplate: false,
+            error: null,
+          }
+          setPreview(draft)
+          if (targetProfileId) await runPlan(draft, { profileId: targetProfileId })
+        }
+        const toggleClip = async index => {
+          if (!preview || preview.status !== 'ready') return
+          const excluded = preview.excluded.includes(index)
+            ? preview.excluded.filter(item => item !== index)
+            : [...preview.excluded, index].sort((left, right) => left - right)
+          const next = { ...preview, excluded, plan: null, error: null }
+          if (next.targetMode !== 'new' && !next.targetProfileId) {
+            setPreview(next)
+            return
+          }
+          const target = next.targetMode === 'new' ? { newProfile: true } : { profileId: next.targetProfileId }
+          if (next.newTemplate) target.newTemplate = true
+          if (next.replaceTemplateId) target.replaceTemplateId = next.replaceTemplateId
+          await runPlan(next, target)
+        }
+        const chooseAddInstead = () => {
+          if (!preview) return
+          const target = preview.targetMode === 'new' ? { newProfile: true } : { profileId: preview.targetProfileId }
+          if (target.newProfile !== true && !target.profileId) target.profileId = chosenProfileId
+          if (target.newProfile !== true && !target.profileId) return
+          target.newTemplate = true
+          void runPlan(preview, target)
+        }
+        const chooseReplacement = template => {
+          if (!preview || !replaceChoice) return
+          player.stopTemplate()
+          if (replaceChoice.profileId) setChosenProfileId(replaceChoice.profileId)
+          void runPlan(preview, {
+            profileId: replaceChoice.profileId,
+            replaceTemplateId: template.id,
+            ...(replaceChoice.newTemplate === true ? { newTemplate: true } : {}),
+          })
+        }
+        const confirmPreview = async () => {
+          if (!preview || !preview.plan || preview.status !== 'ready' || !onVoiceprintRequest) return
+          const draft = preview
+          const target =
+            draft.targetMode === 'new'
+              ? { newProfile: true }
+              : draft.targetProfileId
+                ? { profileId: draft.targetProfileId }
+                : null
+          if (!target) return
+          if (draft.newTemplate) target.newTemplate = true
+          if (draft.replaceTemplateId) target.replaceTemplateId = draft.replaceTemplateId
+          if (voiceprintTimer.current) clearTimeout(voiceprintTimer.current)
+          setVoiceprintNotice(null)
+          setPreview(previous =>
+            previous && previous.token === draft.token ? { ...previous, status: 'committing' } : previous,
+          )
+          const result = await onVoiceprintRequest(draft.speaker, 'commit', {
+            token: draft.token,
+            exclude: draft.excluded,
+            name: draft.name,
+            ...target,
+          })
+          const data = result?.data ?? {}
+          if (result?.ok) {
+            player.stopTemplate()
+            setPreview(null)
+            setReplaceChoice(null)
+            setChosenProfileId('')
+            const change = data.change
+            const key =
+              change === 'updated'
+                ? 'voiceprintRememberUpdated'
+                : change === 'replaced'
+                  ? 'voiceprintRememberReplaced'
+                  : 'voiceprintRememberAdded'
+            flashVoiceprint(t(key, { name: draft.name }))
+            return
+          }
+          if (data.error === 'preview-stale') {
+            setPreview(previous =>
+              previous && previous.token === draft.token ? { ...previous, status: 'ready' } : previous,
+            )
+            flashVoiceprint(t('voiceprintPreviewStale'), '#fbbf24')
+            await runPlan(draft, target)
+            return
+          }
+          if (data.error === 'preview-expired' || data.error === 'preview-missing') {
+            cancelPreview()
+            flashVoiceprint(t('voiceprintPreviewExpired'), '#fbbf24')
+            return
+          }
+          setPreview(previous =>
+            previous && previous.token === draft.token ? { ...previous, status: 'ready' } : previous,
+          )
+          if (data.error === 'template-limit' || data.error === 'ambiguous-profile') {
+            await runPlan(draft, target)
+            return
+          }
+          flashVoiceprint(t('voiceprintRememberFailed', { name: draft.name }), '#fbbf24')
+        }
+        const includedClips = preview
+          ? (preview.clips ?? []).filter(clip => !preview.excluded.includes(clip.index))
+          : []
+        const includedSeconds = includedClips.reduce((sum, clip) => sum + Number(clip.seconds || 0), 0)
+        const previewBusy = preview ? preview.status === 'planning' || preview.status === 'committing' : false
+        const showTargetChooser = Boolean(
+          preview && preview.status === 'ready' && !preview.plan && !replaceChoice && preview.targetMode === null,
+        )
+        const plan = preview?.plan ?? null
+        let planImpact = null
+        let planExtra = null
+        let planConfirmLabel = null
+        if (plan) {
+          const targetName = plan.profile?.name ?? preview.name
+          const newSeconds = Number(plan.newSeconds ?? includedSeconds).toFixed(1)
+          if (plan.merge) {
+            planImpact = t('voiceprintPreviewMergeImpact', {
+              name: targetName,
+              old: Number(plan.merge.oldSeconds).toFixed(1),
+              add: Number(plan.merge.newSeconds).toFixed(1),
+              total: Number(plan.merge.resultSeconds).toFixed(1),
+              share: Math.round(Number(plan.merge.newShare) * 100),
+            })
+          } else if (plan.action === 'replaced') {
+            planImpact = t('voiceprintPreviewReplaceImpact', {
+              name: targetName,
+              seconds: newSeconds,
+              old: Number(plan.replacedTemplate?.seconds ?? 0).toFixed(1),
+            })
+          } else {
+            planImpact = t('voiceprintPreviewAddedImpact', { name: targetName, seconds: newSeconds })
+          }
+          if (plan.action === 'replaced' && plan.replacedTemplate) {
+            planExtra = t('voiceprintPreviewAlsoReplaces', {
+              old: Number(plan.replacedTemplate.seconds ?? 0).toFixed(1),
+            })
+          } else if (plan.action === 'merged' && plan.canAddNew === false) {
+            planExtra = t('voiceprintPreviewNoNewSlot')
+          }
+          planConfirmLabel =
+            plan.action === 'merged'
+              ? t('voiceprintPreviewConfirmMerge')
+              : plan.action === 'replaced'
+                ? t('voiceprintPreviewConfirmReplace')
+                : t('voiceprintPreviewConfirmAdd')
+        }
+        const previewBox = preview
+          ? h('div', { key: 'voiceprintPreview', style: voiceprintBoxStyle }, [
+              h(
                 'div',
-                {
-                  role: 'status',
-                  'aria-live': 'polite',
-                  style: { fontSize: 12, color: voiceprintNotice.tone, marginBottom: 10 },
-                },
-                voiceprintNotice.text,
-              )
-            : null,
-          enrollChoice
-            ? h('div', { style: voiceprintBoxStyle }, [
-                h(
-                  'div',
-                  { key: 'title', style: { fontSize: 12, marginBottom: 6 } },
-                  t('voiceprintChooseTitle', { name: enrollChoice.name }),
-                ),
-                voiceprintProfiles.length > 0
-                  ? h(
+                { key: 'title', style: { fontSize: 12.5, fontWeight: 600, marginBottom: 4 } },
+                t('voiceprintPreviewTitle', { name: preview.name }),
+              ),
+              h(
+                'div',
+                { key: 'hint', style: { fontSize: 11, color: '#9aa4b2', lineHeight: 1.5, marginBottom: 8 } },
+                t('voiceprintPreviewHint', {
+                  count: preview.clips?.length ?? 0,
+                  seconds: Number(preview.totalSeconds ?? 0).toFixed(1),
+                }),
+              ),
+              preview.status === 'loading'
+                ? h('div', { key: 'loading', style: { fontSize: 12, color: '#9aa4b2' } }, t('voiceprintPreviewLoading'))
+                : [
+                    h(
                       'div',
-                      { key: 'existing', style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 } },
-                      [
-                        h(
-                          'select',
+                      {
+                        key: 'clips',
+                        style: {
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                          maxHeight: 260,
+                          overflowY: 'auto',
+                          marginBottom: 8,
+                        },
+                      },
+                      (preview.clips ?? []).map(clip => {
+                        const clipKey = `preview:${preview.token}:${clip.index}`
+                        const checked = !preview.excluded.includes(clip.index)
+                        return h(
+                          'div',
                           {
-                            value: chosenProfileId,
-                            onChange: event => setChosenProfileId(event.target.value),
-                            style: { ...selectStyle, flex: 1 },
+                            key: clip.index,
+                            style: {
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: 6,
+                              fontSize: 11.5,
+                              lineHeight: 1.45,
+                            },
                           },
                           [
-                            h('option', { key: 'none', value: '', style: optionStyle }, '—'),
-                            ...voiceprintProfiles.map(profile =>
-                              h(
-                                'option',
-                                { key: profile.id, value: profile.id, style: optionStyle },
-                                t('voiceprintProfileOption', {
-                                  name: profile.name,
-                                  n: (profile.templates ?? []).length,
-                                }),
-                              ),
+                            h('input', {
+                              key: 'include',
+                              type: 'checkbox',
+                              checked,
+                              disabled: previewBusy || preview.status !== 'ready',
+                              'aria-label': t('voiceprintPreviewInclude', { index: clip.index + 1 }),
+                              onChange: () => void toggleClip(clip.index),
+                            }),
+                            h(
+                              'span',
+                              {
+                                key: 'meta',
+                                style: { flex: '0 0 auto', color: '#9aa4b2', fontVariantNumeric: 'tabular-nums' },
+                              },
+                              `${fmtTime(clip.t0)}–${fmtTime(clip.t1)} · ${Number(clip.seconds).toFixed(1)}s`,
+                            ),
+                            h(
+                              'span',
+                              { key: 'text', style: { flex: 1, minWidth: 120, overflowWrap: 'anywhere' } },
+                              clip.text || '…',
+                            ),
+                            actionButton(
+                              player.playingTemplateId === clipKey
+                                ? t('voiceprintStopSample')
+                                : t('voiceprintPlaySample'),
+                              () => void player.playPreviewClip(preview.token, clip.index),
+                              { key: 'playPreviewClip', size: 'small' },
                             ),
                           ],
-                        ),
-                        actionButton(
-                          t('voiceprintChooseExisting'),
-                          () =>
-                            void enrollVoice(enrollChoice.speaker, enrollChoice.name, { profileId: chosenProfileId }),
-                          { key: 'chooseExisting', size: 'small', disabled: !chosenProfileId },
-                        ),
-                      ],
-                    )
-                  : null,
-                h('div', { key: 'actions', style: { display: 'flex', gap: 6 } }, [
-                  actionButton(
-                    t('voiceprintChooseNew'),
-                    () => void enrollVoice(enrollChoice.speaker, enrollChoice.name, { newProfile: true }),
-                    { key: 'chooseNew', size: 'small' },
-                  ),
-                  actionButton(t('cancel'), () => setEnrollChoice(null), { key: 'cancelEnroll', size: 'small' }),
-                ]),
-              ])
-            : null,
-          replaceChoice
-            ? h('div', { style: voiceprintBoxStyle }, [
+                        )
+                      }),
+                    ),
+                    h(
+                      'div',
+                      { key: 'selected', style: { fontSize: 11.5, color: '#9aa4b2', marginBottom: 8 } },
+                      t('voiceprintPreviewSelected', {
+                        count: includedClips.length,
+                        seconds: includedSeconds.toFixed(1),
+                      }),
+                    ),
+                    preview.error === 'not-enough-speech'
+                      ? h(
+                          'div',
+                          {
+                            key: 'tooShort',
+                            role: 'status',
+                            style: { fontSize: 11.5, color: '#fbbf24', marginBottom: 8 },
+                          },
+                          t('voiceprintPreviewTooShort', {
+                            seconds: Number(preview.minEnrollSeconds ?? 3).toFixed(0),
+                          }),
+                        )
+                      : null,
+                    showTargetChooser
+                      ? h(
+                          'div',
+                          {
+                            key: 'choose',
+                            style: {
+                              borderTop: '1px solid rgba(255,255,255,.1)',
+                              paddingTop: 8,
+                              marginBottom: 6,
+                            },
+                          },
+                          [
+                            h(
+                              'div',
+                              { key: 'chooseTitle', style: { fontSize: 12, marginBottom: 6 } },
+                              t('voiceprintChooseTitle', { name: preview.name }),
+                            ),
+                            voiceprintProfiles.length > 0
+                              ? h(
+                                  'div',
+                                  {
+                                    key: 'existing',
+                                    style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 },
+                                  },
+                                  [
+                                    h(
+                                      'select',
+                                      {
+                                        key: 'profileSelect',
+                                        value: chosenProfileId,
+                                        onChange: event => setChosenProfileId(event.target.value),
+                                        style: { ...selectStyle, flex: 1 },
+                                      },
+                                      [
+                                        h('option', { key: 'none', value: '', style: optionStyle }, '—'),
+                                        ...voiceprintProfiles.map(profile =>
+                                          h(
+                                            'option',
+                                            { key: profile.id, value: profile.id, style: optionStyle },
+                                            t('voiceprintProfileOption', {
+                                              name: profile.name,
+                                              n: (profile.templates ?? []).length,
+                                            }),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    actionButton(
+                                      t('voiceprintChooseExisting'),
+                                      () => void runPlan(preview, { profileId: chosenProfileId }),
+                                      {
+                                        key: 'chooseExisting',
+                                        size: 'small',
+                                        disabled: !chosenProfileId || previewBusy,
+                                      },
+                                    ),
+                                  ],
+                                )
+                              : null,
+                            h('div', { key: 'actions', style: { display: 'flex', gap: 6 } }, [
+                              actionButton(
+                                t('voiceprintChooseNew', { name: preview.name }),
+                                () => void runPlan(preview, { newProfile: true }),
+                                { key: 'chooseNew', size: 'small', disabled: previewBusy },
+                              ),
+                              actionButton(t('cancel'), cancelPreview, {
+                                key: 'cancelVoiceprintPreview',
+                                size: 'small',
+                              }),
+                            ]),
+                          ],
+                        )
+                      : null,
+                    preview.status === 'planning'
+                      ? h(
+                          'div',
+                          {
+                            key: 'planning',
+                            role: 'status',
+                            style: { fontSize: 11.5, color: '#9aa4b2', marginBottom: 6 },
+                          },
+                          t('voiceprintPreviewPlanning'),
+                        )
+                      : null,
+                    preview.plan
+                      ? h(
+                          'div',
+                          {
+                            key: 'plan',
+                            style: {
+                              borderTop: '1px solid rgba(255,255,255,.1)',
+                              paddingTop: 8,
+                              marginBottom: 2,
+                            },
+                          },
+                          [
+                            h(
+                              'div',
+                              {
+                                key: 'impact',
+                                style: {
+                                  fontSize: 12,
+                                  lineHeight: 1.55,
+                                  marginBottom: 6,
+                                  color: plan?.merge ? '#fbbf24' : void 0,
+                                },
+                              },
+                              planImpact,
+                            ),
+                            planExtra
+                              ? h(
+                                  'div',
+                                  {
+                                    key: 'extra',
+                                    style: { fontSize: 11.5, lineHeight: 1.5, color: '#9aa4b2', marginBottom: 6 },
+                                  },
+                                  planExtra,
+                                )
+                              : null,
+                            h('div', { key: 'actions', style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, [
+                              actionButton(planConfirmLabel, () => void confirmPreview(), {
+                                key: 'confirmVoiceprintPreview',
+                                size: 'small',
+                                disabled: preview.status !== 'ready',
+                              }),
+                              plan.action === 'merged' && plan.canAddNew
+                                ? actionButton(t('voiceprintPreviewAddInstead'), chooseAddInstead, {
+                                    key: 'addVoiceprintInstead',
+                                    size: 'small',
+                                    disabled: preview.status !== 'ready',
+                                  })
+                                : null,
+                              actionButton(t('cancel'), cancelPreview, {
+                                key: 'cancelPreviewPlan',
+                                size: 'small',
+                                disabled: preview.status === 'committing',
+                              }),
+                            ]),
+                          ],
+                        )
+                      : null,
+                    !preview.plan && preview.status === 'planning'
+                      ? h('div', { key: 'cancelPlanning', style: { display: 'flex', gap: 6 } }, [
+                          actionButton(t('cancel'), cancelPreview, {
+                            key: 'cancelVoiceprintPlanning',
+                            size: 'small',
+                          }),
+                        ])
+                      : null,
+                    !preview.plan && !showTargetChooser && !replaceChoice && preview.status === 'ready'
+                      ? h('div', { key: 'cancelReady', style: { display: 'flex', gap: 6 } }, [
+                          actionButton(t('cancel'), cancelPreview, { key: 'cancelVoiceprintReady', size: 'small' }),
+                        ])
+                      : null,
+                  ],
+            ])
+          : null
+        const replaceBox =
+          replaceChoice && preview
+            ? h('div', { key: 'voiceprintReplaceChoice', style: voiceprintBoxStyle }, [
                 h(
                   'div',
                   { key: 'title', style: { fontSize: 12, marginBottom: 6 } },
@@ -5069,21 +5612,33 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                             { key: 'noSample', title: t('voiceprintNoSampleHint'), style: { color: '#9aa4b2' } },
                             t('voiceprintNoSample'),
                           ),
-                      actionButton(
-                        t('voiceprintReplace'),
-                        () =>
-                          void enrollVoice(replaceChoice.speaker, replaceChoice.name, {
-                            profileId: replaceChoice.profileId,
-                            replaceTemplateId: template.id,
-                          }),
-                        { key: 'replaceTemplate', size: 'small' },
-                      ),
+                      actionButton(t('voiceprintReplace'), () => chooseReplacement(template), {
+                        key: 'replaceTemplate',
+                        size: 'small',
+                        disabled: previewBusy,
+                      }),
                     ],
                   ),
                 ),
-                actionButton(t('cancel'), () => setReplaceChoice(null), { key: 'cancelReplace', size: 'small' }),
+                actionButton(t('cancel'), cancelPreview, { key: 'cancelReplace', size: 'small' }),
               ])
+            : null
+        return h(
+          React.Fragment,
+          null,
+          voiceprintNotice
+            ? h(
+                'div',
+                {
+                  role: 'status',
+                  'aria-live': 'polite',
+                  style: { fontSize: 12, color: voiceprintNotice.tone, marginBottom: 10 },
+                },
+                voiceprintNotice.text,
+              )
             : null,
+          previewBox,
+          replaceBox,
           h('div', { style: { fontSize: 12, color: '#9aa4b2', margin: '14px 0 8px' } }, t('speakerHint')),
           h(
             'div',
@@ -5138,10 +5693,10 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                       )
                     : null,
                   lookupSpeakerName(speaker)
-                    ? actionButton(t('rememberVoiceprint'), () => void rememberVoice(speaker), {
-                        key: domKey('rememberVoice', speaker),
+                    ? actionButton(t('previewVoiceprint'), () => void startPreview(speaker), {
+                        key: domKey('previewVoice', speaker),
                         size: 'small',
-                        title: t('rememberVoiceprintHint'),
+                        title: t('previewVoiceprintHint'),
                       })
                     : null,
                   speakerIds.filter(other => parseSpeakerRef(other).source === parseSpeakerRef(speaker).source).length >
@@ -5864,16 +6419,25 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
             pushNotice(eventNotice('voiceprintNotice', t('voiceprintRemoved', { name }), 'info'))
           }
         }
-        const rememberVoiceprint = async (speakerRef, name, options = {}) => {
+        const voiceprintRequest = async (speakerRef, phase, options = {}) => {
           const parsed = parseSpeakerRef(speakerRef)
-          const result = await postJson('/voiceprints/learn', {
+          const path =
+            phase === 'plan'
+              ? '/voiceprints/preview/plan'
+              : phase === 'commit'
+                ? '/voiceprints/preview/commit'
+                : '/voiceprints/preview'
+          const result = await postJson(path, {
             ...(viewing ? { id: viewing.id } : {}),
             speaker: parsed.speaker,
             source: parsed.source,
-            name,
+            ...(options.token ? { token: options.token } : {}),
+            ...(options.name != null ? { name: options.name } : {}),
+            ...(options.exclude != null ? { exclude: options.exclude } : {}),
             ...(options.profileId ? { profileId: options.profileId } : {}),
             ...(options.newProfile ? { newProfile: true } : {}),
             ...(options.replaceTemplateId ? { replaceTemplateId: options.replaceTemplateId } : {}),
+            ...(options.newTemplate ? { newTemplate: true } : {}),
           })
           if (result.data && Array.isArray(result.data.profiles)) setVoiceprintProfiles(result.data.profiles)
           return result
@@ -6006,7 +6570,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
           renameInput,
           cancelRename,
           openSpeakerMenu,
-          rememberVoiceprint,
+          voiceprintRequest,
           voiceprintCount: voiceprintProfiles.length,
           voiceprintProfiles,
           matchVoiceprints,
@@ -7045,7 +7609,7 @@ registerProcessor('dsh-meeting-capture', CaptureProcessor)
                 lookupSpeakerName,
                 speakerCountText,
                 onMergeSpeaker: speakers.mergeSpeaker,
-                onRememberVoice: speakers.rememberVoiceprint,
+                onVoiceprintRequest: speakers.voiceprintRequest,
                 voiceprintProfiles: speakers.voiceprintProfiles,
                 voiceprintLibrary: voiceprints,
                 modelInstalled,

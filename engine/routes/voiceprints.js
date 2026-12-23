@@ -13,11 +13,14 @@ const BAD_REQUEST = [
   'bad-vector',
   'bad-template',
   'same-profile',
+  'bad-selection',
 ]
 
 function failure(req, res, error) {
   const code = String(error?.message ?? error)
   if (code === 'voiceprints-busy' || code === 'meeting-recording') return sendJson(req, res, 409, { error: code })
+  if (code === 'preview-expired' || code === 'preview-stale') return sendJson(req, res, 409, { error: code })
+  if (code === 'preview-missing' || code === 'no-such-clip') return sendJson(req, res, 404, { error: code })
   if (code === 'no-such-profile' || code === 'no-such-template' || code === 'no-such-meeting') {
     return sendJson(req, res, 404, { error: code })
   }
@@ -50,6 +53,95 @@ export const voiceprintRoutes = [
       } catch {
         return sendJson(req, res, 404, { error: 'no-sample' })
       }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/voiceprints/preview',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, async payload => {
+        try {
+          const dir = payload.id ? ctx.store.meetingDir(String(payload.id)) : ctx.state.dir
+          if (!dir) return sendJson(req, res, 404, { error: 'no-such-meeting' })
+          const source = payload.source == null ? null : normalizeSource(payload.source)
+          if (payload.source != null && source == null) return sendJson(req, res, 400, { error: 'bad-source' })
+          const speaker = Number(payload.speaker)
+          if (!Number.isInteger(speaker) || speaker <= 0) return sendJson(req, res, 400, { error: 'bad-speaker' })
+          const result = await ctx.voiceprints.preview({ dir, source, speaker })
+          return sendJson(req, res, 200, result)
+        } catch (error) {
+          return failure(req, res, error)
+        }
+      })
+    },
+  },
+  {
+    method: 'GET',
+    pattern: '/voiceprints/preview/clip',
+    handler: (ctx, req, res, _params, url) => {
+      try {
+        const wav = ctx.voiceprints.previewClip(
+          String(url.searchParams.get('preview') ?? ''),
+          Number(url.searchParams.get('index')),
+        )
+        res.writeHead(200, {
+          'content-type': 'audio/wav',
+          'content-length': wav.buffer.length,
+          'cache-control': 'no-store',
+          ...corsHeadersFor(req),
+        })
+        return res.end(wav.buffer)
+      } catch (error) {
+        return failure(req, res, error)
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/voiceprints/preview/plan',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        try {
+          const result = ctx.voiceprints.planPreview({
+            token: String(payload.token ?? ''),
+            exclude: payload.exclude ?? [],
+            profileId: payload.profileId ? String(payload.profileId) : null,
+            newProfile: payload.newProfile === true,
+            replaceTemplateId: payload.replaceTemplateId ? String(payload.replaceTemplateId) : null,
+            newTemplate: payload.newTemplate === true,
+            name: payload.name == null ? '' : String(payload.name),
+          })
+          return sendJson(req, res, 200, result)
+        } catch (error) {
+          const code = String(error?.message ?? error)
+          if (code === 'template-limit' || code === 'ambiguous-profile') {
+            return sendJson(req, res, 409, { ...(error.details ?? {}), error: code, profiles: ctx.voiceprints.list() })
+          }
+          return failure(req, res, error)
+        }
+      })
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/voiceprints/preview/commit',
+    handler: (ctx, req, res) => {
+      readJsonBody(req, res, payload => {
+        try {
+          const result = ctx.voiceprints.commitPreview({
+            token: String(payload.token ?? ''),
+            exclude: payload.exclude ?? [],
+            profileId: payload.profileId ? String(payload.profileId) : null,
+            newProfile: payload.newProfile === true,
+            replaceTemplateId: payload.replaceTemplateId ? String(payload.replaceTemplateId) : null,
+            newTemplate: payload.newTemplate === true,
+            name: payload.name == null ? '' : String(payload.name),
+          })
+          return sendJson(req, res, 200, { ...result, profiles: ctx.voiceprints.list() })
+        } catch (error) {
+          return failure(req, res, error)
+        }
+      })
     },
   },
   {

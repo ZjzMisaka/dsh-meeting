@@ -29,11 +29,13 @@ import {
   migrateVoiceprints,
   voiceprintsNeedRewrite,
   enrollTemplate,
+  planEnrollment,
   renameProfile,
   removeTemplate,
   removeProfile,
   mergeProfiles,
   removeTemplatesForMeetings,
+  PREVIEW_TTL_MS,
 } from './lib/voiceprints.js'
 import { readWavClip } from './lib/wav.js'
 import { normalizeSource } from './lib/tracks.js'
@@ -42,6 +44,7 @@ import { diarizationAvailable } from './lib/diarize-model.js'
 
 const MAX_LIVE_QUEUE = 8
 const MAX_ENROLL_SECONDS = 30
+const MAX_PREVIEWS = 16
 
 export function createVoiceprints(runtime) {
   const service = {}
@@ -56,6 +59,13 @@ export function createVoiceprints(runtime) {
   let liveQueue = []
   let liveRunning = false
   let liveEpoch = 0
+
+  /**
+   * One preview per active audition: the clip ranges, their already extracted
+   * embeddings and the last enrollment plan the user saw. A commit must match
+   * that plan; changing any selection requires planning again.
+   */
+  const previews = new Map()
 
   function readDocument() {
     let raw
@@ -174,7 +184,13 @@ export function createVoiceprints(runtime) {
       const duration = t1 - t0
       if (duration < MIN_CLIP_SECONDS) continue
       if (caption.speakerConfidence != null && Number(caption.speakerConfidence) < 0.5) continue
-      candidates.push({ t0, t1: Math.min(t1, t0 + MAX_CLIP_SECONDS), duration: Math.min(duration, MAX_CLIP_SECONDS) })
+      candidates.push({
+        t0,
+        t1: Math.min(t1, t0 + MAX_CLIP_SECONDS),
+        duration: Math.min(duration, MAX_CLIP_SECONDS),
+        captionId: typeof caption.id === 'string' ? caption.id : null,
+        text: typeof caption.text === 'string' ? caption.text : '',
+      })
     }
     candidates.sort((a, b) => b.duration - a.duration)
     const clips = []
@@ -286,12 +302,302 @@ export function createVoiceprints(runtime) {
     return runtime.settings.voiceprintMatching === true && canLearn()
   }
 
+  function prunePreviews(now = Date.now()) {
+    for (const [token, preview] of previews) if (preview.expiresAt <= now) previews.delete(token)
+  }
+
+  function requirePreview(token) {
+    const preview = previews.get(String(token ?? ''))
+    if (!preview) throw new Error('preview-missing')
+    if (preview.expiresAt <= Date.now()) {
+      previews.delete(preview.token)
+      throw new Error('preview-expired')
+    }
+    return preview
+  }
+
+  /** The included clips of one preview, or the reason they cannot be enrolled. */
+  function previewSelection(preview, exclude) {
+    const list = exclude == null ? [] : exclude
+    if (!Array.isArray(list)) throw new Error('bad-selection')
+    const excluded = new Set()
+    for (const item of list) {
+      const index = Number(item)
+      if (!Number.isInteger(index) || index < 0 || index >= preview.entries.length) throw new Error('bad-selection')
+      excluded.add(index)
+    }
+    const chosen = []
+    for (let index = 0; index < preview.entries.length; index++) if (!excluded.has(index)) chosen.push(index)
+    const entries = chosen.map(index => preview.entries[index])
+    const seconds = entries.reduce((sum, entry) => sum + entry.seconds, 0)
+    if (entries.length === 0 || seconds < MIN_ENROLL_SECONDS) throw new Error('not-enough-speech')
+    return { exclude: [...excluded].sort((left, right) => left - right), selected: chosen, entries, seconds }
+  }
+
+  function previewRequestKey(selection, { profileId, newProfile, replaceTemplateId, newTemplate, name }) {
+    return JSON.stringify({
+      exclude: selection.exclude,
+      profileId: profileId ? String(profileId) : null,
+      newProfile: newProfile === true,
+      replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
+      newTemplate: newTemplate === true,
+      name: normalizeProfileName(name),
+    })
+  }
+
+  function previewOffer(preview, plan, selection) {
+    const dto = {
+      ok: true,
+      action: plan.action,
+      profile: plan.target,
+      creatingProfile: plan.creating,
+      similarity: plan.similarity,
+      merge: plan.merge,
+      replacedTemplate: plan.replacedTemplate
+        ? {
+            id: plan.replacedTemplate.id,
+            source: plan.replacedTemplate.source,
+            seconds: Number((Number(plan.replacedTemplate.seconds) || 0).toFixed(1)),
+          }
+        : null,
+      sameSourceCount: plan.sameSourceCount,
+      maxPerSource: plan.maxPerSource,
+      canAddNew: plan.canAddNew,
+      newSeconds: Number(plan.cleanSeconds.toFixed(1)),
+      exclude: selection.exclude,
+      selected: selection.selected,
+      clipCount: selection.entries.length,
+      seconds: Number(selection.seconds.toFixed(1)),
+    }
+    return { dto, digest: JSON.stringify(dto) }
+  }
+
+  function enrollmentError(result) {
+    const error = new Error(result.error)
+    if (result.error === 'template-limit') error.details = { profileId: result.profileId, source: result.source }
+    if (result.error === 'ambiguous-profile') error.details = { candidates: result.profiles }
+    return error
+  }
+
   /**
-   * Add one speaker's current-meeting centroid to an explicit target profile.
-   * Similar same-source templates are updated in place; an unlike sample adds a
-   * template until the per-source limit, where the caller must name a template
-   * to replace. A short representative clip is copied to the voiceprint data
-   * directory for audition, so it outlives the source meeting.
+   * Extract one speaker's selected clips now, lock them behind a short-lived
+   * preview token, and return every clip for audition. No template is written.
+   */
+  service.preview = async ({ dir, source, speaker }) => {
+    if (!canLearn()) throw new Error('voiceprints-unavailable')
+    if (manualActive) throw new Error('voiceprints-busy')
+    if (runtime.refinement.isActive() || runtime.diarization.isActive() || runtime.recut.isActive()) {
+      throw new Error('voiceprints-busy')
+    }
+    const track = source == null ? null : normalizeSource(source)
+    if (source != null && track == null) throw new Error('bad-source')
+    const number = Number(speaker)
+    if (!Number.isInteger(number) || number <= 0) throw new Error('bad-speaker')
+    const lease = runtime.meetingWork.acquire(dir, 'voiceprints')
+    if (!lease) throw new Error('voiceprints-busy')
+    manualActive = true
+    try {
+      const captions = readMeetingCaptions(dir)
+      const clips = usableClips(captions, dir, track, number)
+      if (clips.length === 0) throw new Error('not-enough-speech')
+      const vectors = await embedClips(clips)
+      const entries = []
+      for (let index = 0; index < clips.length; index++) {
+        const vector = vectors[index]
+        if (vector && vector.length === 256) {
+          entries.push({
+            vector,
+            seconds: clips[index].duration,
+            t0: clips[index].t0,
+            t1: clips[index].t1,
+            captionId: clips[index].captionId ?? null,
+            text: clips[index].text ?? '',
+          })
+        }
+      }
+      const seconds = entries.reduce((sum, entry) => sum + entry.seconds, 0)
+      if (entries.length === 0 || seconds < MIN_ENROLL_SECONDS) throw new Error('not-enough-speech')
+      if (!clips[0].path) throw new Error('not-enough-speech')
+      prunePreviews()
+      while (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value)
+      const token = randomUUID()
+      const now = Date.now()
+      const preview = {
+        token,
+        dir,
+        source: track,
+        speaker: number,
+        audioPath: clips[0].path,
+        entries,
+        seconds,
+        createdAt: now,
+        expiresAt: now + PREVIEW_TTL_MS,
+        plan: null,
+      }
+      previews.set(token, preview)
+      return {
+        ok: true,
+        token,
+        expiresAt: preview.expiresAt,
+        clips: entries.map((entry, index) => ({
+          index,
+          t0: entry.t0,
+          t1: entry.t1,
+          seconds: Number(entry.seconds.toFixed(1)),
+          text: entry.text,
+          captionId: entry.captionId,
+        })),
+        totalSeconds: Number(seconds.toFixed(1)),
+        minEnrollSeconds: MIN_ENROLL_SECONDS,
+      }
+    } finally {
+      manualActive = false
+      runtime.meetingWork.release(lease)
+    }
+  }
+
+  /**
+   * Plan the enrollment of a preview with the chosen clips and target, without
+   * writing anything. The returned impact is remembered on the preview token;
+   * a commit must repeat this exact request against the same result.
+   */
+  service.planPreview = ({
+    token,
+    exclude = [],
+    profileId = null,
+    newProfile = false,
+    replaceTemplateId = null,
+    newTemplate = false,
+    name = '',
+  }) => {
+    if (manualActive) throw new Error('voiceprints-busy')
+    const preview = requirePreview(token)
+    preview.plan = null
+    const selection = previewSelection(preview, exclude)
+    const requestKey = previewRequestKey(selection, { profileId, newProfile, replaceTemplateId, newTemplate, name })
+    const document = readDocument()
+    const plan = planEnrollment(document, {
+      profileId: profileId ? String(profileId) : null,
+      name,
+      newProfile: newProfile === true,
+      newTemplate: newTemplate === true,
+      source: preview.source,
+      vector: centroid(selection.entries),
+      seconds: selection.seconds,
+      replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
+    })
+    if (!plan.ok) throw enrollmentError(plan)
+    const offer = previewOffer(preview, plan, selection)
+    preview.plan = { requestKey, digest: offer.digest }
+    return offer.dto
+  }
+
+  /** Commit the exact previewed clip vectors and the plan the user confirmed. */
+  service.commitPreview = ({
+    token,
+    exclude = [],
+    profileId = null,
+    newProfile = false,
+    replaceTemplateId = null,
+    newTemplate = false,
+    name = '',
+  }) => {
+    if (manualActive) throw new Error('voiceprints-busy')
+    const preview = requirePreview(token)
+    const selection = previewSelection(preview, exclude)
+    const requestKey = previewRequestKey(selection, { profileId, newProfile, replaceTemplateId, newTemplate, name })
+    if (!preview.plan || preview.plan.requestKey !== requestKey) throw new Error('preview-stale')
+    const document = readDocument()
+    const plan = planEnrollment(document, {
+      profileId: profileId ? String(profileId) : null,
+      name,
+      newProfile: newProfile === true,
+      newTemplate: newTemplate === true,
+      source: preview.source,
+      vector: centroid(selection.entries),
+      seconds: selection.seconds,
+      replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
+    })
+    if (!plan.ok) throw new Error('preview-stale')
+    const offer = previewOffer(preview, plan, selection)
+    if (offer.digest !== preview.plan.digest) throw new Error('preview-stale')
+
+    const now = Date.now()
+    const meetingId = preview.dir.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+    let sample = null
+    let createdSample = null
+    const representative = [...selection.entries].sort((left, right) => right.seconds - left.seconds)[0]
+    if (representative) {
+      try {
+        const wav = readWavClip(preview.audioPath, representative.t0, representative.t1)
+        const file = `${randomUUID()}.wav`
+        mkdirSync(samplesDir, { recursive: true })
+        writeFileSync(join(samplesDir, file), wav.buffer, { mode: 0o600 })
+        createdSample = file
+        sample = {
+          file,
+          meetingId,
+          source: preview.source ?? 'legacy',
+          t0: representative.t0,
+          t1: representative.t1,
+          seconds: Number(wav.seconds.toFixed(1)),
+          at: now,
+        }
+      } catch (error) {
+        console.error('[voiceprints] could not store the audition sample:', error.message)
+      }
+    }
+
+    let committed = false
+    try {
+      const result = enrollTemplate(document, {
+        profileId: profileId ? String(profileId) : null,
+        name,
+        newProfile: newProfile === true,
+        newTemplate: newTemplate === true,
+        source: preview.source,
+        vector: centroid(selection.entries),
+        seconds: selection.seconds,
+        meetingId,
+        at: now,
+        replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
+        sample,
+      })
+      if (!result.ok) throw new Error(result.error)
+      writeDocument(document)
+      committed = true
+      previews.delete(preview.token)
+      sweepSamples(document)
+      runtime.broadcast({ type: 'voiceprints', kind: 'enrolled', name: result.profile.name })
+      return {
+        ok: true,
+        action: result.action,
+        change: result.action === 'merged' ? 'updated' : result.action,
+        profile: { id: result.profile.id, name: result.profile.name },
+        templateId: result.template.id,
+        seconds: Number(selection.seconds.toFixed(1)),
+        templateCount: result.profile.templates.length,
+      }
+    } finally {
+      if (createdSample && !committed) removeSample(createdSample)
+    }
+  }
+
+  /** One previewed clip as a WAV buffer, cut from the same meeting audio. */
+  service.previewClip = (token, index) => {
+    const preview = requirePreview(token)
+    const cleanIndex = Number(index)
+    if (!Number.isInteger(cleanIndex) || cleanIndex < 0 || cleanIndex >= preview.entries.length) {
+      throw new Error('no-such-clip')
+    }
+    const entry = preview.entries[cleanIndex]
+    return readWavClip(preview.audioPath, entry.t0, entry.t1)
+  }
+
+  /**
+   * Compatibility entry point for callers that want one-call enrollment. It
+   * still goes through the preview token, so the same clip snapshot and plan
+   * rules apply; the HTTP page itself always previews and confirms separately.
    */
   service.learnFromSpeaker = async ({
     dir,
@@ -301,6 +607,7 @@ export function createVoiceprints(runtime) {
     profileId = null,
     newProfile = false,
     replaceTemplateId = null,
+    newTemplate = false,
   }) => {
     if (!canLearn()) throw new Error('voiceprints-unavailable')
     if (manualActive) throw new Error('voiceprints-busy')
@@ -309,98 +616,10 @@ export function createVoiceprints(runtime) {
     }
     const cleanName = normalizeProfileName(name)
     if (!profileId && !cleanName) throw new Error('name-missing')
-    const track = source == null ? null : normalizeSource(source)
-    if (source != null && track == null) throw new Error('bad-source')
-    const number = Number(speaker)
-    if (!Number.isInteger(number) || number <= 0) throw new Error('bad-speaker')
-    const lease = runtime.meetingWork.acquire(dir, 'voiceprints')
-    if (!lease) throw new Error('voiceprints-busy')
-    manualActive = true
-    let createdSample = null
-    let committed = false
-    try {
-      const captions = readMeetingCaptions(dir)
-      const clips = usableClips(captions, dir, track, number)
-      if (clips.length === 0) throw new Error('not-enough-speech')
-      const vectors = await embedClips(clips)
-      const entries = []
-      for (let index = 0; index < clips.length; index++) {
-        const vector = vectors[index]
-        if (vector && vector.length === 256)
-          entries.push({ vector, seconds: clips[index].duration, clip: clips[index] })
-      }
-      const seconds = entries.reduce((sum, entry) => sum + entry.seconds, 0)
-      if (seconds < MIN_ENROLL_SECONDS) throw new Error('not-enough-speech')
-      const vector = centroid(entries)
-      const now = Date.now()
-      const meetingId = dir.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
-
-      // One clean excerpt, cut exactly at the caption bounds (no playback pad).
-      let sample = null
-      const representative = [...entries].sort((left, right) => right.seconds - left.seconds)[0]?.clip
-      if (representative) {
-        try {
-          const wav = readWavClip(representative.path, representative.t0, representative.t1)
-          const file = `${randomUUID()}.wav`
-          mkdirSync(samplesDir, { recursive: true })
-          writeFileSync(join(samplesDir, file), wav.buffer, { mode: 0o600 })
-          createdSample = file
-          sample = {
-            file,
-            meetingId,
-            source: track ?? 'legacy',
-            t0: representative.t0,
-            t1: representative.t1,
-            seconds: Number(wav.seconds.toFixed(1)),
-            at: now,
-          }
-        } catch (error) {
-          console.error('[voiceprints] could not store the audition sample:', error.message)
-        }
-      }
-
-      const document = readDocument()
-      const result = enrollTemplate(document, {
-        profileId: profileId ? String(profileId) : null,
-        name: cleanName,
-        newProfile: newProfile === true,
-        source: track,
-        vector,
-        seconds,
-        meetingId,
-        at: now,
-        replaceTemplateId: replaceTemplateId ? String(replaceTemplateId) : null,
-        sample,
-      })
-      if (!result.ok) {
-        if (result.error === 'template-limit' || result.error === 'ambiguous-profile') {
-          const error = new Error(result.error)
-          error.details =
-            result.error === 'template-limit'
-              ? { profileId: result.profileId, source: result.source }
-              : { candidates: result.profiles }
-          throw error
-        }
-        throw new Error(result.error)
-      }
-      writeDocument(document)
-      committed = true
-      sweepSamples(document)
-      runtime.broadcast({ type: 'voiceprints', kind: 'enrolled', name: result.profile.name })
-      return {
-        ok: true,
-        action: result.action,
-        change: result.action === 'merged' ? 'updated' : result.action,
-        profile: { id: result.profile.id, name: result.profile.name },
-        templateId: result.template.id,
-        seconds: Number(seconds.toFixed(1)),
-        templateCount: result.profile.templates.length,
-      }
-    } finally {
-      if (createdSample && !committed) removeSample(createdSample)
-      manualActive = false
-      runtime.meetingWork.release(lease)
-    }
+    const preview = await service.preview({ dir, source, speaker })
+    const request = { token: preview.token, profileId, newProfile, replaceTemplateId, newTemplate, name: cleanName }
+    service.planPreview(request)
+    return service.commitPreview(request)
   }
 
   /** Match every diarized speaker of a meeting against the saved profiles. */
@@ -556,6 +775,7 @@ export function createVoiceprints(runtime) {
 
   service.close = () => {
     service.resetLive()
+    previews.clear()
     const current = worker
     worker = null
     if (current) void current.terminate()
