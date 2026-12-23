@@ -169,6 +169,7 @@ function normalizeValues(stored, platform = process.platform) {
     overlayScale: normalizeDecimal(merged.overlayScale, defaults.overlayScale, 0.6, 1.5),
     overlayDrag: normalizeBoolean(merged.overlayDrag, defaults.overlayDrag),
     overlayLines: normalizeOverlayLines(merged.overlayLines, defaults.overlayLines),
+    streamingPreview: normalizeBoolean(merged.streamingPreview, defaults.streamingPreview),
     meetingLanguage: normalizeLanguage(merged.meetingLanguage),
     minutesModel: normalizeModel(merged.minutesModel, defaults.minutesModel),
     minutesLanguage: normalizeLanguage(merged.minutesLanguage),

@@ -1,8 +1,9 @@
 /**
  * Settings: one document, read whole and patched in place.
  *
- * A patch may change the overlay's visibility or geometry, which is the only
- * reason this route touches a process: the sidecar reads its flags once, at spawn.
+ * A patch may change the overlay's visibility/geometry (the sidecar reads its
+ * flags once at spawn) or the streaming-preview switch (which starts/stops a
+ * preview worker and clears transient rows immediately).
  */
 import { readJsonBody, sendJson } from '../http.js'
 
@@ -21,6 +22,7 @@ export const settingsRoutes = [
         const previousTargets = Array.isArray(settings.translateTo) ? [...settings.translateTo] : []
         const previousAiCorrect = settings.aiCorrect === true
         ctx.settingsStore.patch(patch)
+        if ('streamingPreview' in patch) ctx.capture?.syncPreviewSetting?.()
         // A language turned on from now on only covers lines spoken from now on.
         // That is what keeps a settings change from turning a finished meeting
         // (or its earlier lines) into automatic work.

@@ -15,6 +15,7 @@ assert.equal(DEFAULT_SETTINGS.micProcessing, 'clean', 'the default must not enab
 assert.equal(DEFAULT_SETTINGS.micDeviceId, '', 'the default must follow the system device')
 assert.equal(DEFAULT_SETTINGS.remoteMeeting, true, 'a fresh install enables remote meeting by default')
 assert.equal(DEFAULT_SETTINGS.overlayEnabled, true, 'a fresh install shows the floating captions by default')
+assert.equal(DEFAULT_SETTINGS.streamingPreview, false, 'streaming provisional captions are opt-in')
 
 const settings = { ...DEFAULT_SETTINGS }
 applySettingsPatch(settings, { micProcessing: 'raw', micDeviceId: 'device-id' })
@@ -75,6 +76,19 @@ writeFileSync(overlayPath, JSON.stringify({ overlayEnabled: false }))
 assert.equal(loadSettings(overlayPath).overlayEnabled, false, 'an explicit opt-out survives reload')
 writeFileSync(overlayPath, JSON.stringify({ overlayEnabled: 0 }))
 assert.equal(loadSettings(overlayPath).overlayEnabled, true, 'a malformed stored value falls back to on')
+
+const previewSettings = { ...DEFAULT_SETTINGS }
+applySettingsPatch(previewSettings, { streamingPreview: true })
+assert.equal(previewSettings.streamingPreview, true, 'streaming preview can be enabled explicitly')
+applySettingsPatch(previewSettings, { streamingPreview: 'true' })
+assert.equal(previewSettings.streamingPreview, false, 'a non-boolean value falls back to the off default')
+
+const previewPath = join(mkdtempSync(join(tmpdir(), 'dsh-meeting-streaming-settings-')), 'settings.json')
+assert.equal(loadSettings(previewPath).streamingPreview, false, 'an old settings file defaults streaming preview off')
+writeFileSync(previewPath, JSON.stringify({ streamingPreview: true }))
+assert.equal(loadSettings(previewPath).streamingPreview, true, 'an explicit opt-in survives reload')
+writeFileSync(previewPath, JSON.stringify({ streamingPreview: 1 }))
+assert.equal(loadSettings(previewPath).streamingPreview, false, 'a malformed stored value stays off')
 
 assert.equal(normalizeMicDeviceId('x'.repeat(300)).length, 256, 'a huge device id is truncated')
 

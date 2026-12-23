@@ -31,7 +31,7 @@ try {
     root: dir,
     models: 'models',
     language: 'auto',
-    settings: { minRms: 0, meetingLanguage: 'auto' },
+    settings: { minRms: 0, meetingLanguage: 'auto', streamingPreview: true },
     caps: { maxCaptions: 100 },
     state,
     recognizer: {
@@ -246,7 +246,7 @@ try {
       root: dir,
       models: 'models',
       language: 'auto',
-      settings: { minRms: 0, meetingLanguage: 'auto' },
+      settings: { minRms: 0, meetingLanguage: 'auto', streamingPreview: true },
       caps: { maxCaptions: 100 },
       state: deferredState,
       recognizer: {
@@ -299,6 +299,108 @@ try {
     0,
     'the late stale reply broadcasts no provisional update',
   )
+
+  // 9. The feature is explicit opt-in: off by default, no worker and no draft
+  //    snapshot; enabling starts previews, disabling closes the worker and clears
+  //    both the page state and the provisional overlay row.
+  const optInState = createRuntimeState()
+  optInState.status = 'recording'
+  optInState.dir = dir
+  optInState.startedAt = Date.now()
+  const optInEvents = []
+  const draftFlags = []
+  let draftCalls = 0
+  let draftEnabled = false
+  let decoderClosed = 0
+  let decoderCreates = 0
+  let optInReply = { text: 'opt in preview', lang: 'en' }
+  const optInSegments = new Map()
+  const optInSegmenter = {
+    draft() {
+      draftCalls += 1
+      return draftEnabled ? (optInSegments.get('mic') ?? null) : null
+    },
+    setDraftEnabled(enabled) {
+      draftFlags.push(enabled)
+      draftEnabled = enabled
+    },
+  }
+  const optInRuntime = {
+    root: dir,
+    models: 'models',
+    language: 'auto',
+    settings: { minRms: 0, meetingLanguage: 'auto', streamingPreview: false },
+    caps: { maxCaptions: 100 },
+    state: optInState,
+    segmenter: optInSegmenter,
+    recognizer: {
+      transcribe() {
+        return { text: 'final is unaffected', lang: 'en' }
+      },
+    },
+    broadcast(message) {
+      optInEvents.push(message)
+    },
+    voiceprints: {
+      offerLive() {},
+    },
+  }
+  const optInCapture = createCapture(optInRuntime, {
+    now: () => 10000,
+    partialIntervalMs: 350,
+    createPreviewDecoder: () => {
+      decoderCreates += 1
+      return {
+        decode() {
+          return Promise.resolve(optInReply)
+        },
+        close() {
+          decoderClosed += 1
+        },
+      }
+    },
+  })
+  optInSegments.set('mic', { samples: tone(8000), t0: 0, t1: 0.5 })
+  optInCapture.preview(optInSegmenter, 'mic')
+  await settle()
+  assert.equal(decoderCreates, 0, 'the default-off switch never starts a preview worker')
+  assert.equal(draftCalls, 0, 'the default-off switch never snapshots a VAD draft')
+  assert.deepEqual(optInState.partials, [])
+  assert.deepEqual(optInEvents, [])
+
+  optInRuntime.settings.streamingPreview = true
+  optInCapture.syncPreviewSetting()
+  assert.deepEqual(draftFlags, [true], 'enabling turns on draft retention for the active VAD')
+  optInCapture.preview(optInSegmenter, 'mic')
+  await settle()
+  assert.equal(decoderCreates, 1, 'enabling starts the preview worker lazily')
+  assert.equal(optInState.partials[0].text, 'opt in preview')
+
+  optInRuntime.settings.streamingPreview = false
+  optInCapture.syncPreviewSetting()
+  assert.equal(draftFlags.at(-1), false, 'disabling turns off draft retention')
+  assert.equal(decoderClosed, 1, 'disabling closes the preview worker')
+  assert.deepEqual(optInState.partials, [])
+  assert.ok(
+    optInEvents.some(event => event.type === 'partial'),
+    'the page is told to remove the provisional line',
+  )
+  const cleared = optInEvents.filter(event => event.type === 'caption' && event.partial === true).at(-1)
+  assert.equal(cleared?.caption.text, '', 'the overlay provisional row is cleared')
+  const beforeDisabledPreview = draftCalls
+  optInCapture.preview(optInSegmenter, 'mic')
+  await settle()
+  assert.equal(draftCalls, beforeDisabledPreview, 'a disabled preview does not snapshot later drafts')
+  assert.equal(decoderCreates, 1, 'a disabled preview never recreates the worker')
+  assert.deepEqual(optInState.partials, [])
+
+  optInRuntime.settings.streamingPreview = true
+  optInCapture.syncPreviewSetting()
+  optInReply = { text: 'enabled again', lang: 'en' }
+  optInCapture.preview(optInSegmenter, 'mic')
+  await settle()
+  assert.equal(decoderCreates, 2, 're-enabling starts a fresh worker')
+  assert.equal(optInState.partials[0].text, 'enabled again')
 
   console.log('streaming previews: provisional protocol and final boundaries passed')
 } finally {

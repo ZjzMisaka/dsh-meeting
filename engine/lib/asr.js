@@ -91,9 +91,16 @@ function stampSegment(segment, fed, previousEnd) {
 
 /**
  * Feed arbitrary PCM chunks; emit closed speech segments.
- * @param {{models: string, maxSegmentSeconds?: number, minSilenceSeconds?: number, threshold?: number}} options
+ * @param {{models: string, maxSegmentSeconds?: number, minSilenceSeconds?: number, threshold?: number,
+ *          drafts?: boolean}} options
  */
-export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeconds = 0.45, threshold = 0.5 }) {
+export function createSegmenter({
+  models,
+  maxSegmentSeconds = 12,
+  minSilenceSeconds = 0.45,
+  threshold = 0.5,
+  drafts = true,
+}) {
   const vad = new (loadPackage('sherpa-onnx-node').Vad)(
     {
       sileroVad: {
@@ -120,7 +127,7 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
   // detector can hold at most one max-length segment, and a forced cut resets
   // the draft to the cut point.
   const capacity = Math.ceil((maxSegmentSeconds + 1) * SAMPLE_RATE)
-  const history = new Float32Array(capacity)
+  let history = drafts === true ? new Float32Array(capacity) : null
   const preroll = Math.round(SAMPLE_RATE * 0.3)
   let received = 0
   let stored = 0
@@ -165,7 +172,8 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
 
   /** @param {Float32Array} chunk @returns {{samples: Float32Array, t0: number, t1: number}[]} */
   function feed(chunk) {
-    remember(chunk)
+    if (history) remember(chunk)
+    else received += chunk.length
     const merged = new Float32Array(pending.length + chunk.length)
     merged.set(pending)
     merged.set(chunk, pending.length)
@@ -175,19 +183,21 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
       vad.acceptWaveform(merged.subarray(offset, offset + FRAME))
       fed += FRAME
       while (!vad.isEmpty()) out.push(take())
-      // The detector only exposes a segment once it closes (or hits the
-      // duration cap). While it is still speaking, remember where this draft
-      // began, including a short pre-roll for the onset the detector needed a
-      // few frames to confirm. A forced cut advances the start to the cut so
-      // the next draft never repeats the finalized audio.
-      if (vad.isDetected()) {
-        if (!speaking) {
-          speaking = true
-          draftStart = Math.max(emitted, fed - FRAME - preroll)
+      if (history) {
+        // The detector only exposes a segment once it closes (or hits the
+        // duration cap). While it is still speaking, remember where this draft
+        // began, including a short pre-roll for the onset the detector needed a
+        // few frames to confirm. A forced cut advances the start to the cut so
+        // the next draft never repeats the finalized audio.
+        if (vad.isDetected()) {
+          if (!speaking) {
+            speaking = true
+            draftStart = Math.max(emitted, fed - FRAME - preroll)
+          }
+          if (emitted > draftStart) draftStart = emitted
+        } else {
+          speaking = false
         }
-        if (emitted > draftStart) draftStart = emitted
-      } else {
-        speaking = false
       }
     }
     pending = merged.slice(offset)
@@ -226,7 +236,7 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
    * @returns {{samples: Float32Array, t0: number, t1: number}|null}
    */
   function draft() {
-    if (!speaking) return null
+    if (!history || !speaking) return null
     const from = Math.max(emitted, draftStart, received - stored)
     if (from >= received) return null
     return { samples: recall(from, received), t0: from / SAMPLE_RATE, t1: received / SAMPLE_RATE }
@@ -236,6 +246,26 @@ export function createSegmenter({ models, maxSegmentSeconds = 12, minSilenceSeco
     feed,
     flush,
     draft,
+    /**
+     * Turn draft retention on/off without recreating the VAD. Disabling frees
+     * the ring immediately; enabling starts from the next chunk, so a toggle
+     * mid-utterance previews the remainder rather than the whole segment.
+     */
+    setDraftEnabled(enabled) {
+      const next = enabled === true
+      if (next === Boolean(history)) return
+      if (!next) {
+        history = null
+        stored = 0
+        speaking = false
+        draftStart = 0
+        return
+      }
+      history = new Float32Array(capacity)
+      stored = 0
+      speaking = false
+      draftStart = received
+    },
     get seconds() {
       return fed / SAMPLE_RATE
     },

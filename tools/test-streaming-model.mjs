@@ -59,7 +59,7 @@ try {
     root: dir,
     models,
     language: 'auto',
-    settings: { minRms: 0, meetingLanguage: 'auto' },
+    settings: { minRms: 0, meetingLanguage: 'auto', streamingPreview: true },
     caps: { maxCaptions: 1000 },
     state,
     recognizer: createRecognizer({ models, language: 'auto' }),
@@ -128,6 +128,25 @@ try {
     events.some(event => event.type === 'partial'),
     'the page was notified of preview updates',
   )
+
+  // Draft retention itself can be disabled and enabled on the live VAD, so an
+  // opt-out pays neither the ring buffer nor the preview copy.
+  const toggleSegmenter = createSegmenter({ models, drafts: false })
+  let disabledDraft = null
+  for (let at = 0; at < 16000; at += 1600) {
+    toggleSegmenter.feed(samples.subarray(at, Math.min(samples.length, at + 1600)))
+    disabledDraft = disabledDraft ?? toggleSegmenter.draft()
+  }
+  assert.equal(disabledDraft, null, 'drafts:false never exposes a provisional window')
+  toggleSegmenter.setDraftEnabled(true)
+  let enabledDraft = null
+  for (let at = 16000; at < samples.length && !enabledDraft; at += 1600) {
+    toggleSegmenter.feed(samples.subarray(at, Math.min(samples.length, at + 1600)))
+    enabledDraft = toggleSegmenter.draft()
+  }
+  assert.ok(enabledDraft, 'enabling draft retention mid-utterance yields the remaining window')
+  toggleSegmenter.setDraftEnabled(false)
+  assert.equal(toggleSegmenter.draft(), null, 'disabling draft retention immediately hides the window')
 
   console.log(`model streaming: ${state.captions.length} final captions, ${seen.length} preview steps`)
 } finally {

@@ -232,6 +232,9 @@ export const DICT = {
     tabAudio: '音频',
     meetingLanguage: '会议语言',
     meetingLanguageAuto: '自动（多语会议）',
+    streamingPreviewLabel: '流式临时字幕（实验）',
+    streamingPreviewHint:
+      '说话时在页面和浮窗持续刷新临时识别文本；翻译仍等完整字幕。开启会额外加载一份 SenseVoice 并占用一个推理线程，默认关闭。',
     overlayEnabledLabel: '显示悬浮字幕',
     overlayEnabledHint: '关闭后不显示悬浮窗；录音、转写、翻译和纪要仍照常运行。',
     overlayScaleLabel: '浮窗大小',
@@ -608,6 +611,9 @@ export const DICT = {
     tabAudio: 'Audio',
     meetingLanguage: 'Meeting language',
     meetingLanguageAuto: 'Auto (multilingual meeting)',
+    streamingPreviewLabel: 'Streaming provisional captions (experimental)',
+    streamingPreviewHint:
+      'Refresh a provisional transcription in the page and overlay while speaking; translation still waits for the final caption. This loads a second SenseVoice copy and uses one inference thread. Off by default.',
     overlayEnabledLabel: 'Show floating captions',
     overlayEnabledHint:
       'When off, the floating window stays hidden. Recording, transcription, translation and minutes still run.',
@@ -992,6 +998,9 @@ export const DICT = {
     tabAudio: '音声',
     meetingLanguage: '会議の言語',
     meetingLanguageAuto: '自動（多言語会議）',
+    streamingPreviewLabel: 'ストリーミングの暫定字幕（実験的）',
+    streamingPreviewHint:
+      '発話中にページとオーバーレイへ暫定テキストを更新表示します。翻訳は確定字幕を待ちます。有効にすると SenseVoice をもう 1 つ読み込み、推論スレッドを 1 本使用します。既定はオフです。',
     overlayEnabledLabel: 'フローティング字幕を表示',
     overlayEnabledHint:
       'オフにするとオーバーレイは表示されません。録音・文字起こし・翻訳・議事録はそのまま動作します。',

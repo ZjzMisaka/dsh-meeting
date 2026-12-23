@@ -49,7 +49,7 @@ Other shared modules:
 
 | Service | Responsibility |
 |---|---|
-| `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement; provisional SenseVoice previews run in a separate worker so they cannot block final captions or translation queue responses |
+| `capture` | microphone/remote PCM ingest, live captions, final transcript, optional Whisper refinement; opt-in provisional SenseVoice previews (`streamingPreview`, default off) run in a separate worker so they cannot block final captions or translation queue responses |
 | `translate` | translation and live AI-correction queue, retries, automatic backfill window, stale-result guard and manual retranslation job state |
 | `diarization` | background pyannote community-1 frame-level separation per source track, owns separation activity/progress, and applies aligned caption speaker reports |
 | `voiceprints` | explicitly enrolled local speaker profiles with multiple per-source templates, audition clips, the settings library (rename/merge/delete), WeSpeaker embedding worker, opt-in low-priority newest-first live matching, and a separate match step for speakers already separated by diarization |

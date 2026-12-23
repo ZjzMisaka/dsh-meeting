@@ -81,6 +81,7 @@ export function createCapture(runtime, options = {}) {
   const makePreviewDecoder =
     options.createPreviewDecoder ??
     (decoderOptions => createPreviewDecoder({ ...decoderOptions, threads: options.previewThreads ?? 1 }))
+  const previewsEnabled = () => runtime.settings?.streamingPreview === true
   /**
    * Provisional lines keyed by capture source ('' for the legacy single stream).
    * The recognizer is still SenseVoice and still decodes a whole window: we
@@ -234,6 +235,46 @@ export function createCapture(runtime, options = {}) {
     }
   }
 
+  /** Stop previews, drop their transient lines and clear a provisional overlay row. */
+  function disablePreviews() {
+    const hadVisible = partials.size > 0 || overlayPartialKey !== null
+    previewEpoch += 1
+    previewInFlight = null
+    previewCandidates.clear()
+    previewVersions.clear()
+    previewFailureLogged = false
+    closePreviewDecoder()
+    partials.clear()
+    partialSlots.clear()
+    runtime.state.partials = []
+    if (hadVisible && runtime.state.status === 'recording') {
+      runtime.broadcast({ type: 'partial' })
+      // The page has dropped the draft; replace the overlay's provisional row
+      // with an empty caption at the same next seq so no stale text remains.
+      showOverlayPartial(null)
+    } else {
+      overlayPartialKey = null
+      overlayPartialSeq = 0
+      overlayPartialText = null
+    }
+  }
+
+  /**
+   * Apply the `streamingPreview` switch to the active meeting. Disabling is
+   * immediate: queued/in-flight previews are invalidated, transient rows are
+   * cleared and the preview worker is closed. Enabling reuses the current VAD
+   * and starts draft retention from the next audio chunk.
+   */
+  service.syncPreviewSetting = () => {
+    const enabled = previewsEnabled()
+    const apply = segmenter => segmenter?.setDraftEnabled?.(enabled)
+    apply(runtime.segmenter)
+    if (tracked) {
+      for (const source of tracked.sources) apply(tracked.segmenters[source])
+    }
+    if (!enabled) disablePreviews()
+  }
+
   /** Lazily start the preview worker; final decoding stays on the main thread. */
   function ensurePreviewDecoder() {
     if (previewDecoder) return previewDecoder
@@ -349,7 +390,11 @@ export function createCapture(runtime, options = {}) {
   service.ensureSpeech = () => {
     if (!modelStatus(runtime.models).core) throw new Error('缺少语音识别模型')
     if (!runtime.segmenter) {
-      runtime.segmenter = createSegmenter({ models: runtime.models, maxSegmentSeconds: runtime.segmentSeconds })
+      runtime.segmenter = createSegmenter({
+        models: runtime.models,
+        maxSegmentSeconds: runtime.segmentSeconds,
+        drafts: previewsEnabled(),
+      })
     }
     if (!runtime.recognizer) {
       runtime.recognizer = createRecognizer({ models: runtime.models, language: runtime.language })
@@ -604,6 +649,20 @@ export function createCapture(runtime, options = {}) {
   service.preview = (segmenter, source) => {
     const { state, settings } = runtime
     if (state.status !== 'recording' || !state.dir) return
+    if (!previewsEnabled()) {
+      // The settings route calls syncPreviewSetting; this defensive branch also
+      // covers a settings object changed directly by a test or another caller.
+      if (
+        partials.size > 0 ||
+        previewInFlight ||
+        previewCandidates.size > 0 ||
+        overlayPartialKey !== null ||
+        previewDecoder !== null
+      ) {
+        disablePreviews()
+      }
+      return
+    }
     if (!segmenter || typeof segmenter.draft !== 'function') return
     const key = sourceKey(source)
     const draft = segmenter.draft()
@@ -709,6 +768,7 @@ export function createCapture(runtime, options = {}) {
         tracked.segmenters[source] = createSegmenter({
           models: runtime.models,
           maxSegmentSeconds: runtime.segmentSeconds,
+          drafts: previewsEnabled(),
         })
       }
       for (const segment of tracked.segmenters[source].feed(channels[channel])) {

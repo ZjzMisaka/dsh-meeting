@@ -114,6 +114,7 @@ const settingsPayload = {
   overlayScale: 1,
   overlayDrag: false,
   overlayLines: 3,
+  streamingPreview: false,
   expectedSpeakers: 0,
 }
 
@@ -1251,6 +1252,30 @@ try {
   tree = render()
   assert.equal(settingsPayload.overlayEnabled, true, 'checking posts the opt-in setting')
   assert.ok(textOf(tree).includes('overlayOn'), 'the footer reflects the re-enabled overlay')
+  // Streaming provisional captions are a separate opt-in, off by default.
+  let streamingToggle = null
+  walk(tree, node => {
+    if (node.type !== 'label' || !textOf(node).includes('streamingPreviewLabel')) return
+    walk(node, child => {
+      if (child.type === 'input' && child.props?.type === 'checkbox') streamingToggle = child
+    })
+  })
+  assert.ok(streamingToggle, 'the overlay tab renders the streaming-preview checkbox')
+  assert.equal(streamingToggle.props.checked, false, 'streaming previews are off by default')
+  streamingToggle.props.onChange({ target: { checked: true } })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  tree = render()
+  await settle()
+  tree = render()
+  assert.equal(settingsPayload.streamingPreview, true, 'checking posts the streaming-preview opt-in')
+  streamingToggle = null
+  walk(tree, node => {
+    if (node.type !== 'label' || !textOf(node).includes('streamingPreviewLabel')) return
+    walk(node, child => {
+      if (child.type === 'input' && child.props?.type === 'checkbox') streamingToggle = child
+    })
+  })
+  assert.equal(streamingToggle.props.checked, true, 'the streaming-preview checkbox follows the round trip')
 
   // A re-cut acknowledges only when the whole job ends. The click still has to
   // show the busy label immediately and keep a second click from queuing another

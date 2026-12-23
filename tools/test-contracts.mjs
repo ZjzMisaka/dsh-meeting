@@ -66,6 +66,7 @@ assert.deepEqual(Object.keys(DEFAULT_SETTINGS), [
   'overlayScale',
   'overlayDrag',
   'overlayLines',
+  'streamingPreview',
   'meetingLanguage',
   'minutesModel',
   'minutesLanguage',
@@ -88,6 +89,7 @@ assert.deepEqual(Object.keys(DEFAULT_SETTINGS), [
 assert.equal(Object.isFrozen(DEFAULT_SETTINGS), true)
 assert.equal(DEFAULT_SETTINGS.refine, false, 'automatic refinement is opt-in')
 assert.equal(DEFAULT_SETTINGS.aiCorrect, false, 'AI correction is opt-in')
+assert.equal(DEFAULT_SETTINGS.streamingPreview, false, 'streaming provisional captions are opt-in')
 assert.equal(DEFAULT_SETTINGS.aiCorrectEffort, 'off', 'AI correction defaults to no extra thinking')
 assert.equal(DEFAULT_SETTINGS.remoteMeeting, true, 'Windows/Linux fresh installs default remote audio on')
 assert.equal(defaultSettingsForPlatform('win32'), DEFAULT_SETTINGS)

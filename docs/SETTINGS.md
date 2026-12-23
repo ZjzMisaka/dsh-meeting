@@ -36,5 +36,6 @@ Stored in `settings.json` in the user data directory (by default `$DSH_HOME/data
 | `overlayScale` | `1` | Overlay scale (0.6-1.5); lower it on small screens |
 | `overlayDrag` | `false` | Make the overlay draggable; this turns off click-through |
 | `overlayLines` | `3` | Number of overlay rows (2-5); more rows keep more captions eligible for live translation |
+| `streamingPreview` | `false` | Opt-in streaming provisional captions in the page and overlay. While speaking, a separate worker repeatedly transcribes the current VAD window and refreshes a provisional line; final captions and translation still wait for the VAD endpoint. Off avoids the second SenseVoice copy and preview worker. Takes effect immediately |
 
 `auto` means the first model in the DSH catalogue; pick a concrete model in the dropdown to override it.

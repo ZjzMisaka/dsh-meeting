@@ -3140,11 +3140,26 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The overlay tab: visibility, size, line count and whether it can be dragged. */
+    /** The overlay tab: provisional captions, visibility, size, line count and dragging. */
     function SettingsOverlay({ t, settings, onPatch }) {
       return h(
         React.Fragment,
         null,
+        h(
+          'label',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
+          h('input', {
+            type: 'checkbox',
+            checked: settings.streamingPreview === true,
+            onChange: event => void onPatch({ streamingPreview: event.target.checked }),
+          }),
+          t('streamingPreviewLabel'),
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11, color: '#7f8896', marginLeft: 22, marginBottom: 14 } },
+          t('streamingPreviewHint'),
+        ),
         h(
           'label',
           { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 4 } },
